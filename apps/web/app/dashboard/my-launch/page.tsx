@@ -23,7 +23,6 @@ import {
   resetLaunchState,
   setActiveLaunch,
   createLaunch,
-  bootstrapLaunchFromChannel,
   archiveLaunch,
   updateLaunch,
   getValidationProgress,
@@ -43,6 +42,8 @@ import {
   type ScriptEngineByokOption,
   type ScriptEngineOptionsResponse,
 } from '@/lib/api/starter';
+import { createLaunchFromChannelUrlLikeDiscovery } from '@/lib/utils/bootstrap-launch-from-channel-model';
+import { DAY1_OUTLIER_FAVORITES_REQUIRED } from '@/lib/utils/niche-video-modeling';
 
 /** Frase para overlay: sempre máx. 4 palavras (fonte única Meu Lançamento → Kit Viral). Nunca usar título longo. */
 function toShortOverlay(text: string | undefined, maxWords = 4): string {
@@ -532,7 +533,7 @@ function Day1ValidationStepper({
 }) {
   const alertViewed = validationProgress?.alert_viewed ?? false;
   const searchesOk = (validationProgress?.keyword_favorites_count ?? 0) >= 3;
-  const favoritesOk = (validationProgress?.favorites_count ?? 0) >= 3;
+  const favoritesOk = (validationProgress?.favorites_count ?? 0) >= DAY1_OUTLIER_FAVORITES_REQUIRED;
 
   return (
     <div className="mt-4 space-y-4 rounded-lg border border-border bg-muted/20 p-4">
@@ -608,8 +609,12 @@ function Day1ValidationStepper({
             {t('myLaunchExt.day1Task3Title', '1.3 Salvar Outliers')}
           </p>
           <p className="mt-0.5 text-sm text-foreground-subtle">
-            {t('myLaunchExt.day1Task3Desc', 'Favorite pelo menos 3 vídeos com selo 🔥 OUTLIER.')} (
-            {validationProgress?.favorites_count ?? 0}/3).{' '}
+            {t(
+              'myLaunchExt.day1Task3Desc',
+              `Favorite pelo menos ${DAY1_OUTLIER_FAVORITES_REQUIRED} vídeos com selo 🔥 OUTLIER.`
+            )}{' '}
+            (
+            {validationProgress?.favorites_count ?? 0}/{DAY1_OUTLIER_FAVORITES_REQUIRED}).{' '}
             <button type="button" onClick={onProgressChange} className="text-brand hover:underline">
               {t('myLaunchExt.refreshProgress', 'Atualizar')}
             </button>
@@ -1053,19 +1058,23 @@ function MyLaunchPageContent() {
     setIsResettingLaunch(true);
     try {
       const channel = newLaunchChannel.trim();
-      const newLaunch = channel
-        ? await bootstrapLaunchFromChannel({
-            channel_url_or_id: channel,
-            name: newLaunchName.trim() || undefined,
-            target_market: newLaunchTargetMarket,
-          })
-        : await createLaunch({
-            name: newLaunchName.trim() || undefined,
-            target_market: newLaunchTargetMarket,
-          });
+      let launchId: string;
+      if (channel) {
+        const r = await createLaunchFromChannelUrlLikeDiscovery(channel, {
+          name: newLaunchName.trim() || undefined,
+          target_market: newLaunchTargetMarket,
+        });
+        launchId = r.launchId;
+      } else {
+        const newLaunch = await createLaunch({
+          name: newLaunchName.trim() || undefined,
+          target_market: newLaunchTargetMarket,
+        });
+        launchId = newLaunch.id;
+      }
       toast.success(t('myLaunchExt.launchCreated', 'Lançamento criado!'));
       setCreateModalOpen(false);
-      router.push(`/dashboard/my-launch?launch_id=${newLaunch.id}`);
+      router.push(`/dashboard/my-launch?launch_id=${launchId}`);
     } catch (e) {
       if (e instanceof LaunchLimitError) {
         setCreateModalOpen(false);
@@ -1963,7 +1972,7 @@ function MyLaunchPageContent() {
                       isDay1Niche &&
                       (vp?.alert_viewed ?? false) &&
                       (vp?.keyword_favorites_count ?? 0) >= 3 &&
-                      (vp?.favorites_count ?? 0) >= 3;
+                      (vp?.favorites_count ?? 0) >= DAY1_OUTLIER_FAVORITES_REQUIRED;
                     const canCompleteDay2Choice = isDay2Niche && hasNicheChosen;
                     return (
                       <div

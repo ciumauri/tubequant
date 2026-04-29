@@ -233,7 +233,7 @@ async def model_channel(
 
     try:
         channel_info = await get_channel_info(channel_id, api_key)
-        videos = await get_channel_top_videos(channel_id, api_key, max_results=30, published_after_days=180)
+        videos = await get_channel_top_videos(channel_id, api_key, max_results=50, published_after_days=180)
     except HTTPException:
         raise
     except httpx.RequestError as e:

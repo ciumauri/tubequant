@@ -4,7 +4,7 @@
  * canal no otimizador e validação Dia 1.
  */
 import type { ChannelModelResponse } from '@/lib/api/channels';
-import { addChannel } from '@/lib/api/channels';
+import { addChannel, modelChannel } from '@/lib/api/channels';
 import {
   bootstrapLaunchFromChannel,
   matchNicheFromSignals,
@@ -16,6 +16,12 @@ import {
   updateLaunchRoadmapTask,
 } from '@/lib/api/starter';
 import { autoCategorizeChannel } from '@/lib/utils/category-auto';
+import {
+  NICHE_MODEL_VIDEO_COUNT_MAX,
+  NICHE_MODEL_VIDEO_COUNT_MIN,
+  getTargetDurationRangeForNicheNames,
+  selectTopVideosForNicheModeling,
+} from '@/lib/utils/niche-video-modeling';
 
 function formatViewsLabel(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M visualizações`;
@@ -65,21 +71,30 @@ export type BootstrapLaunchFromModelResult = {
   nicheMatchSource?: NicheMatchSource;
 };
 
+export type BootstrapLaunchFromModelOptions = {
+  skipAddToTracker?: boolean;
+  /** Nome do lançamento; se vazio, usa "Lançamento: {título do canal}". */
+  name?: string;
+  target_market?: 'BR' | 'GLOBAL';
+};
+
 /**
  * Cria lançamento ativo, nicho/subnicho via API (catálogo completo), canal no otimizador,
  * favoritos Dia 1 e alerta lido. Não gera roteiros nem plano de conteúdo.
  */
 export async function bootstrapLaunchFromChannelModel(
   model: ChannelModelResponse,
-  options?: { skipAddToTracker?: boolean }
+  options?: BootstrapLaunchFromModelOptions
 ): Promise<BootstrapLaunchFromModelResult> {
   const nameBase = (model.channel_title || 'Canal').trim() || 'Meu lançamento';
-  const name = `Lançamento: ${nameBase}`.slice(0, 200);
+  const custom = (options?.name ?? '').trim();
+  const name = (custom.length > 0 ? custom : `Lançamento: ${nameBase}`).slice(0, 200);
+  const targetMarket = options?.target_market === 'GLOBAL' ? 'GLOBAL' : 'BR';
 
   const launch = await bootstrapLaunchFromChannel({
     channel_url_or_id: model.channel_id,
     name,
-    target_market: 'BR',
+    target_market: targetMarket,
   });
   const launchId = launch.id;
 
@@ -158,7 +173,15 @@ export async function bootstrapLaunchFromChannelModel(
     await toggleKeywordFavorite(launchId, kw, null, null, null, null);
   }
 
-  const videos = (model.top_videos || []).filter((v) => v.id).slice(0, 3);
+  const durationWindow = getTargetDurationRangeForNicheNames(
+    match?.nicheName ?? '',
+    match?.subnicheName
+  );
+  const videos = selectTopVideosForNicheModeling(
+    (model.top_videos || []).filter((v) => v.id),
+    durationWindow,
+    { minCount: NICHE_MODEL_VIDEO_COUNT_MIN, maxCount: NICHE_MODEL_VIDEO_COUNT_MAX }
+  );
   const chTitle = model.channel_title || '';
   for (const v of videos) {
     const views = Number(v.view_count) || 0;
@@ -194,4 +217,19 @@ export async function bootstrapLaunchFromChannelModel(
     nicheLabel,
     nicheMatchSource,
   };
+}
+
+/**
+ * Mesmo fluxo que Descoberta de Canais: modela o canal (Raio-X) e aplica bootstrap + Dia 1.
+ * Usar nos modais "Criar lançamento" quando o usuário informa URL/handle do YouTube.
+ */
+export async function createLaunchFromChannelUrlLikeDiscovery(
+  channelUrlOrId: string,
+  params: { name?: string; target_market?: 'BR' | 'GLOBAL' }
+): Promise<BootstrapLaunchFromModelResult> {
+  const model = await modelChannel(channelUrlOrId);
+  return bootstrapLaunchFromChannelModel(model, {
+    name: params.name,
+    target_market: params.target_market,
+  });
 }

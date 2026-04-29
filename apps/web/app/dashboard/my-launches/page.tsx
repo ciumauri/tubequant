@@ -8,7 +8,6 @@ import { DashboardShell } from '@/components/dashboard/dashboard-shell'
 import {
   listLaunches,
   createLaunch,
-  bootstrapLaunchFromChannel,
   archiveLaunch,
   deleteLaunch,
   unarchiveLaunch,
@@ -28,6 +27,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { UpgradeModal } from '@/components/dashboard/upgrade-modal'
 import { Hint } from '@/components/ui/hint'
+import { createLaunchFromChannelUrlLikeDiscovery } from '@/lib/utils/bootstrap-launch-from-channel-model'
 
 export default function MyLaunchesPage() {
   const { user, isLoading } = useAuth()
@@ -92,19 +92,23 @@ export default function MyLaunchesPage() {
     setIsCreating(true)
     try {
       const channel = newLaunchChannel.trim()
-      const launch = channel
-        ? await bootstrapLaunchFromChannel({
-            channel_url_or_id: channel,
-            name: newLaunchName.trim() || undefined,
-            target_market: newLaunchTargetMarket,
-          })
-        : await createLaunch({
-            name: newLaunchName.trim() || undefined,
-            target_market: newLaunchTargetMarket,
-          })
+      let launchId: string
+      if (channel) {
+        const r = await createLaunchFromChannelUrlLikeDiscovery(channel, {
+          name: newLaunchName.trim() || undefined,
+          target_market: newLaunchTargetMarket,
+        })
+        launchId = r.launchId
+      } else {
+        const launch = await createLaunch({
+          name: newLaunchName.trim() || undefined,
+          target_market: newLaunchTargetMarket,
+        })
+        launchId = launch.id
+      }
       toast.success(t('myLaunchExt.launchCreated', 'Lançamento criado!'))
       setCreateModalOpen(false)
-      router.push(`/dashboard/my-launch?launch_id=${launch.id}`)
+      router.push(`/dashboard/my-launch?launch_id=${launchId}`)
     } catch (e) {
       if (e instanceof LaunchLimitError) {
         setCreateModalOpen(false)

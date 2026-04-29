@@ -23,6 +23,40 @@ _YOUTUBE_ASYNC_ATTEMPTS = 4
 _YOUTUBE_ASYNC_BACKOFF_START = 1.2
 
 
+def parse_youtube_content_duration(iso: str | None) -> int | None:
+    """
+    Converte YouTube data API contentDetails.duration (ISO 8601) para segundos.
+    Ex.: PT8M15S, PT1H, P0DT0S, P1DT2H, P1W, P1D, PT45S
+    """
+    s = (iso or "").strip()
+    if not s or not s.startswith("P"):
+        return None
+    t_idx = s.find("T")
+    dpart = s[:t_idx] if t_idx != -1 else s
+    tpart = s[t_idx + 1 :] if t_idx != -1 else ""
+    days = 0
+    mw = re.search(r"(\d+)W", dpart)
+    if mw:
+        days += int(mw.group(1)) * 7
+    md = re.search(r"(\d+)D", dpart)
+    if md:
+        days += int(md.group(1))
+    h = 0
+    mnt = 0
+    secf = 0.0
+    if tpart:
+        a = re.search(r"(\d+)H", tpart)
+        b = re.search(r"(\d+)M", tpart)
+        c = re.search(r"(\d+(?:\.\d+)?)S", tpart)
+        if a:
+            h = int(a.group(1))
+        if b:
+            mnt = int(b.group(1))
+        if c:
+            secf = float(c.group(1))
+    return int(days * 86400 + h * 3600 + mnt * 60 + secf)
+
+
 async def _http_get_async_with_retries(
     client: httpx.AsyncClient,
     url: str,
@@ -134,7 +168,7 @@ async def get_channel_top_videos(
     for i in range(0, len(video_ids), 50):
         batch = video_ids[i : i + 50]
         vid_params = {
-            "part": "snippet,statistics,topicDetails",
+            "part": "snippet,statistics,topicDetails,contentDetails",
             "id": ",".join(batch),
             "key": api_key,
         }
@@ -150,12 +184,15 @@ async def get_channel_top_videos(
             snippet = v.get("snippet") or {}
             stats = v.get("statistics") or {}
             topic = v.get("topicDetails") or {}
+            cdetails = v.get("contentDetails") or {}
             thumbnails = snippet.get("thumbnails") or {}
             thumb = thumbnails.get("medium") or thumbnails.get("default") or thumbnails.get("high") or {}
             try:
                 view_count = int(stats.get("viewCount") or 0)
             except (TypeError, ValueError):
                 view_count = 0
+            raw_dur = (cdetails.get("duration") or "").strip()
+            dur_sec = parse_youtube_content_duration(raw_dur) if raw_dur else None
             results.append({
                 "id": sid,
                 "title": (snippet.get("title") or "").strip() or "",
@@ -166,6 +203,7 @@ async def get_channel_top_videos(
                 "published_at": (snippet.get("publishedAt") or "").strip(),
                 "thumbnail_url": (thumb.get("url") or "").strip(),
                 "view_count": view_count,
+                "duration_seconds": dur_sec,
             })
 
     return results

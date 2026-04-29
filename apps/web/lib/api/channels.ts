@@ -130,6 +130,8 @@ export interface ChannelModelResponse {
     category_id?: string;
     tags?: string[];
     topic_categories?: string[];
+    /** Duração em segundos (YouTube contentDetails) quando disponível */
+    duration_seconds?: number | null;
   }>;
   pillars: Array<{ topic_label: string; pct_views: number; avg_views: number; video_count: number; sample_titles?: string[] }>;
   trend: 'up' | 'down' | 'stable';

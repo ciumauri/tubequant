@@ -806,7 +806,7 @@ async def bootstrap_launch_from_channel(
     api_key = get_user_youtube_api_key(db, current_user)
     channel_id = resolve_channel_input(body.channel_url_or_id, api_key)
     ch_info = await get_channel_info(channel_id, api_key)
-    videos = await get_channel_top_videos(channel_id, api_key, max_results=30, published_after_days=180)
+    videos = await get_channel_top_videos(channel_id, api_key, max_results=50, published_after_days=180)
     pillars = aggregate_topics(videos, top_n=3)
 
     merged_topics: list[str] = []
