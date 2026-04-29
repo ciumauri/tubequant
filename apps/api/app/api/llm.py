@@ -4,7 +4,7 @@ import math
 import re
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Callable, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse, Response
@@ -1590,18 +1590,42 @@ Return EITHER a JSON array [...] OR {{"scenes": [...]}}. No markdown fences, no 
 
 CRITICAL: Never output assistant meta ("I'm ready", "provide the script", "TEXT TO EXPAND"). Only the narrator's words in audio_segment."""
 
-# Acima deste valor por chamada o JSON costuma truncar; o endpoint parte o roteiro em vários pedidos.
-_VISUAL_SCRIPT_CHUNK_TARGET_MAX = 95
-# Alinhado ao Kit Viral (~7s de fala a ~155 wpm → ~18 palavras por linha do guia).
+# Guia visual: roteiros longos (ex. 20+ min) usam **vários** pedidos `generate_content` em sequência
+# (até ~_VISUAL_SCRIPT_SCENES_PER_LLM_CALL cenas por pedido). Cada pedido tem filtro estrito
+# (cenas ≥ meta do segmento − 2). Se **qualquer** segmento falhar em todos os BYOK, não há
+# guia parcial — o utilizador recebe erro claro. BYOK: Gemini → OpenAI → … (reordenação no hybrid).
 _VISUAL_SCRIPT_WPM = 155.0
 _KIT_VIRAL_GUIDE_BEAT_SECONDS = 7
 _WORDS_PER_GUIDE_ROW = max(8, round(_VISUAL_SCRIPT_WPM * _KIT_VIRAL_GUIDE_BEAT_SECONDS / 60))
+# Máximo de cenas por chamada LLM (evita JSON truncado; roteiros longos = mais chamadas).
+_VISUAL_SCRIPT_SCENES_PER_LLM_CALL = 18
+# Teto de cenas do guia (~20 min de voz ≈ 3100+ palavras → centenas de batidas).
+_VISUAL_SCRIPT_MAX_TARGET_SCENES = 500
+# Roteiro de entrada: evita truncar vídeos longos no prompt.
+_VISUAL_SCRIPT_MAX_INPUT_CHARS = 120_000
+
+
+def _distribute_int_across_chunks(total: int, n_chunks: int) -> List[int]:
+    """Reparte `total` em `n_chunks` inteiros não negativos que somam `total`."""
+    if n_chunks <= 0:
+        return []
+    if total <= 0:
+        return [0] * n_chunks
+    base = total // n_chunks
+    rem = total % n_chunks
+    return [base + (1 if i < rem else 0) for i in range(n_chunks)]
+
+
+def _voice_time_mmss(voice_sec: float) -> str:
+    s = max(0, int(round(voice_sec)))
+    m, sec = s // 60, s % 60
+    return f"{m}:{sec:02d}"
 
 
 def _visual_script_targets(word_count: int) -> tuple[int, float, float]:
     """
     Número de cenas = batidas do guia Kit Viral (~7s de fala, _WORDS_PER_GUIDE_ROW palavras a ~155 wpm),
-    igual ao cálculo em kit-viral-dashboard (GUIDE_MAX_WORDS_PER_ROW). Teto 260.
+    igual ao cálculo em kit-viral-dashboard (GUIDE_MAX_WORDS_PER_ROW). Teto _VISUAL_SCRIPT_MAX_TARGET_SCENES.
     """
     wpm = 155.0
     if word_count <= 0:
@@ -1609,13 +1633,13 @@ def _visual_script_targets(word_count: int) -> tuple[int, float, float]:
     duration_min = word_count / wpm
     duration_sec = duration_min * 60.0
     beats = max(1, (word_count + _WORDS_PER_GUIDE_ROW - 1) // _WORDS_PER_GUIDE_ROW)
-    target = min(260, max(8, beats))
+    target = min(_VISUAL_SCRIPT_MAX_TARGET_SCENES, max(8, beats))
     return target, duration_min, duration_sec
 
 
 def _visual_script_max_tokens(target_scenes: int) -> int:
-    """Orçamento de saída: scene_prompt_en + video_prompt_en + stock_video_query (~130 tok/cena)."""
-    return min(32768, max(6144, target_scenes * 130))
+    """Orçamento de saída numa tacada só (~280 tok/cena); teto alto para Gemini/OpenAI."""
+    return min(65536, max(16384, target_scenes * 280))
 
 
 def _unwrap_visual_script_markdown(text: str) -> str:
@@ -1819,20 +1843,18 @@ def _visual_scenes_degenerate(scenes: List[VisualSceneItem], target_scenes: int)
     return False
 
 
-def _pick_better_visual_scenes(
-    a: List[VisualSceneItem],
-    b: List[VisualSceneItem],
-    target_scenes: int,
-) -> List[VisualSceneItem]:
-    if not b:
-        return a
+def _visual_script_chunk_accept_factory(target_scenes_chunk: int) -> Callable[[Dict[str, Any]], bool]:
+    """Rejeita truncamento: exige pelo menos (meta do segmento − 2) cenas, alinhado ao ±2 do system prompt."""
 
-    def score(xs: List[VisualSceneItem]) -> tuple[int, int, int]:
-        uf = len({_normalize_scene_prompt_fingerprint(s.scene_prompt_en) for s in xs})
-        ok = 0 if _visual_scenes_degenerate(xs, target_scenes) else 1
-        return (ok, len(xs), uf)
+    def accept(cand: Dict[str, Any]) -> bool:
+        raw = (cand.get("content") or "").strip()
+        if not raw:
+            return False
+        n = len([x for x in _parse_visual_scenes_from_llm(raw) if isinstance(x, dict)])
+        need = max(1, target_scenes_chunk - 2)
+        return n >= need
 
-    return b if score(b) > score(a) else a
+    return accept
 
 
 def _run_visual_script_llm_chunk(
@@ -1845,17 +1867,34 @@ def _run_visual_script_llm_chunk(
     est_sec_c: float,
     scene_index_offset: int,
     *,
+    segment_index: int = 0,
+    n_segments: int = 1,
+    voice_time_start_sec: float = 0.0,
     prompt_suffix: str = "",
     temperature: float = 0.35,
+    accept_llm_result: Optional[Callable[[Dict[str, Any]], bool]] = None,
 ) -> tuple[List[VisualSceneItem], str]:
     max_out = _visual_script_max_tokens(target_scenes)
     suffix = f"\n{prompt_suffix.strip()}\n" if prompt_suffix.strip() else ""
+    if n_segments <= 1 or segment_index == 0:
+        timeline_rule = (
+            "TIMELINE: This is the **first** part of the full script. The **first** scene's "
+            "timestamp_estimated must **start** at 0:00 (full video start)."
+        )
+    else:
+        t0 = _voice_time_mmss(voice_time_start_sec)
+        timeline_rule = (
+            f"TIMELINE: This is **segment {segment_index + 1} of {n_segments}** of the SAME full video. "
+            f"Do **NOT** reset the clock to 0:00. The first row's timestamp_estimated must **start** "
+            f"around **{t0}** (contiguous voice timeline after the previous segment; no gap, no overlap)."
+        )
     prompt = f"""{VISUAL_SCRIPT_SYSTEM}
 
 SCRIPT_METRICS (use these numbers; do not invent a different scene count):
 - Word count (approx): {wc_chunk}
 - Estimated voice duration at ~155 wpm: {est_min_c:.2f} minutes ({est_sec_c:.0f} seconds)
 - TARGET_SCENE_COUNT: {target_scenes} scenes — output EXACTLY this many (±2 only if word boundaries force it). Matches Kit Viral guide rows (variable ~4–9s beats, not fixed).
+- {timeline_rule}
 
 AUDIO SCRIPT (this segment only — cover it fully in order):
 ---
@@ -1867,9 +1906,10 @@ Output valid JSON now (array or object with "scenes"), about {target_scenes} sce
     result = llm_service.generate_content(
         user_id=user_id,
         prompt=prompt,
-        request_type="script_generation",
+        request_type="visual_script_generation",
         max_tokens=max_out,
         temperature=temperature,
+        accept_llm_result=accept_llm_result,
     )
     raw = result.get("content") or ""
     parsed = _parse_visual_scenes_from_llm(raw)
@@ -1891,75 +1931,60 @@ def generate_visual_script(
     """
     try:
         llm_service = get_llm_service(db)
-        script_body = (request_data.script or "")[:12000].strip()
+        script_body = (request_data.script or "")[:_VISUAL_SCRIPT_MAX_INPUT_CHARS].strip()
         words = script_body.split()
         wc = len(words)
         if wc == 0:
             return VisualScriptResponse(scenes=[])
 
         target_scenes, est_min, est_sec = _visual_script_targets(wc)
+        n_chunks = max(1, math.ceil(target_scenes / float(_VISUAL_SCRIPT_SCENES_PER_LLM_CALL)))
+        word_counts = _distribute_int_across_chunks(wc, n_chunks)
+        scene_targets = _distribute_int_across_chunks(target_scenes, n_chunks)
+
         scenes: List[VisualSceneItem] = []
         last_raw = ""
         base_idx = 0
-
-        if target_scenes <= _VISUAL_SCRIPT_CHUNK_TARGET_MAX:
+        w_offset = 0
+        for ci in range(n_chunks):
+            wc_c = word_counts[ci] if ci < len(word_counts) else 0
+            t_c = scene_targets[ci] if ci < len(scene_targets) else 0
+            if wc_c < 1 or t_c < 1:
+                w_offset += wc_c
+                continue
+            chunk_words = words[w_offset : w_offset + wc_c]
+            w_offset += wc_c
+            script_chunk = " ".join(chunk_words)
+            est_min_c = wc_c / _VISUAL_SCRIPT_WPM
+            est_sec_c = est_min_c * 60.0
+            cum_words_before = w_offset - wc_c
+            voice_time_start_sec = (cum_words_before / _VISUAL_SCRIPT_WPM) * 60.0
+            accept = _visual_script_chunk_accept_factory(t_c)
             part, last_raw = _run_visual_script_llm_chunk(
                 llm_service,
                 str(current_user.id),
-                script_body,
-                target_scenes,
-                wc,
-                est_min,
-                est_sec,
+                script_chunk,
+                t_c,
+                wc_c,
+                est_min_c,
+                est_sec_c,
                 base_idx,
+                segment_index=ci,
+                n_segments=n_chunks,
+                voice_time_start_sec=voice_time_start_sec,
+                accept_llm_result=accept,
             )
             scenes.extend(part)
-            if _visual_scenes_degenerate(scenes, target_scenes):
-                retry_suffix = (
-                    f"CRITICAL: Output EXACTLY {target_scenes} scenes. Each row MUST have a DISTINCT "
-                    "scene_prompt_en, a DISTINCT video_prompt_en (motion/camera, not a copy of the image line), "
-                    "and a DISTINCT stock_video_query. Do NOT copy scene 1's prompts or stock phrase into scenes 2, 3, …"
-                )
-                part2, last_raw = _run_visual_script_llm_chunk(
-                    llm_service,
-                    str(current_user.id),
-                    script_body,
-                    target_scenes,
-                    wc,
-                    est_min,
-                    est_sec,
-                    base_idx,
-                    prompt_suffix=retry_suffix,
-                    temperature=0.55,
-                )
-                scenes = _pick_better_visual_scenes(scenes, part2, target_scenes)
-        else:
-            n_chunks = math.ceil(target_scenes / _VISUAL_SCRIPT_CHUNK_TARGET_MAX)
-            for ci in range(n_chunks):
-                w_start = (ci * wc) // n_chunks
-                w_end = wc if ci == n_chunks - 1 else ((ci + 1) * wc) // n_chunks
-                chunk_text = " ".join(words[w_start:w_end])
-                wc_c = w_end - w_start
-                if wc_c < 1:
-                    continue
-                est_min_c = wc_c / 155.0
-                est_sec_c = est_min_c * 60.0
-                base_t = target_scenes // n_chunks
-                rem = target_scenes % n_chunks
-                t_c = base_t + (1 if ci < rem else 0)
-                t_c = max(12, min(_VISUAL_SCRIPT_CHUNK_TARGET_MAX, t_c))
-                part, last_raw = _run_visual_script_llm_chunk(
-                    llm_service,
-                    str(current_user.id),
-                    chunk_text,
-                    t_c,
-                    wc_c,
-                    est_min_c,
-                    est_sec_c,
-                    base_idx,
-                )
-                scenes.extend(part)
-                base_idx += len(part)
+            base_idx += len(part)
+
+        if _visual_scenes_degenerate(scenes, target_scenes):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "Não foi possível gerar um guia visual completo com variedade suficiente entre cenas. "
+                    "Tente novamente em instantes ou ajuste o roteiro."
+                ),
+            )
 
         if not scenes and last_raw.strip():
             import logging
