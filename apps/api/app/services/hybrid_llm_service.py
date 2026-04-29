@@ -116,6 +116,7 @@ GROQ_DEFERRED_REQUEST_TYPES: frozenset[str] = frozenset(
         "script_generation",
         # Guia visual: JSON grande (muitas cenas); priorizar Gemini/OpenAI/etc. antes de Groq.
         "visual_script_generation",
+        "thumbnail_ideas_generation",
         "visual_context",
         "visual_context_fallback",
         "script_mirroring",
@@ -938,7 +939,10 @@ class HybridLLMService:
                 queue = filtered
             else:
                 queue = reorder_byok_queue_for_request_type(request_type, queue)
-                if (request_type or "").strip().lower() == "visual_script_generation":
+                if (request_type or "").strip().lower() in (
+                    "visual_script_generation",
+                    "thumbnail_ideas_generation",
+                ):
                     queue = reorder_visual_script_generation_queue(queue)
 
             if not connection_test_filter:

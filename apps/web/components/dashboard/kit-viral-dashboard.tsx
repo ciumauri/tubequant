@@ -2235,10 +2235,13 @@ export function KitViralDashboard() {
     setLoadingThumbnailIdeas(true);
     setThumbnailIdeas(null);
     try {
+      const scriptSample = (kit?.script ?? '').trim().slice(0, 100_000);
       const res = await getThumbnailVariations({
         video_title: title.trim(),
         niche: kit?.niche ?? undefined,
         variations: 5,
+        language: kit?.language ?? undefined,
+        script_sample: scriptSample || undefined,
       });
       const ideas = res.thumbnails ?? [];
       setThumbnailIdeas(ideas);

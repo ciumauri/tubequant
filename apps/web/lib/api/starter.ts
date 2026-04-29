@@ -2180,14 +2180,27 @@ export async function getThumbnailVariations(params: {
   video_title: string;
   niche?: string | null;
   variations?: number;
+  /** Idioma do canal (ex.: pt-BR); alinha overlays e ganchos ao roteiro. */
+  language?: string | null;
+  /** Trecho do roteiro para detetar idioma se `language` não for enviado. */
+  script_sample?: string | null;
 }): Promise<ThumbnailVariationsResponse> {
   const token = getStoredToken();
   if (!token) throw new Error('Usuário não autenticado');
-  const body: { video_title: string; niche?: string; variations?: number } = {
+  const body: {
+    video_title: string;
+    niche?: string;
+    variations?: number;
+    language?: string;
+    script_sample?: string;
+  } = {
     video_title: params.video_title.trim(),
     variations: Math.min(20, Math.max(1, params.variations ?? 5)),
   };
   if (params.niche?.trim()) body.niche = params.niche.trim();
+  if (params.language?.trim()) body.language = params.language.trim();
+  if (params.script_sample?.trim())
+    body.script_sample = params.script_sample.trim().slice(0, 100_000);
   const response = await fetch(`${getApiBaseUrl()}/api/thumbnails/generate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
