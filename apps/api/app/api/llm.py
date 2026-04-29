@@ -2881,7 +2881,7 @@ def _run_thumbnail_background(task_id: str, user_id: str, request_data_dict: Dic
                     "thumbnail_concept_used": visual_context.strip(),
                     "model_used": "Meta AI",
                     "tier_at_generation": "meta_ai",
-                    "thumbnail_audit": None,
+                    "niche": (request_data.niche or "").strip() or None,
                 },
             }
             db.commit()

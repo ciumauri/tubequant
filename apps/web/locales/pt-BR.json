@@ -1839,6 +1839,7 @@
     "autoScoreLow": "Ajustar (legibilidade/contraste)",
     "autoScoreViral": "Viral Ready",
     "autoScorePotencial": "Potencial (bom desempenho)",
+    "autoScoreHintGroq": "Análise da thumb (Auto-Score: nota, legibilidade, crítica) só aparece se você tiver uma chave Groq (BYOK) em Configurações de LLM. Todos os motores (incl. Meta AI) usam a Groq para auditar a imagem após o overlay; sem chave, a geração segue normal sem este bloco.",
     "strongPoints": "Pontos fortes",
     "ctrValidatedByAI": "CTR Validado por IA",
     "textFromCtrAdvisor": "Texto para overlay (CTR Advisor)",

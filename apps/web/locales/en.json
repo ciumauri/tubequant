@@ -1831,6 +1831,7 @@
     "autoScoreLow": "Needs work (readability/contrast)",
     "autoScoreViral": "Viral Ready",
     "autoScorePotencial": "Potential (good performance)",
+    "autoScoreHintGroq": "Thumbnail analysis (Auto-Score: score, readability, critique) only appears if you add a Groq API key (BYOK) under LLM settings. All engines (including Meta AI) use Groq to audit the image after the text overlay; without a key, generation still works but this block stays hidden.",
     "strongPoints": "Strong points",
     "ctrValidatedByAI": "CTR validated by AI",
     "textFromCtrAdvisor": "Text for overlay (CTR Advisor)",

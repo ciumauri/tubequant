@@ -695,32 +695,35 @@ def _overlay_preset_colors(
     return (line_colors, black, 1.0)
 
 
-def apply_text_overlay_safe_zone(
-    data_url: str,
-    text: str,
-    position_mode: TextOverlayPosition = "top_left",
-    *,
-    font_scale: float = 1.0,
-    overlay_preset: OverlayPreset = "default",
-) -> str:
-    """
-    Estampa o texto na imagem em zona segura (evita a zona morta do YouTube).
-    Estilo viral: sombra, brilho, cores por palavra (branco/amarelo/vermelho), contorno grosso.
-    position_mode: top_left (padrão), top_right, bottom_left.
-    font_scale: 1.0 = tamanho padrão; 0.9 = reduz 10% (área menor).
-    overlay_preset: default | dark_bg | light_bg | colorful (Auto-Fix Thumbnail Auto-Score).
-    Retorna novo data URL (PNG).
-    """
-    if not text or not text.strip():
-        return data_url
-    from PIL import Image, ImageDraw, ImageFont
+def _measure_overlay_block(
+    font: "ImageFont.FreeTypeFont",
+    font_size: int,
+    lines: list[str],
+) -> tuple[int, int, list[int], int]:
+    """Largura máx., altura total, alturas por linha, line_spacing."""
+    from PIL import Image, ImageDraw
 
-    img = _data_url_to_image(data_url)
-    w, h = img.size
-    # Tamanho da fonte: ~22% da altura para máximo destaque; aplicar font_scale
-    font_size = max(40, min(220, int(h * 0.22 * font_scale)))
-    font = None
+    draw = ImageDraw.Draw(Image.new("RGB", (4, 4)))
+    max_w = 0
+    line_heights: list[int] = []
+    for line in lines:
+        try:
+            bbox = draw.textbbox((0, 0), line, font=font)
+            lw, lh = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        except AttributeError:
+            lw, lh = draw.textsize(line, font=font)  # type: ignore[attr-defined]
+        max_w = max(max_w, lw)
+        line_heights.append(lh)
+    line_spacing = int(font_size * 0.14) if len(lines) > 1 else 0
+    total_h = sum(line_heights) + line_spacing * (len(lines) - 1)
+    return max_w, total_h, line_heights, line_spacing
+
+
+def _load_overlay_font(size: int):
+    from PIL import ImageFont
+
     import os
+
     _fonts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "fonts"))
     for path in (
         os.path.join(_fonts_dir, "BebasNeue-Regular.ttf"),
@@ -733,42 +736,80 @@ def apply_text_overlay_safe_zone(
         "/System/Library/Fonts/SFNSDisplay.ttf",
     ):
         try:
-            font = ImageFont.truetype(path, font_size)
-            break
-        except (OSError, IOError):
+            return ImageFont.truetype(path, size)
+        except (OSError, IOError, TypeError):
             continue
-    if font is None:
-        try:
-            font = ImageFont.load_default()
-        except Exception:
-            font = ImageFont.load_default()
-    # Overlay RGBA para antialiasing
-    overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(overlay)
-    txt = text.strip().upper()
+    try:
+        return ImageFont.load_default()
+    except Exception:
+        return ImageFont.load_default()
+
+
+def apply_text_overlay_safe_zone(
+    data_url: str,
+    text: str,
+    position_mode: TextOverlayPosition = "top_left",
+    *,
+    font_scale: float = 1.0,
+    overlay_preset: OverlayPreset = "default",
+) -> str:
+    """
+    Estampa o texto na imagem em zona segura (evita a zona morta do YouTube).
+    Texto curto (máx. 4 palavras / 32 chars), fonte reduz se não couber — evita corte na direita.
+    position_mode: top_left (padrão), top_right, bottom_left.
+    font_scale: 1.0 = tamanho padrão; 0.9 = reduz 10%.
+    overlay_preset: default | dark_bg | light_bg | colorful (Auto-Fix Thumbnail Auto-Score).
+    Retorna novo data URL (PNG).
+    """
+    if not text or not text.strip():
+        return data_url
+    from PIL import Image, ImageDraw
+
+    # Capa: frase curta legível; evita 2 linhas enormes com tipo gigante
+    txt = _sanitize_overlay_text(text, max_chars=32, max_words=4)
     words = txt.split()
-    # Máx 2 palavras por linha (estilo YouTube viral)
+    if not words:
+        return data_url
     lines: list[str] = []
     for i in range(0, len(words), 2):
         lines.append(" ".join(words[i : i + 2]))
+
+    img = _data_url_to_image(data_url)
+    w, h = img.size
+    pad_x = max(20, int(w * 0.04))
+    pad_y = max(20, int(h * 0.05))
+    # Largura útil: até antes da zona de duração; altura: não ocupar mais que ~40% do quadro
+    max_text_width = max(100, int(w * (1 - DEAD_ZONE_WIDTH_RATIO) - 2 * pad_x - 8))
+    max_text_height = max(60, int(h * 0.38) - pad_y)
+
+    # Começa mais baixo que 0.22*h; encolhe (×0.9) até couber, ou usa min_size se nunca couber
+    start_fs = max(28, min(150, int(h * 0.13 * font_scale)))
+    min_size = 12
+    font_size = start_fs
+    while font_size >= min_size:
+        font = _load_overlay_font(font_size)
+        max_w, total_h, line_heights, line_spacing = _measure_overlay_block(font, font_size, lines)
+        if max_w <= max_text_width and total_h <= max_text_height:
+            break
+        nxt = int(font_size * 0.9)
+        font_size = nxt if nxt < font_size else font_size - 1
+    else:
+        font = _load_overlay_font(min_size)
+        font_size = min_size
+        max_w, total_h, line_heights, line_spacing = _measure_overlay_block(font, font_size, lines)
+
+    overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
     line_colors, stroke_color, stroke_mult = _overlay_preset_colors(overlay_preset, lines)
-    # Dimensões: largura da linha mais longa, altura = soma das linhas
-    max_w = 0
-    total_h = 0
-    line_heights: list[int] = []
-    for line in lines:
-        try:
-            bbox = draw.textbbox((0, 0), line, font=font)
-            lw, lh = bbox[2] - bbox[0], bbox[3] - bbox[1]
-        except AttributeError:
-            lw, lh = draw.textsize(line, font=font)  # type: ignore[attr-defined]
-        max_w = max(max_w, lw)
-        total_h += lh
-        line_heights.append(lh)
     tw, th = max_w, total_h
-    line_spacing = int(font_size * 0.15) if len(lines) > 1 else 0
     x, y = _get_safe_zone_anchor(w, h, position_mode, tw, th)
-    stroke_width = int(max(3, min(10, font_size // 18)) * stroke_mult)
+    # Bloco de texto não pode invadir a zona de duração (últimos 20% à direita)
+    max_left_x = int(w * (1 - DEAD_ZONE_WIDTH_RATIO)) - pad_x - tw
+    x = max(pad_x, min(x, max_left_x))
+    if y + th > h - int(h * DEAD_ZONE_HEIGHT_RATIO):
+        y = max(pad_y, int(h * 0.02))
+
+    stroke_width = int(max(2, min(8, max(font_size, 1) // 20)) * stroke_mult)
     if overlay_preset == "default" and _is_background_bright(img, x, y, tw, th):
         stroke_width += 2
     _draw_text_lines(

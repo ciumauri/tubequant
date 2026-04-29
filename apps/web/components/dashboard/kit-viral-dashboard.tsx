@@ -4019,6 +4019,17 @@ export function KitViralDashboard() {
                       )}
                   </div>
                 )}
+              {kit &&
+                (kit.generated_image_url || kit.generated_image_download_url) &&
+                !kit.thumbnail_audit &&
+                !generatingThumbnail && (
+                  <p className="mt-3 text-xs text-muted-foreground leading-relaxed rounded-md border border-dashed border-border/80 bg-muted/10 px-3 py-2">
+                    {t(
+                      'kitViral.autoScoreHintGroq',
+                      'Adicione uma chave Groq (BYOK) em Configurações de LLM para ver a análise automática da thumb (Auto-Score).'
+                    )}
+                  </p>
+                )}
               {generatingThumbnail && thumbnailProgress != null && (
                 <div className="mt-2 space-y-1">
                   <Progress value={thumbnailProgress.progress} max={100} className="h-2" />

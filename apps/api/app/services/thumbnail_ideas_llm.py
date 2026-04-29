@@ -10,6 +10,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional
 
 from app.services.hybrid_llm_service import AllLLMProvidersFailedError, HybridLLMService
+from app.services.image_service import _sanitize_overlay_text
 from app.thumbnail.domain.prompt_builder import build_prompt
 from app.thumbnail.domain.thumbnail_i18n import ThumbnailLang, archetype_label_for_lang, emotion_label_for_lang
 from app.thumbnail.domain.thumbnail_types import ARCHETYPE_EMOTION
@@ -23,7 +24,7 @@ THUMBNAIL_IDEAS_SYSTEM = """You are a YouTube thumbnail creative. You only see t
 Output only valid JSON, no markdown fences, no extra commentary.
 
 For each of the N requested items (N is given in the user message):
-- "text_overlay": 2–7 words, in the same language as the script and audience.
+- "text_overlay": 2–4 very short words (punchy hook), max ~28 characters; one line when possible, same language as the script. No colons, no subordinate clauses: avoid long phrases.
 - "visual_hook": one sentence: a still frame a designer could shoot or generate; do not include readable on-screen text in this description. Same language as the script when the script is not in English; English is fine when the script is in English.
 - "thumbnail_type": one of: curiosity, shock, power, transformation, explosion (lowercase ASCII).
 - "emotion": one or two words, same language as the overlay.
@@ -76,8 +77,9 @@ def _build_accept_factory(expected: int) -> Callable[[Dict[str, Any]], bool]:
             return False
         for it in items:
             vh = (it.get("visual_hook") or "").strip()
-            ov = (it.get("text_overlay") or it.get("overlay") or "").strip()
-            if len(vh) < 8 or len(ov) < 2:
+            raw_ov = (it.get("text_overlay") or it.get("overlay") or "").strip()
+            ov = _sanitize_overlay_text(raw_ov, max_chars=32, max_words=4)
+            if len(vh) < 8 or len(ov) < 2 or len(ov) > 36:
                 return False
         return True
 
@@ -167,7 +169,8 @@ Produce exactly {count} items in the JSON format from the system message, using 
             ctr = 7.0
         ctr = max(1.0, min(10.0, ctr))
         vh = (it.get("visual_hook") or "").strip() or "—"
-        to = (it.get("text_overlay") or it.get("overlay") or "").strip() or "—"
+        raw_to = (it.get("text_overlay") or it.get("overlay") or "").strip()
+        to = _sanitize_overlay_text(raw_to, max_chars=32, max_words=4) if raw_to else "—"
         em = (it.get("emotion") or "").strip() or emotion_label_for_lang(em_key, lang)
         out.append(
             {

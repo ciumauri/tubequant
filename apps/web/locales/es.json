@@ -1859,6 +1859,7 @@
     "autoScoreLow": "Ajustar (legibilidad/contraste)",
     "autoScoreViral": "Viral Ready",
     "autoScorePotencial": "Potencial (buen rendimiento)",
+    "autoScoreHintGroq": "El análisis de la miniatura (Auto-Score: nota, legibilidad, crítica) solo aparece si añades una clave Groq (BYOK) en Ajustes de LLM. Todos los motores (incl. Meta AI) usan Groq para auditar la imagen tras el overlay; sin clave, la generación funciona pero no verás este bloque.",
     "strongPoints": "Puntos fuertes",
     "ctrValidatedByAI": "CTR validado por IA",
     "textFromCtrAdvisor": "Texto para overlay (CTR Advisor)",
