@@ -211,6 +211,138 @@ type KitPlanContext =
   | { type: 'launch'; launchId: string; dayNumber: number; videoIndex: number }
   | { type: 'draft'; draftId: string };
 
+/** URL estável no storage (GET com auth) — nunca `data:`. */
+function isPersistedGeneratedImagePath(u: string | undefined | null): u is string {
+  return typeof u === 'string' && u.startsWith('/api/llm/generated-image/');
+}
+
+/**
+ * Garante que `generated_image_download_url` e `generated_image_url` fiquem alinhados
+ * com o path da API (qualquer um dos dois basta; após refresh o ThumbnailCard precisa do path).
+ */
+function normalizeKitThumbnailUrls(kit: KitViralPayload): KitViralPayload {
+  const u = kit.generated_image_url;
+  const d = kit.generated_image_download_url;
+  const path = [d, u].find((x) => isPersistedGeneratedImagePath(x));
+  if (!path) return kit;
+  const uIsData = typeof u === 'string' && u.startsWith('data:');
+  return {
+    ...kit,
+    generated_image_download_url: d && !String(d).startsWith('data:') ? d : path,
+    generated_image_url: uIsData ? u : u || path,
+  };
+}
+
+const KIT_THUMB_SESSION_PREFIX = 'tubequant:kitViralPreviewThumb:';
+/** Duplicado em localStorage para sobreviver a refresh / nova aba (sessionStorage por aba). */
+const KIT_THUMB_LOCAL_PREFIX = 'tubequant:kitViralPreviewThumbLocal:';
+
+function kitViralThumbSessionKey(context: KitPlanContext | null): string | null {
+  if (!context) return null;
+  if (context.type === 'launch') {
+    return `lv:${context.launchId}:d${context.dayNumber}:v${context.videoIndex}`;
+  }
+  return `df:${context.draftId}`;
+}
+
+/** Há path estável de thumb (GET /api/llm/generated-image/...) no kit. */
+function kitHasPersistedThumbPath(kit: KitViralPayload | null | undefined): boolean {
+  if (!kit) return false;
+  return (
+    isPersistedGeneratedImagePath(kit.generated_image_download_url) ||
+    isPersistedGeneratedImagePath(kit.generated_image_url)
+  );
+}
+
+function readSessionPreviewThumb(
+  key: string | null
+): { path: string } | null {
+  if (!key || typeof window === 'undefined') return null;
+  const parse = (raw: string | null): { path: string } | null => {
+    if (!raw) return null;
+    try {
+      const j = JSON.parse(raw) as { path?: string };
+      return isPersistedGeneratedImagePath(j.path) ? { path: j.path } : null;
+    } catch {
+      return null;
+    }
+  };
+  const fromSess = parse(
+    (() => {
+      try {
+        return sessionStorage.getItem(KIT_THUMB_SESSION_PREFIX + key);
+      } catch {
+        return null;
+      }
+    })()
+  );
+  if (fromSess) return fromSess;
+  try {
+    return parse(localStorage.getItem(KIT_THUMB_LOCAL_PREFIX + key));
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionPreviewThumb(
+  key: string | null,
+  path: string | undefined
+): void {
+  if (!key || typeof window === 'undefined' || !isPersistedGeneratedImagePath(path)) return;
+  const payload = JSON.stringify({ path });
+  try {
+    sessionStorage.setItem(KIT_THUMB_SESSION_PREFIX + key, payload);
+  } catch {
+    // quota / private mode
+  }
+  try {
+    localStorage.setItem(KIT_THUMB_LOCAL_PREFIX + key, payload);
+  } catch {
+    // quota / private mode
+  }
+}
+
+/** Merge de URLs da thumb: nunca persiste `data:` no plan_json; replica path estável. */
+function mergeKitThumbnailForPlan(
+  kit: KitViralPayload,
+  existing: Record<string, unknown>
+): {
+  generated_image_url: string | undefined;
+  generated_image_download_url: string | undefined;
+  stablePath: string | undefined;
+} {
+  const eUrl = existing.generated_image_url;
+  const eDl = existing.generated_image_download_url;
+  const fromKitU =
+    kit.generated_image_url === undefined
+      ? (typeof eUrl === 'string' ? eUrl : undefined)
+      : typeof kit.generated_image_url === 'string' && kit.generated_image_url.startsWith('data:')
+        ? (typeof eUrl === 'string' ? eUrl : undefined)
+        : (kit.generated_image_url as string | undefined);
+  const fromKitD =
+    kit.generated_image_download_url === undefined
+      ? (typeof eDl === 'string' ? eDl : undefined)
+      : typeof kit.generated_image_download_url === 'string' &&
+          kit.generated_image_download_url.startsWith('data:')
+        ? (typeof eDl === 'string' ? eDl : undefined)
+        : (kit.generated_image_download_url as string | undefined);
+  const stablePath = [fromKitD, fromKitU, eDl, eUrl]
+    .filter((x): x is string => typeof x === 'string')
+    .find((x) => isPersistedGeneratedImagePath(x));
+  if (stablePath) {
+    return {
+      generated_image_url: stablePath,
+      generated_image_download_url: stablePath,
+      stablePath,
+    };
+  }
+  return {
+    generated_image_url: fromKitU,
+    generated_image_download_url: fromKitD,
+    stablePath: undefined,
+  };
+}
+
 /** Persiste campos do kit no plano (backend). Usado para Meu Lançamento e drafts do Gerador. */
 async function persistKitToPlan(
   kit: KitViralPayload,
@@ -275,6 +407,7 @@ async function persistKitToPlan(
         ? kit.narration_by_config
         : {};
     const mergedNarration = { ...existingNarration, ...kitNarration };
+    const thumbForPlan = mergeKitThumbnailForPlan(kit, existing);
     videos[videoIdx] = {
       ...existing,
       script: scriptToStore ?? existing.script,
@@ -288,9 +421,8 @@ async function persistKitToPlan(
         kit.final_video_urls !== undefined && kit.final_video_urls !== null
           ? kit.final_video_urls
           : (existing.final_video_urls as string[] | undefined),
-      generated_image_url: kit.generated_image_url ?? existing.generated_image_url,
-      generated_image_download_url:
-        kit.generated_image_download_url ?? existing.generated_image_download_url,
+      generated_image_url: thumbForPlan.generated_image_url,
+      generated_image_download_url: thumbForPlan.generated_image_download_url,
       audio_url: kit.audio_url ?? existing.audio_url,
       audio_download_url: kit.audio_download_url ?? existing.audio_download_url,
       narration_by_config:
@@ -317,6 +449,7 @@ async function persistKitToPlan(
       seo_extraction: kit.seo_extraction ?? existing.seo_extraction,
     };
     await updatePlanDay(planId, dayNumber, { videos });
+    writeSessionPreviewThumb(kitViralThumbSessionKey(planContext), thumbForPlan.stablePath);
   } catch (e) {
     if (typeof console !== 'undefined' && console.warn) {
       console.warn('[Kit Viral] Falha ao persistir no plano:', e);
@@ -339,7 +472,7 @@ function kitFromPlanVideo(
   const scriptText = Array.isArray(v.script)
     ? (v.script as string[]).join('\n')
     : String(v.script ?? '');
-  return {
+  const plain: KitViralPayload = {
     script: scriptText,
     formatted_script: scriptText,
     narration_ready_text: scriptText,
@@ -385,6 +518,7 @@ function kitFromPlanVideo(
     thumbnail_ideas: (v.thumbnail_ideas as ThumbnailVariationItem[] | undefined) ?? undefined,
     seo_extraction: v.seo_extraction as SeoExtractionResponse | undefined,
   };
+  return normalizeKitThumbnailUrls(plain);
 }
 
 function getCountryBadge(language?: string): string {
@@ -1503,8 +1637,29 @@ export function KitViralDashboard() {
         const v = videos[vidIdx] as Record<string, unknown> | undefined;
         const language = scriptLocale ?? 'pt-BR';
         const fromPlan = v ? kitFromPlanVideo(v, planData, language) : null;
-        setKit(fromPlan ?? null);
-        setThumbnailIdeas(fromPlan?.thumbnail_ideas ?? null);
+        const planContextForSession: KitPlanContext | null = kitContext
+          ? {
+              type: 'launch',
+              launchId: kitContext.launchId,
+              dayNumber: kitContext.dayNumber,
+              videoIndex: kitContext.videoIndex,
+            }
+          : draftContext
+            ? { type: 'draft', draftId: draftContext.draftId }
+            : null;
+        let fromPlanWithThumb = fromPlan;
+        if (fromPlan && planContextForSession && !kitHasPersistedThumbPath(fromPlan)) {
+          const cached = readSessionPreviewThumb(kitViralThumbSessionKey(planContextForSession));
+          if (cached?.path) {
+            fromPlanWithThumb = normalizeKitThumbnailUrls({
+              ...fromPlan,
+              generated_image_url: cached.path,
+              generated_image_download_url: cached.path,
+            });
+          }
+        }
+        setKit(fromPlanWithThumb ?? null);
+        setThumbnailIdeas(fromPlanWithThumb?.thumbnail_ideas ?? null);
       } catch {
         setKit(null);
       } finally {
@@ -1852,6 +2007,64 @@ export function KitViralDashboard() {
       ? `launch_${planContext.launchId}_d${planContext.dayNumber}_v${planContext.videoIndex}`
       : `draft_${planContext.draftId}`
     : 'kit_viral_standalone';
+
+  const planRestorationKey = useMemo(
+    () =>
+      planContext
+        ? planContext.type === 'launch'
+          ? `L:${planContext.launchId}:d${planContext.dayNumber}:v${planContext.videoIndex}`
+          : `D:${planContext.draftId}`
+        : null,
+    [planContext]
+  );
+
+  /**
+   * Se o plano não tiver salvo a URL (falha de sync, race) mas já existir thumb no backend
+   * para este project_id, reidrata a pré-visualização a partir do histórico (mais recente).
+   */
+  const thumbRestoredForPlanKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    thumbRestoredForPlanKeyRef.current = null;
+  }, [planRestorationKey]);
+  useEffect(() => {
+    if (loadingFromPlan || !planContext || !planRestorationKey) return;
+    if (thumbnailProjectId === 'kit_viral_standalone') return;
+    if (!kit) return;
+    if (kitHasPersistedThumbPath(kit)) return;
+    if (thumbRestoredForPlanKeyRef.current === planRestorationKey) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const r = await getThumbnailHistory({ project_id: thumbnailProjectId, limit: 1 });
+        if (cancelled) return;
+        const item = r.items?.[0];
+        const path = item?.image_url?.startsWith('/') ? item.image_url : null;
+        if (!path) {
+          thumbRestoredForPlanKeyRef.current = planRestorationKey;
+          return;
+        }
+        thumbRestoredForPlanKeyRef.current = planRestorationKey;
+        setKit((prev) => {
+          if (!prev) return prev;
+          if (kitHasPersistedThumbPath(prev)) return prev;
+          const next = normalizeKitThumbnailUrls({
+            ...prev,
+            generated_image_url: path,
+            generated_image_download_url: path,
+            thumbnail_model_used: item.model_used ?? prev.thumbnail_model_used,
+          });
+          void persistKitToPlan(next, planContext, contentPlanIdRef);
+          writeSessionPreviewThumb(kitViralThumbSessionKey(planContext), path);
+          return next;
+        });
+      } catch {
+        // ignore
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [loadingFromPlan, planContext, planRestorationKey, thumbnailProjectId, kit]);
 
   /** Gera preview de uma cena; reutilizado pelo botão por linha e pelo lote (sem toast). */
   const runGenerateSceneImage = useCallback(
@@ -2480,7 +2693,10 @@ export function KitViralDashboard() {
             updated_at: new Date().toISOString(),
           };
           setKit(updated);
-          persistKitToPlan(updated, planContext, contentPlanIdRef);
+          const toPersist: KitViralPayload = thumbDownloadUrl
+            ? { ...updated, generated_image_url: thumbDownloadUrl }
+            : updated;
+          void persistKitToPlan(toPersist, planContext, contentPlanIdRef);
           getThumbnailHistory({ project_id: thumbnailProjectId, limit: 4 })
             .then((r) => setThumbnailHistory(r.items || []))
             .catch(() => {});
@@ -3939,7 +4155,10 @@ export function KitViralDashboard() {
                           lastPivotDataUrlRef.current.pathUrl ||
                           kit?.generated_image_url === lastPivotDataUrlRef.current.pathUrl)
                       ? lastPivotDataUrlRef.current.dataUrl
-                      : kit?.generated_image_url
+                      : kit?.generated_image_url ??
+                        (kit?.generated_image_download_url?.startsWith('/')
+                          ? kit.generated_image_download_url
+                          : undefined)
                 }
                 downloadUrl={
                   kit?.generated_image_download_url ??
