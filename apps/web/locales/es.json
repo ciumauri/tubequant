@@ -492,6 +492,7 @@
     "tabHybridData": "Datos Híbridos",
     "tabLLM": "Configuración LLM",
     "tabAudio": "Audio (TTS)",
+    "cloneConfigSuffix": " (copia)",
     "saveChanges": "Guardar Cambios",
     "emailNotifications": "Notificaciones por correo",
     "emailNotificationsDesc": "Configura qué correos quieres recibir",
@@ -564,6 +565,10 @@
     "passwordCurrentPlaceholder": "Introduce tu contraseña actual",
     "passwordNewPlaceholder": "Introduce la nueva contraseña",
     "passwordChangedSuccess": "Contraseña cambiada correctamente."
+  },
+  "audioConfigs": {
+    "cloneConfig": "Duplicar configuración",
+    "cloneHint": "Copia cargada: ajusta el nombre o el modelo y guarda como nueva configuración."
   },
   "pages": {
     "videos": {
@@ -1683,6 +1688,8 @@
     "updateConfig": "Actualizar configuración",
     "addConfig": "Añadir configuración",
     "edit": "Editar",
+    "cloneConfig": "Duplicar configuración",
+    "cloneHint": "Copia cargada: ajusta el nombre o el modelo y guarda como nueva configuración.",
     "delete": "Eliminar",
     "successRate": "Tasa de éxito",
     "withSuccess": "correctos",

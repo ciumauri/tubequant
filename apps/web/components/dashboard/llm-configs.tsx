@@ -24,6 +24,7 @@ import {
   Star,
   GripVertical,
   Sparkles,
+  Copy,
 } from 'lucide-react'
 import { getApiBaseUrl } from '@/lib/api/config'
 import { getStoredToken } from '@/lib/api/auth'
@@ -116,6 +117,7 @@ export function LLMConfigs() {
   const [llmDraggedId, setLlmDraggedId] = useState<string | null>(null)
   const [llmDragOverId, setLlmDragOverId] = useState<string | null>(null)
   const [reorderingLlm, setReorderingLlm] = useState(false)
+  const [cloningConfigId, setCloningConfigId] = useState<string | null>(null)
   /** Evita race: o primeiro dragOver pode ocorrer antes do setState do dragStart. */
   const llmDraggedIdRef = useRef<string | null>(null)
 
@@ -466,6 +468,64 @@ export function LLMConfigs() {
     setShowEditForm(true)
   }
 
+  const handleCloneConfig = async (config: LLMConfig) => {
+    setCloningConfigId(config.id)
+    setMessage(null)
+    try {
+      const token = getStoredToken()
+      const headers: HeadersInit = { 'Content-Type': 'application/json' }
+      if (token) headers['Authorization'] = `Bearer ${token}`
+
+      const response = await fetch(`${getApiBaseUrl()}/api/llm/configs/${config.id}/key`, {
+        method: 'GET',
+        headers,
+      })
+
+      let apiKey = ''
+      let nameFromKey = ''
+      if (response.ok) {
+        const data = await response.json()
+        apiKey = typeof data.api_key === 'string' ? data.api_key : ''
+        nameFromKey = (data.config_name as string | undefined)?.trim() ?? ''
+      }
+
+      const baseLabel = (
+        nameFromKey ||
+        config.config_name?.trim() ||
+        config.display_name?.trim() ||
+        config.provider
+      ).slice(0, 180)
+      const suffix = t('settings.cloneConfigSuffix', ' (cópia)')
+
+      setShowEditForm(false)
+      setEditingConfig(null)
+      setShowAddForm(true)
+      setNewConfig({
+        provider: config.provider,
+        api_key: apiKey,
+        model: config.model,
+        config_name: `${baseLabel}${suffix}`.slice(0, 200),
+      })
+      setMessage({
+        type: 'success',
+        text: t(
+          'llmGen.cloneHint',
+          'Cópia carregada: ajuste o nome ou o modelo e salve como nova configuração.'
+        ),
+      })
+      setTimeout(() => {
+        document.getElementById('llm-add-config-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }, 0)
+    } catch (error: unknown) {
+      setMessage({
+        type: 'error',
+        text: error instanceof Error ? error.message : String(error),
+      })
+    } finally {
+      setCloningConfigId(null)
+    }
+  }
+
   const handleUpdateConfig = async () => {
     if (!editingConfig) return
     try {
@@ -558,6 +618,7 @@ export function LLMConfigs() {
       )}
 
       {showAddForm && (
+        <div id="llm-add-config-panel">
         <SettingsSection title={t('pages.llm.newConfigTitle', 'Nova configuração LLM')} description={t('pages.llm.newConfigDesc', 'Adicione um provedor de IA para geração de conteúdo')}>
           <div className="space-y-4">
             <div className="flex flex-col gap-1.5">
@@ -681,6 +742,7 @@ export function LLMConfigs() {
             </div>
           </div>
         </SettingsSection>
+        </div>
       )}
 
       {/* Edit Configuration Form */}
@@ -939,6 +1001,20 @@ export function LLMConfigs() {
                         </Button>
                         <Button variant="outline" size="sm" onClick={() => handleEditConfig(config)} title={t('llmGen.edit', 'Editar')}>
                           <Edit className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleCloneConfig(config)}
+                          disabled={cloningConfigId === config.id}
+                          title={t('llmGen.cloneConfig', 'Duplicar configuração')}
+                          data-testid="clone-llm-config-btn"
+                        >
+                          {cloningConfigId === config.id ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Copy className="h-4 w-4" />
+                          )}
                         </Button>
                         <Button
                           variant="outline"

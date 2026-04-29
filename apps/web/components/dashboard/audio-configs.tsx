@@ -19,6 +19,7 @@ import {
   Star,
   Mic,
   TestTube,
+  Copy,
 } from 'lucide-react'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
@@ -87,6 +88,7 @@ export function AudioConfigs() {
   const [showEditCreds, setShowEditCreds] = useState(false)
   const [testingConnection, setTestingConnection] = useState(false)
   const [testingAudio, setTestingAudio] = useState(false)
+  const [cloningConfigId, setCloningConfigId] = useState<string | null>(null)
 
   const [newConfig, setNewConfig] = useState<{
     provider_id: string
@@ -385,6 +387,43 @@ export function AudioConfigs() {
 
   const providerName = (id: string) => providers.find((p) => p.id === id)?.name || id
 
+  const handleCloneConfig = async (config: AudioConfig) => {
+    setCloningConfigId(config.id)
+    setMessage(null)
+    try {
+      const withCreds = await getAudioConfigCredentials(config.id)
+      const vs = (withCreds.voice_settings || {}) as Record<string, string>
+      const creds = { ...((withCreds.credentials || {}) as Record<string, string>) }
+      const baseName = (withCreds.display_name || providerName(config.provider_id)).trim()
+      const suffix = t('settings.cloneConfigSuffix', ' (cópia)')
+      setShowEditForm(false)
+      setEditingConfig(null)
+      setShowAddForm(true)
+      setNewConfig({
+        provider_id: config.provider_id,
+        display_name: `${baseName}${suffix}`.slice(0, 200),
+        credentials: creds,
+        voice_id: (withCreds.voice_id as string) || '',
+        model_id: (vs.model_id as string) || '',
+        voice_settings: { ...vs },
+      })
+      setMessage({
+        type: 'success',
+        text: t(
+          'audioConfigs.cloneHint',
+          'Cópia carregada: ajuste o nome ou o modelo e salve como nova configuração.'
+        ),
+      })
+      setTimeout(() => {
+        document.getElementById('audio-add-config-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }, 0)
+    } catch {
+      setMessage({ type: 'error', text: t('audioConfigs.loadCredsError', 'Erro ao carregar credenciais') })
+    } finally {
+      setCloningConfigId(null)
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex flex-col gap-6">
@@ -414,6 +453,7 @@ export function AudioConfigs() {
       )}
 
       {showAddForm && (
+        <div id="audio-add-config-panel">
         <SettingsSection
           title={t('audioConfigs.newConfigTitle', 'Nova configuração de áudio')}
           description={t('audioConfigs.newConfigDesc', 'Adicione uma chave API para TTS (ElevenLabs, AWS Polly, Noiz.ai ou MeloTTS)')}
@@ -636,6 +676,7 @@ export function AudioConfigs() {
             </div>
           </div>
         </SettingsSection>
+        </div>
       )}
 
       {showEditForm && editingConfig && (
@@ -900,6 +941,21 @@ export function AudioConfigs() {
                       title={t('common.edit', 'Editar')}
                     >
                       <Edit className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8"
+                      onClick={() => void handleCloneConfig(cfg)}
+                      disabled={cloningConfigId === cfg.id}
+                      title={t('audioConfigs.cloneConfig', 'Duplicar configuração')}
+                      data-testid="clone-audio-config-btn"
+                    >
+                      {cloningConfigId === cfg.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Copy className="h-4 w-4" />
+                      )}
                     </Button>
                     <Button
                       variant="ghost"
