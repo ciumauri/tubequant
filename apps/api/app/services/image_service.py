@@ -651,8 +651,8 @@ def _draw_text_lines(
     Desenha texto em linhas (máx 2 palavras/linha). Cores sólidas, sem gradiente.
     Sombra suave + contorno único.
     """
-    shadow_offset = 4
-    shadow_color = (0, 0, 0, 140)
+    shadow_offset = 6
+    shadow_color = (0, 0, 0, 200)
     curr_y = y
     for i, line in enumerate(lines):
         fill = line_colors[min(i, len(line_colors) - 1)]
@@ -795,13 +795,13 @@ def apply_text_overlay_safe_zone(
     w, h = img.size
     pad_x = max(20, int(w * 0.04))
     pad_y = max(20, int(h * 0.05))
-    # Largura útil: até antes da zona de duração; faixa de texto: ~28% altura (não invade rosto)
+    # Largura útil: até antes da zona de duração; faixa de texto ~36% altura (legível, ainda na banda inferior)
     max_text_width = max(100, int(w * (1 - DEAD_ZONE_WIDTH_RATIO) - 2 * pad_x - 8))
-    max_text_height = max(50, int(h * 0.28) - max(8, int(h * 0.025)))
+    max_text_height = max(64, int(h * 0.36) - max(8, int(h * 0.022)))
 
-    # Tamanho base contido: encolhe até couber
-    start_fs = max(22, min(120, int(h * 0.095 * font_scale)))
-    min_size = 12
+    # Tamanho base viral (legível); encolhe só se exceder largura/altura da faixa
+    start_fs = max(34, min(160, int(h * 0.132 * font_scale)))
+    min_size = 18
     font_size = start_fs
     while font_size >= min_size:
         font = _load_overlay_font(font_size)
@@ -831,7 +831,7 @@ def apply_text_overlay_safe_zone(
         y = min(y, y_top_max)
         y = max(y, pad_y)
 
-    stroke_width = int(max(2, min(8, max(font_size, 1) // 20)) * stroke_mult)
+    stroke_width = int(max(4, min(14, max(font_size, 1) // 12)) * stroke_mult)
     if overlay_preset == "default" and _is_background_bright(img, x, y, tw, th):
         stroke_width += 2
     _draw_text_lines(
