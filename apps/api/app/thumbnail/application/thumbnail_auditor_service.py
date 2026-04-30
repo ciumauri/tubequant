@@ -16,7 +16,7 @@ Task: Reject anything that would hurt click-through rate, especially on mobile (
 
 What to check:
 1) Central visual: Identify the main subject (e.g. human figure, object, portal). One clear focal point is good.
-2) Text position: Usually upper left or similar. Note where the overlay text is.
+2) Text position: Often lower third / bottom band (YouTube style). Note where the overlay text is relative to the subject.
 3) Contrast per zone: If text has multiple lines or colors, check EACH part. Red text on dark/reddish background = poor contrast. Yellow on dark = usually OK. White with thick black stroke = good. Score down if any part of the text would "disappear" on mobile.
 4) Stroke (outline): Thin stroke on text = low score. Suggest "thicker black stroke" in fix_suggestion when text blends.
 5) Color unity: If one line is yellow and another red, and the red line sits over a similar-colored area, suggest "use white or yellow for both lines" or "thicker black stroke on the red part".

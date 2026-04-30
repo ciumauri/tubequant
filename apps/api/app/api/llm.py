@@ -2338,7 +2338,9 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
             )
         except Exception:
             try:
-                image_url = apply_text_overlay_safe_zone(data_url, thumbnail_text, position_mode="top_left")
+                image_url = apply_text_overlay_safe_zone(
+                    data_url, thumbnail_text, position_mode="bottom_center"
+                )
             except ImageGenerationError:
                 image_url = data_url
             thumbnail_audit = None
@@ -2453,7 +2455,7 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
         except Exception:
             try:
                 image_url = apply_text_overlay_safe_zone(
-                    raw_data_url, thumbnail_text, position_mode="top_left"
+                    raw_data_url, thumbnail_text, position_mode="bottom_center"
                 )
             except ImageGenerationError:
                 pass

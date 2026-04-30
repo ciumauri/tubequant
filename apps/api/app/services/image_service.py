@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 DEAD_ZONE_WIDTH_RATIO = 0.20
 DEAD_ZONE_HEIGHT_RATIO = 0.15
 
-TextOverlayPosition = Literal["top_left", "top_right", "bottom_left"]
+TextOverlayPosition = Literal["top_left", "top_right", "bottom_left", "bottom_center"]
 
 # Presets de overlay para Auto-Fix (Thumbnail Auto-Score): contraste por tipo de fundo
 OverlayPreset = Literal["default", "dark_bg", "light_bg", "colorful"]
@@ -375,7 +375,7 @@ def generate_thumbnail_image(
                 aspect_ratio=aspect_ratio,
             )
             label = "Nano Banana 2"
-        url = apply_text_overlay_safe_zone(url, clean_text, position_mode="top_left")
+        url = apply_text_overlay_safe_zone(url, clean_text, position_mode="bottom_center")
         prompt_used = f"{prompt_no_text}\n\nTypography overlay (Python): \"{clean_text}\""
         return url, label, prompt_used
 
@@ -501,9 +501,11 @@ def _build_prompt_with_typography(visual_context: str, short_thumb_text: str) ->
         f"Cinematic YouTube thumbnail, high contrast, vibrant colors. "
         f"Central Visual (one simple scene only): {central}. "
         f"{_ONE_SCENE_RULE} "
+        "Framing: keep the subject's face and eyes in the upper two-thirds; leave the lower third calmer and less busy "
+        "(no detailed faces or clutter) for a post-production text band. "
         f"Depth of field, dark blurred background with colorful bokeh lights, rim lighting to highlight the subject.{action_suffix} "
-        f'Typography Integration: Write the text "{text_clean}" in a massive, bold yellow font in the upper left corner. '
-        "Ensure the text is clear, legible, and integrated into the scene. NO other random letters or labels elsewhere."
+        f"Hook words for mood only (do not render as text on the image): {text_clean}. "
+        f"{_NO_TEXT_IN_IMAGE}"
     )
 
 
@@ -584,17 +586,31 @@ def _get_safe_zone_anchor(
     """
     Retorna (x, y) do canto superior esquerdo da caixa do texto, respeitando a zona morta
     (últimos 20% largura, últimos 15% altura — onde o YouTube mostra a duração).
+    Modos bottom_*: texto na faixa inferior (típico YouTube), evitando cobrir o rosto no terço superior.
     """
     pad_x = max(20, int(width * 0.04))
     pad_y = max(20, int(height * 0.05))
     max_x = int(width * (1 - DEAD_ZONE_WIDTH_RATIO)) - text_bbox_width
-    max_y = int(height * (1 - DEAD_ZONE_HEIGHT_RATIO)) - text_bbox_height
+    # Topo máximo (y) do bloco de texto: o fundo do texto fica acima da zona de duração
+    y_max_top = int(height * (1 - DEAD_ZONE_HEIGHT_RATIO)) - text_bbox_height
+    margin_bottom = max(8, int(height * 0.025))
+    y_bottom_band = max(pad_y, y_max_top - margin_bottom)
+
     if position_mode == "top_left":
         return pad_x, pad_y
     if position_mode == "top_right":
         return max(max_x - pad_x, pad_x), pad_y
-    # bottom_left
-    return pad_x, max(max_y - pad_y, pad_y)
+    if position_mode == "bottom_left":
+        return pad_x, y_bottom_band
+    if position_mode == "bottom_center":
+        x_left = pad_x
+        x_right = int(width * (1 - DEAD_ZONE_WIDTH_RATIO)) - text_bbox_width - pad_x
+        if x_right < x_left:
+            x = x_left
+        else:
+            x = x_left + (x_right - x_left) // 2
+        return x, y_bottom_band
+    return pad_x, y_bottom_band
 
 
 def _get_gradient_fill(
@@ -748,7 +764,7 @@ def _load_overlay_font(size: int):
 def apply_text_overlay_safe_zone(
     data_url: str,
     text: str,
-    position_mode: TextOverlayPosition = "top_left",
+    position_mode: TextOverlayPosition = "bottom_center",
     *,
     font_scale: float = 1.0,
     overlay_preset: OverlayPreset = "default",
@@ -756,7 +772,8 @@ def apply_text_overlay_safe_zone(
     """
     Estampa o texto na imagem em zona segura (evita a zona morta do YouTube).
     Texto curto (máx. 4 palavras / 32 chars), fonte reduz se não couber — evita corte na direita.
-    position_mode: top_left (padrão), top_right, bottom_left.
+    Padrão bottom_center: título na faixa inferior, longe do rosto (canto/centro conforme o modo).
+    position_mode: bottom_center (padrão) | bottom_left | top_left | top_right
     font_scale: 1.0 = tamanho padrão; 0.9 = reduz 10%.
     overlay_preset: default | dark_bg | light_bg | colorful (Auto-Fix Thumbnail Auto-Score).
     Retorna novo data URL (PNG).
@@ -778,12 +795,12 @@ def apply_text_overlay_safe_zone(
     w, h = img.size
     pad_x = max(20, int(w * 0.04))
     pad_y = max(20, int(h * 0.05))
-    # Largura útil: até antes da zona de duração; altura: não ocupar mais que ~40% do quadro
+    # Largura útil: até antes da zona de duração; faixa de texto: ~28% altura (não invade rosto)
     max_text_width = max(100, int(w * (1 - DEAD_ZONE_WIDTH_RATIO) - 2 * pad_x - 8))
-    max_text_height = max(60, int(h * 0.38) - pad_y)
+    max_text_height = max(50, int(h * 0.28) - max(8, int(h * 0.025)))
 
-    # Começa mais baixo que 0.22*h; encolhe (×0.9) até couber, ou usa min_size se nunca couber
-    start_fs = max(28, min(150, int(h * 0.13 * font_scale)))
+    # Tamanho base contido: encolhe até couber
+    start_fs = max(22, min(120, int(h * 0.095 * font_scale)))
     min_size = 12
     font_size = start_fs
     while font_size >= min_size:
@@ -806,8 +823,13 @@ def apply_text_overlay_safe_zone(
     # Bloco de texto não pode invadir a zona de duração (últimos 20% à direita)
     max_left_x = int(w * (1 - DEAD_ZONE_WIDTH_RATIO)) - pad_x - tw
     x = max(pad_x, min(x, max_left_x))
-    if y + th > h - int(h * DEAD_ZONE_HEIGHT_RATIO):
-        y = max(pad_y, int(h * 0.02))
+    y_top_max = int(h * (1 - DEAD_ZONE_HEIGHT_RATIO)) - th
+    if position_mode in ("top_left", "top_right"):
+        if y + th > h - int(h * DEAD_ZONE_HEIGHT_RATIO):
+            y = max(pad_y, int(h * 0.02))
+    else:
+        y = min(y, y_top_max)
+        y = max(y, pad_y)
 
     stroke_width = int(max(2, min(8, max(font_size, 1) // 20)) * stroke_mult)
     if overlay_preset == "default" and _is_background_bright(img, x, y, tw, th):

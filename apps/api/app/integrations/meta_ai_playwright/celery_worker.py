@@ -93,7 +93,7 @@ def _meta_ai_apply_thumbnail_overlay(
     out_url = apply_text_overlay_safe_zone(
         data_url,
         overlay_text,
-        position_mode="top_left",
+        position_mode="bottom_center",
     )
     out_bytes, ext = data_url_to_bytes(out_url)
     uid_save: int | str = _parse_user_uuid(user_id)

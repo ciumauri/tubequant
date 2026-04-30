@@ -67,7 +67,7 @@ class ThumbnailQualityGuardService:
             image_with_overlay = apply_text_overlay_safe_zone(
                 raw_image_data_url,
                 overlay_text,
-                position_mode="top_left",
+                position_mode="bottom_center",
             )
         except ImageGenerationError:
             logger.warning("QualityGuard: falha ao aplicar overlay default, retornando imagem bruta")
@@ -94,7 +94,7 @@ class ThumbnailQualityGuardService:
                 retry_url = apply_text_overlay_safe_zone(
                     raw_image_data_url,
                     overlay_text,
-                    position_mode="top_left",
+                    position_mode="bottom_center",
                     overlay_preset=preset,
                 )
                 retry_audit = self._auditor.audit(
