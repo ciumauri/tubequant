@@ -651,8 +651,8 @@ def _draw_text_lines(
     Desenha texto em linhas (máx 2 palavras/linha). Cores sólidas, sem gradiente.
     Sombra suave + contorno único.
     """
-    shadow_offset = 6
-    shadow_color = (0, 0, 0, 200)
+    shadow_offset = 4
+    shadow_color = (0, 0, 0, 140)
     curr_y = y
     for i, line in enumerate(lines):
         fill = line_colors[min(i, len(line_colors) - 1)]
@@ -711,30 +711,6 @@ def _overlay_preset_colors(
     return (line_colors, black, 1.0)
 
 
-def _measure_overlay_block(
-    font: "ImageFont.FreeTypeFont",
-    font_size: int,
-    lines: list[str],
-) -> tuple[int, int, list[int], int]:
-    """Largura máx., altura total, alturas por linha, line_spacing."""
-    from PIL import Image, ImageDraw
-
-    draw = ImageDraw.Draw(Image.new("RGB", (4, 4)))
-    max_w = 0
-    line_heights: list[int] = []
-    for line in lines:
-        try:
-            bbox = draw.textbbox((0, 0), line, font=font)
-            lw, lh = bbox[2] - bbox[0], bbox[3] - bbox[1]
-        except AttributeError:
-            lw, lh = draw.textsize(line, font=font)  # type: ignore[attr-defined]
-        max_w = max(max_w, lw)
-        line_heights.append(lh)
-    line_spacing = int(font_size * 0.14) if len(lines) > 1 else 0
-    total_h = sum(line_heights) + line_spacing * (len(lines) - 1)
-    return max_w, total_h, line_heights, line_spacing
-
-
 def _load_overlay_font(size: int):
     from PIL import ImageFont
 
@@ -771,8 +747,8 @@ def apply_text_overlay_safe_zone(
 ) -> str:
     """
     Estampa o texto na imagem em zona segura (evita a zona morta do YouTube).
-    Texto curto (máx. 4 palavras / 32 chars), fonte reduz se não couber — evita corte na direita.
-    Padrão bottom_center: título na faixa inferior, longe do rosto (canto/centro conforme o modo).
+    Tamanho da fonte como no commit histórico (~22% da altura, min 40 / max 220 px).
+    Texto sanitizado (máx. 4 palavras / 32 chars). Padrão bottom_center: faixa inferior.
     position_mode: bottom_center (padrão) | bottom_left | top_left | top_right
     font_scale: 1.0 = tamanho padrão; 0.9 = reduz 10%.
     overlay_preset: default | dark_bg | light_bg | colorful (Auto-Fix Thumbnail Auto-Score).
@@ -782,7 +758,6 @@ def apply_text_overlay_safe_zone(
         return data_url
     from PIL import Image, ImageDraw
 
-    # Capa: frase curta legível; evita 2 linhas enormes com tipo gigante
     txt = _sanitize_overlay_text(text, max_chars=32, max_words=4)
     words = txt.split()
     if not words:
@@ -795,29 +770,26 @@ def apply_text_overlay_safe_zone(
     w, h = img.size
     pad_x = max(20, int(w * 0.04))
     pad_y = max(20, int(h * 0.05))
-    # Largura útil: até antes da zona de duração; faixa de texto ~36% altura (legível, ainda na banda inferior)
-    max_text_width = max(100, int(w * (1 - DEAD_ZONE_WIDTH_RATIO) - 2 * pad_x - 8))
-    max_text_height = max(64, int(h * 0.36) - max(8, int(h * 0.022)))
-
-    # Tamanho base viral (legível); encolhe só se exceder largura/altura da faixa
-    start_fs = max(34, min(160, int(h * 0.132 * font_scale)))
-    min_size = 18
-    font_size = start_fs
-    while font_size >= min_size:
-        font = _load_overlay_font(font_size)
-        max_w, total_h, line_heights, line_spacing = _measure_overlay_block(font, font_size, lines)
-        if max_w <= max_text_width and total_h <= max_text_height:
-            break
-        nxt = int(font_size * 0.9)
-        font_size = nxt if nxt < font_size else font_size - 1
-    else:
-        font = _load_overlay_font(min_size)
-        font_size = min_size
-        max_w, total_h, line_heights, line_spacing = _measure_overlay_block(font, font_size, lines)
+    # Igual ao código pré-refactor (TubeQuant Ultra): ~22% altura para máximo destaque
+    font_size = max(40, min(220, int(h * 0.22 * font_scale)))
+    font = _load_overlay_font(font_size)
 
     overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
     line_colors, stroke_color, stroke_mult = _overlay_preset_colors(overlay_preset, lines)
+    max_w = 0
+    line_heights: list[int] = []
+    for line in lines:
+        try:
+            bbox = draw.textbbox((0, 0), line, font=font)
+            lw, lh = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        except AttributeError:
+            lw, lh = draw.textsize(line, font=font)  # type: ignore[attr-defined]
+        max_w = max(max_w, lw)
+        line_heights.append(lh)
+    total_h = sum(line_heights)
+    line_spacing = int(font_size * 0.15) if len(lines) > 1 else 0
+    total_h += line_spacing * (len(lines) - 1)
     tw, th = max_w, total_h
     x, y = _get_safe_zone_anchor(w, h, position_mode, tw, th)
     # Bloco de texto não pode invadir a zona de duração (últimos 20% à direita)
@@ -831,7 +803,7 @@ def apply_text_overlay_safe_zone(
         y = min(y, y_top_max)
         y = max(y, pad_y)
 
-    stroke_width = int(max(4, min(14, max(font_size, 1) // 12)) * stroke_mult)
+    stroke_width = int(max(3, min(10, font_size // 18)) * stroke_mult)
     if overlay_preset == "default" and _is_background_bright(img, x, y, tw, th):
         stroke_width += 2
     _draw_text_lines(
