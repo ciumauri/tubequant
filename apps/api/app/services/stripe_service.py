@@ -5,11 +5,14 @@ Planos: Starter R$ 47, Creator R$ 97, Pro R$ 197 / mês.
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 import stripe
 
 from app.core.config import settings
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 from app.models.user import SubscriptionPlan
 
 # Preços em centavos (BRL) — ancoragem do STRIPE_SDK_INTEGRATION.md
@@ -26,7 +29,13 @@ PLAN_NAMES: dict[str, str] = {
 }
 
 
-def _get_stripe_key() -> Optional[str]:
+def _get_stripe_key(db: Optional["Session"] = None) -> Optional[str]:
+    if db is not None:
+        from app.services.stripe_settings_service import StripeSettingsService
+
+        creds = StripeSettingsService(db).get_active_credentials()
+        if creds and creds.get("secret_key"):
+            return creds["secret_key"]
     return (settings.stripe_secret_key or "").strip() or None
 
 
@@ -35,13 +44,14 @@ def create_checkout_session(
     plan_name: str,
     success_url: str,
     cancel_url: str,
+    db: Optional["Session"] = None,
 ) -> str:
     """
     Cria uma sessão Stripe Checkout (subscription).
     Metadata: user_id, plan_name. client_reference_id = user_id.
     Retorna a URL para redirecionar o usuário.
     """
-    key = _get_stripe_key()
+    key = _get_stripe_key(db)
     if not key:
         raise ValueError("STRIPE_SECRET_KEY não configurada")
 

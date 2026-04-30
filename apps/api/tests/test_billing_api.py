@@ -24,6 +24,16 @@ def test_create_checkout_session_sem_auth(client):
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
+def test_payment_config_sem_auth(client):
+    """GET /api/billing/payment-config é público e devolve pix/card/stripe/mercado_pago."""
+    response = client.get("/api/billing/payment-config")
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert "pix" in data and "card" in data
+    assert "stripe" in data and "mercado_pago" in data
+    assert data["pix"].get("enabled") is True
+
+
 @patch("app.services.stripe_service._get_stripe_key")
 @patch("app.services.stripe_service.stripe.checkout.Session.create")
 def test_create_checkout_session_retorna_url(

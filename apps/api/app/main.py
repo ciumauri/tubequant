@@ -45,6 +45,7 @@ from app.api import (
     video,
 )
 from app.api.webhooks import runpod_video as webhook_runpod_video
+from app.api.webhooks import billing_payments as webhook_billing_payments
 from app.services.generated_image_storage import log_generated_images_backend_on_startup
 from app.api.v1 import scripts as scripts_v1, seo_extractor
 from app.services.hybrid_llm_service import AllLLMProvidersFailedError
@@ -187,6 +188,7 @@ app.include_router(thumbnail.router)
 app.include_router(video.router)
 app.include_router(meta_ai_kit.router)
 app.include_router(webhook_runpod_video.router, prefix="/api/webhooks")
+app.include_router(webhook_billing_payments.router, prefix="/api/webhooks")
 app.include_router(script_modeling.router)
 app.include_router(scripts_v1.router)
 app.include_router(seo_extractor.router)

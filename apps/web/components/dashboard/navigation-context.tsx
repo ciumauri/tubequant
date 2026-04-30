@@ -27,6 +27,7 @@ export type PageId =
   | 'admin-users'
   | 'admin-modules'
   | 'admin-config'
+  | 'admin-gateways'
   | 'help'
   | 'settings'
   | 'llm-configs'
@@ -57,6 +58,7 @@ export const PATH_TO_PAGE: Record<string, PageId> = {
   '/dashboard/admin-users': 'admin-users',
   '/dashboard/admin-modules': 'admin-modules',
   '/dashboard/admin-config': 'admin-config',
+  '/dashboard/admin-gateways': 'admin-gateways',
   '/dashboard/help': 'help',
   '/dashboard/settings': 'settings',
   '/dashboard/llm-configs': 'llm-configs',
@@ -129,6 +131,10 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   'admin-config': {
     title: 'Configurações gerais',
     subtitle: 'Render, stock, RunPod e geradores de imagens',
+  },
+  'admin-gateways': {
+    title: 'Gateways de pagamento',
+    subtitle: 'Stripe, Mercado Pago e encaminhamento PIX / cartão',
   },
   help: {
     title: 'Central de Ajuda',

@@ -42,6 +42,15 @@ from app.services.video_runpod_integration_service import (
     get_runpod_integration_for_admin,
     merge_runpod_integration_patch,
 )
+from app.services.stripe_settings_service import StripeSettingsService
+from app.services.mercado_pago_settings_service import MercadoPagoSettingsService
+from app.services.payment_routing_service import PaymentRoutingService
+from app.schemas.admin_stripe import AdminStripeSettingsResponse, AdminStripeSettingsUpdate
+from app.schemas.admin_mercado_pago import (
+    AdminMercadoPagoSettingsResponse,
+    AdminMercadoPagoSettingsUpdate,
+)
+from app.schemas.payment_routing import AdminPaymentRoutingResponse, AdminPaymentRoutingUpdate
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -483,3 +492,84 @@ async def upload_meta_ai_playwright_storage_state(
 
     data = build_meta_ai_playwright_admin_response(db)
     return MetaAiPlaywrightSettingsResponse.model_validate(data)
+
+
+@router.get(
+    "/stripe-settings",
+    response_model=AdminStripeSettingsResponse,
+    summary="Configuração Stripe (admin)",
+)
+def get_stripe_settings(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    return StripeSettingsService(db).get_public_response()
+
+
+@router.patch(
+    "/stripe-settings",
+    response_model=AdminStripeSettingsResponse,
+    summary="Atualizar configuração Stripe (admin)",
+)
+def patch_stripe_settings(
+    data: AdminStripeSettingsUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    return StripeSettingsService(db).update(data)
+
+
+@router.get(
+    "/mercado-pago-settings",
+    response_model=AdminMercadoPagoSettingsResponse,
+    summary="Configuração Mercado Pago (admin)",
+)
+def get_mercado_pago_settings(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    return MercadoPagoSettingsService(db).get_public_response()
+
+
+@router.patch(
+    "/mercado-pago-settings",
+    response_model=AdminMercadoPagoSettingsResponse,
+    summary="Atualizar configuração Mercado Pago (admin)",
+)
+def patch_mercado_pago_settings(
+    data: AdminMercadoPagoSettingsUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    return MercadoPagoSettingsService(db).update(data)
+
+
+@router.get(
+    "/payment-routing",
+    response_model=AdminPaymentRoutingResponse,
+    summary="Encaminhamento PIX / cartão (admin)",
+)
+def get_payment_routing(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    return PaymentRoutingService(db).get_admin_response()
+
+
+@router.patch(
+    "/payment-routing",
+    response_model=AdminPaymentRoutingResponse,
+    summary="Atualizar encaminhamento de pagamento (admin)",
+)
+def patch_payment_routing(
+    data: AdminPaymentRoutingUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    return PaymentRoutingService(db).update(data)

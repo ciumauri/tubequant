@@ -30,6 +30,7 @@ import {
   Wrench,
   Film,
   LayoutList,
+  Wallet,
 } from 'lucide-react';
 import { Link } from '@/components/link';
 import { usePathname } from 'next/navigation';
@@ -89,6 +90,7 @@ const adminNavGroupBase: NavGroupBase = {
     { icon: Shield, page: 'admin-users' },
     { icon: LayoutList, page: 'admin-modules' },
     { icon: Film, page: 'admin-config' },
+    { icon: Wallet, page: 'admin-gateways' },
   ],
 };
 
@@ -118,6 +120,7 @@ const PAGE_ROUTES: Record<PageId, string> = {
   'admin-users': '/dashboard/admin-users',
   'admin-modules': '/dashboard/admin-modules',
   'admin-config': '/dashboard/admin-config',
+  'admin-gateways': '/dashboard/admin-gateways',
   settings: '/dashboard/settings',
   'llm-configs': '/dashboard/settings',
   billing: '/dashboard/billing',
