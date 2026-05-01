@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-from app.utils.br_documents import parse_cpf_or_cnpj, split_payer_name
+from app.utils.br_documents import parse_cpf_or_cnpj
 
 
 class MercadoPagoPixPlanPaymentCreate(BaseModel):
@@ -18,9 +18,9 @@ class MercadoPagoPixPlanPaymentCreate(BaseModel):
     payer_email: EmailStr
     payer_full_name: str = Field(
         ...,
-        min_length=4,
+        min_length=2,
         max_length=200,
-        description="Nome completo (nome e sobrenome). Mercado Pago exige para integração PIX.",
+        description="Nome do pagador (como no checkout photo-events / MP).",
     )
     payer_tax_id: str = Field(
         ...,
@@ -40,8 +40,10 @@ class MercadoPagoPixPlanPaymentCreate(BaseModel):
     @field_validator("payer_full_name")
     @classmethod
     def validate_full_name(cls, v: str) -> str:
-        split_payer_name(v)
-        return v.strip()
+        s = (v or "").strip()
+        if len(s) < 2:
+            raise ValueError("Informe o nome do pagador.")
+        return s
 
     @field_validator("payer_tax_id")
     @classmethod

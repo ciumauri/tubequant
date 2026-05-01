@@ -59,12 +59,20 @@ def parse_cpf_or_cnpj(raw: str) -> tuple[str, str]:
 
 
 def split_payer_name(full_name: str) -> tuple[str, str]:
-    """Divide nome completo em first_name / last_name para a API Mercado Pago."""
-    tokens = full_name.strip().split()
-    if len(tokens) < 2:
-        raise ValueError("Informe nome e sobrenome (pelo menos duas palavras).")
-    first = tokens[0][:50]
-    last = " ".join(tokens[1:])[:50]
-    if not last.strip():
-        raise ValueError("Informe o sobrenome.")
-    return first, last
+    """
+    first_name / last_name para a API Mercado Pago.
+    Alinhado ao photo-events-platform: um só nome usa ``.`` como sobrenome (MP aceita).
+    """
+    parts = (full_name or "").strip().split()
+    if not parts:
+        return "Cliente", "."
+    if len(parts) == 1:
+        return (parts[0][:40], ".")
+    return (parts[0][:40], " ".join(parts[1:])[:40])
+
+
+def mercado_pago_identification_from_digits(digits: str) -> tuple[str, str]:
+    """11 dígitos → CPF; 14 → CNPJ (igual a photo-events-platform)."""
+    if len(digits) == 14:
+        return ("CNPJ", digits)
+    return ("CPF", digits)

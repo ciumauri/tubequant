@@ -1,7 +1,5 @@
 """Validação CPF/CNPJ e nome para PIX Mercado Pago."""
 
-import pytest
-
 from app.utils.br_documents import is_valid_cpf, is_valid_cnpj, parse_cpf_or_cnpj, split_payer_name
 
 
@@ -27,9 +25,8 @@ def test_split_name_multiple():
     assert split_payer_name("João da Silva Sauro") == ("João", "da Silva Sauro")
 
 
-def test_split_name_single_raises():
-    with pytest.raises(ValueError, match="sobrenome"):
-        split_payer_name("Madonna")
+def test_split_name_single_word_usa_ponto_no_sobrenome():
+    assert split_payer_name("Madonna") == ("Madonna", ".")
 
 
 def test_valid_cnpj_known():
