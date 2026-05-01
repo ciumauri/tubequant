@@ -2,16 +2,51 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import uuid
 from decimal import Decimal
+from typing import Optional
+from urllib.parse import urlparse
 
 import httpx
 
 from app.core.config import settings
 from app.services.mercado_pago_user_messages import format_mercado_pago_api_error_body
 
+log = logging.getLogger(__name__)
+
 MP_PAYMENTS_URL = "https://api.mercadopago.com/v1/payments"
+
+
+def _mercadopago_notification_url(public_base: Optional[str]) -> Optional[str]:
+    """
+    Monta ``notification_url`` só se a base for publicamente utilizável.
+    URLs locais (localhost, etc.) são omitidas — o Mercado Pago costuma **rejeitar** o POST do pagamento
+    com ``notification_url`` apontando para o host de desenvolvimento.
+    """
+    raw = (public_base or "").strip().rstrip("/")
+    if not raw:
+        return None
+    full = raw if "://" in raw else f"https://{raw}"
+    try:
+        p = urlparse(full)
+    except Exception:
+        return None
+    host = (p.hostname or "").lower()
+    if not host:
+        return None
+    if host in ("localhost", "127.0.0.1", "0.0.0.0", "::1") or host.endswith(".local"):
+        log.info("PIX: omitindo notification_url (host não público: %s).", host)
+        return None
+    netloc = p.netloc
+    if not netloc:
+        return None
+    scheme = (p.scheme or "https").lower()
+    if scheme not in ("http", "https"):
+        scheme = "https"
+    base = f"{scheme}://{netloc}".rstrip("/")
+    return f"{base}/api/webhooks/mercadopago"
 
 
 def create_pix_payment(
@@ -25,6 +60,7 @@ def create_pix_payment(
     identification_number: str,
     description: str | None = None,
     external_reference: str | None = None,
+    notification_base_url: str | None = None,
     timeout_s: float = 30.0,
 ) -> dict:
     amount = float(Decimal(str(transaction_amount)).quantize(Decimal("0.01")))
@@ -46,11 +82,6 @@ def create_pix_payment(
         "last_name": ln,
         "identification": {"type": id_type, "number": id_num},
     }
-    # CPF → pessoa física; CNPJ → pessoa jurídica (evita rejeição na API).
-    if id_type == "CPF":
-        payer_obj["entity_type"] = "individual"
-    else:
-        payer_obj["entity_type"] = "association"
 
     payload: dict = {
         "transaction_amount": amount,
@@ -60,9 +91,10 @@ def create_pix_payment(
         "external_reference": (external_reference or str(uuid.uuid4())).strip()[:256],
     }
 
-    base = (settings.api_public_base_url or "").strip().rstrip("/")
-    if base:
-        payload["notification_url"] = f"{base}/api/webhooks/mercadopago"
+    merged_base = (notification_base_url or "").strip() or (settings.api_public_base_url or "").strip()
+    notif = _mercadopago_notification_url(merged_base)
+    if notif:
+        payload["notification_url"] = notif
     headers = {
         "Authorization": f"Bearer {access_token}",
         "Content-Type": "application/json",
@@ -78,6 +110,11 @@ def create_pix_payment(
         raise ValueError(f"Resposta inválida do Mercado Pago (HTTP {r.status_code})") from exc
 
     if r.status_code >= 400:
+        log.warning(
+            "Mercado Pago POST payments HTTP %s: %s",
+            r.status_code,
+            data if isinstance(data, dict) else (r.text[:1200] if r.text else ""),
+        )
         msg = format_mercado_pago_api_error_body(
             data if isinstance(data, dict) else {},
             status_code=r.status_code,

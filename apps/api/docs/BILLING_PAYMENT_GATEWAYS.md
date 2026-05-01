@@ -40,6 +40,8 @@ Segredo do webhook **Checkout**: primeiro o webhook secret do modo ativo na BD; 
 
 ## Webhooks adicionais (PaymentIntent / PIX)
 
+O payload de criação de pagamento PIX inclui `notification_url` (webhook) **apenas** quando `API_PUBLIC_BASE_URL` (ou o mesmo campo guardado no Admin → integração RunPod / URL pública) aponta para um host **não local** (não `localhost`, `127.0.0.1`, etc.). Com URL local, o campo é omitido para evitar **400** do Mercado Pago ao criar o pagamento; em produção defina uma base **HTTPS** alcançável (ex.: `https://api.seudominio.com`).
+
 Configurar no painel Stripe e Mercado Pago a URL pública da API:
 
 - **Mercado Pago** (notificações e IPN): `POST` e `GET` em `{API_URL}/api/webhooks/mercadopago`.

@@ -30,6 +30,13 @@ class MercadoPagoPixPlanPaymentCreate(BaseModel):
     )
     description: str | None = Field(None, max_length=240)
 
+    @field_validator("transaction_amount", mode="before")
+    @classmethod
+    def normalize_transaction_amount(cls, v: object) -> object:
+        if isinstance(v, str):
+            return v.strip().replace(" ", "").replace(",", ".")
+        return v
+
     @field_validator("payer_full_name")
     @classmethod
     def validate_full_name(cls, v: str) -> str:

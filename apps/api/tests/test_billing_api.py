@@ -203,3 +203,19 @@ def test_webhook_checkout_completed_atualiza_plan(mock_settings, client, db_sess
     updated = db_session.query(UserModel).filter(UserModel.id == user.id).first()
     assert updated is not None
     assert updated.subscription_plan == "creator"
+
+
+def test_mercado_pago_pix_schema_aceita_valor_com_virgula():
+    """transaction_amount como string com vírgula decimal (422 em clientes BR)."""
+    from decimal import Decimal
+
+    from app.schemas.billing_checkout import MercadoPagoPixPlanPaymentCreate
+
+    m = MercadoPagoPixPlanPaymentCreate(
+        plan_name="creator",
+        transaction_amount="97,00",
+        payer_email="a@b.com",
+        payer_full_name="João Silva",
+        payer_tax_id="52998224725",
+    )
+    assert m.transaction_amount == Decimal("97.00")

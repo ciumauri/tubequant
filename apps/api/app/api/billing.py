@@ -40,6 +40,7 @@ from app.services.payment_routing_service import PaymentRoutingService
 from app.services.stripe_payment_intent_service import create_payment_intent as stripe_create_payment_intent
 from app.services.stripe_service import create_checkout_session
 from app.services.stripe_settings_service import StripeSettingsService
+from app.services.video_runpod_integration_service import resolve_runpod_integration
 from app.utils.br_documents import split_payer_name
 
 logger = logging.getLogger(__name__)
@@ -161,6 +162,7 @@ def post_mercadopago_pix_plan_payment(
     try:
         id_kind = "CPF" if len(body.payer_tax_id) == 11 else "CNPJ"
         first_name, last_name = split_payer_name(body.payer_full_name)
+        public_base = resolve_runpod_integration(db).api_public_base_url
         raw = create_pix_payment(
             creds["access_token"],
             transaction_amount=body.transaction_amount,
@@ -171,6 +173,7 @@ def post_mercadopago_pix_plan_payment(
             identification_number=body.payer_tax_id,
             description=body.description,
             external_reference=ext_ref,
+            notification_base_url=public_base or None,
         )
     except ValueError as e:
         db.rollback()
