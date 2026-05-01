@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from decimal import Decimal
 
 import httpx
 
+from app.core.config import settings
 from app.services.mercado_pago_user_messages import format_mercado_pago_api_error_body
 
 MP_PAYMENTS_URL = "https://api.mercadopago.com/v1/payments"
@@ -30,24 +32,37 @@ def create_pix_payment(
         raise ValueError("Valor inválido")
 
     id_type = (identification_type or "").strip().upper()
-    id_num = (identification_number or "").strip()
+    id_num = re.sub(r"\D", "", (identification_number or "").strip())
     if id_type not in ("CPF", "CNPJ"):
         raise ValueError("Tipo de documento do pagador inválido (use CPF ou CNPJ).")
     if not id_num:
         raise ValueError("Documento do pagador (CPF/CNPJ) em falta.")
 
-    payload = {
+    fn = ((payer_first_name or "").strip()[:50] or "Cliente")
+    ln = ((payer_last_name or "").strip()[:50] or ".")
+    payer_obj: dict = {
+        "email": payer_email.strip(),
+        "first_name": fn,
+        "last_name": ln,
+        "identification": {"type": id_type, "number": id_num},
+    }
+    # CPF → pessoa física; CNPJ → pessoa jurídica (evita rejeição na API).
+    if id_type == "CPF":
+        payer_obj["entity_type"] = "individual"
+    else:
+        payer_obj["entity_type"] = "association"
+
+    payload: dict = {
         "transaction_amount": amount,
         "description": (description or "TubeQuant — assinatura").strip()[:240],
         "payment_method_id": "pix",
-        "payer": {
-            "email": payer_email.strip(),
-            "first_name": (payer_first_name or "").strip()[:50],
-            "last_name": (payer_last_name or "").strip()[:50],
-            "identification": {"type": id_type, "number": id_num},
-        },
+        "payer": payer_obj,
         "external_reference": (external_reference or str(uuid.uuid4())).strip()[:256],
     }
+
+    base = (settings.api_public_base_url or "").strip().rstrip("/")
+    if base:
+        payload["notification_url"] = f"{base}/api/webhooks/mercadopago"
     headers = {
         "Authorization": f"Bearer {access_token}",
         "Content-Type": "application/json",

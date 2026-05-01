@@ -174,9 +174,11 @@ def post_mercadopago_pix_plan_payment(
         )
     except ValueError as e:
         db.rollback()
+        msg = str(e)
+        logger.warning("PIX Mercado Pago recusado: %s", msg[:800])
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=friendly_mercado_pago_error(str(e)),
+            detail=friendly_mercado_pago_error(msg),
         ) from e
 
     s2 = db.get(BillingCheckoutSession, session.id)

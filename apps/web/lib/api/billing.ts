@@ -5,6 +5,29 @@ import { getAuthHeaders } from './config'
 
 export type PlanName = 'starter' | 'creator' | 'pro'
 
+/** Extrai mensagem legível de `detail` em 400/422 (string ou lista de erros Pydantic). */
+export function formatBillingApiDetail(detail: unknown, fallback = 'Erro na API'): string {
+  if (detail == null || detail === '') return fallback
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail)) {
+    const parts = detail.map((item: unknown) => {
+      if (typeof item !== 'object' || item === null) return String(item)
+      const o = item as { msg?: string; loc?: unknown[] }
+      const loc = Array.isArray(o.loc)
+        ? o.loc
+            .map((x) => (typeof x === 'string' || typeof x === 'number' ? String(x) : ''))
+            .filter(Boolean)
+            .join(' → ')
+        : ''
+      const msg = typeof o.msg === 'string' ? o.msg : ''
+      return loc ? `${loc}: ${msg}` : msg || JSON.stringify(item)
+    })
+    const s = parts.filter(Boolean).join('; ')
+    return s || fallback
+  }
+  return fallback
+}
+
 export interface CreateCheckoutSessionResponse {
   url: string
 }
@@ -82,8 +105,7 @@ export async function createMercadoPagoPixPlanPayment(body: {
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
-    const detail = err.detail
-    throw new Error(typeof detail === 'string' ? detail : 'Erro ao criar pagamento PIX')
+    throw new Error(formatBillingApiDetail(err.detail, 'Erro ao criar pagamento PIX'))
   }
   return res.json()
 }

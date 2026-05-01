@@ -5,12 +5,14 @@ from __future__ import annotations
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.utils.br_documents import parse_cpf_or_cnpj, split_payer_name
 
 
 class MercadoPagoPixPlanPaymentCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     plan_name: str = Field(..., description="starter | creator | pro")
     transaction_amount: Decimal = Field(gt=Decimal("0"), description="Valor em BRL (deve bater com o plano)")
     payer_email: EmailStr
@@ -23,7 +25,7 @@ class MercadoPagoPixPlanPaymentCreate(BaseModel):
     payer_tax_id: str = Field(
         ...,
         min_length=11,
-        max_length=22,
+        max_length=32,
         description="CPF ou CNPJ, com ou sem máscara.",
     )
     description: str | None = Field(None, max_length=240)

@@ -51,3 +51,10 @@ O segredo usado na verificação HMAC do POST `/api/webhooks/stripe` é o webhoo
 
 1. **Assinatura só Stripe (Checkout)** — fluxo original; não exige linhas nas novas tabelas se `STRIPE_SECRET_KEY` e `STRIPE_WEBHOOK_SECRET` estiverem no `.env`.
 2. **PIX / cartão alternativo** — o front deve chamar `GET /api/billing/payment-config`, respeitar `pix` / `card` e usar os endpoints POST acima; após pagamento, fazer polling em `/api/billing/sessions/{id}/poll` até `status: fulfilled`.
+
+## PIX e Mercado Pago (erros comuns)
+
+- **400** após `INSERT` em `billing_checkout_sessions`: o corpo do pedido passou na validação, mas a **API do Mercado Pago** recusou (credencial test/prod trocada, conta sem chave PIX, CPF/CNPJ inconsistente com o tipo, etc.). A mensagem devolvida vem do MP (tratada por `friendly_mercado_pago_error` quando aplicável). Os logs da API registam `PIX Mercado Pago recusado: …`.
+- **422**: validação Pydantic — por exemplo CPF/CNPJ com dígitos verificadores inválidos, e-mail inválido, nome sem sobrenome, ou valor do plano que não bate com o preço esperado.
+- **`API_PUBLIC_BASE_URL`** no `.env`: quando definida (URL pública da API, sem barra final), o POST de PIX inclui `notification_url` apontando para `/api/webhooks/mercadopago`, o que melhora notificações e alinha com as boas práticas do MP.
+- O payload PIX envia **`payer.entity_type`**: `individual` para CPF e `association` para CNPJ.
