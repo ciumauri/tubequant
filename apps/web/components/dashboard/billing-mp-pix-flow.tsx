@@ -90,9 +90,8 @@ export function BillingMpPixFlow({
       toast.error(t('billing.pixFillAll', 'Preencha e-mail, nome completo e CPF ou CNPJ.'))
       return
     }
-    const parts = name.split(/\s+/).filter(Boolean)
-    if (parts.length < 2) {
-      toast.error(t('billing.pixFullName', 'Informe nome e sobrenome.'))
+    if (name.length < 2) {
+      toast.error(t('billing.pixNameShort', 'Informe o nome do pagador.'))
       return
     }
     setStep('confirm')
