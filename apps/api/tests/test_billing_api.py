@@ -31,6 +31,9 @@ def test_payment_config_sem_auth(client):
     data = response.json()
     assert "pix" in data and "card" in data
     assert "stripe" in data and "mercado_pago" in data
+    assert "plan_prices_brl" in data
+    pp = data["plan_prices_brl"]
+    assert pp.get("starter") and pp.get("creator") and pp.get("pro")
     assert data["pix"].get("enabled") is True
 
 

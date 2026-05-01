@@ -14,17 +14,10 @@ from app.models.user import User
 from app.services.mercado_pago_payment_verify import get_mercado_pago_payment, verify_mercado_pago_payment_for_order
 from app.services.mercado_pago_settings_service import MercadoPagoSettingsService
 from app.services.stripe_payment_intent_verify import get_stripe_payment_intent, verify_stripe_payment_intent_for_order
-from app.services.stripe_service import PLAN_PRICE_CENTS
+from app.services.plan_pricing_service import PlanPricingService
 from app.services.stripe_settings_service import StripeSettingsService
 
 log = logging.getLogger(__name__)
-
-
-def _plan_price_brl(plan_lower: str) -> Decimal:
-    cents = PLAN_PRICE_CENTS.get(plan_lower)
-    if cents is None:
-        raise ValueError(f"Plano inválido: {plan_lower}")
-    return (Decimal(cents) / Decimal(100)).quantize(Decimal("0.01"))
 
 
 def create_billing_checkout_session(
@@ -35,7 +28,7 @@ def create_billing_checkout_session(
     assert_total: Decimal,
 ) -> BillingCheckoutSession:
     plan_lower = (plan_name or "").strip().lower()
-    expected = _plan_price_brl(plan_lower)
+    expected = PlanPricingService(db).price_brl_for_plan(plan_lower)
     if abs(Decimal(str(assert_total)).quantize(Decimal("0.01")) - expected) > Decimal("0.02"):
         raise ValueError("O valor não corresponde ao preço do plano. Atualize a página e tente de novo.")
     sid = uuid4()

@@ -47,6 +47,7 @@ from app.models.platform_stripe_settings import PlatformStripeSettings  # noqa: 
 from app.models.platform_mercado_pago_settings import PlatformMercadoPagoSettings  # noqa: F401
 from app.models.platform_payment_routing import PlatformPaymentRouting  # noqa: F401
 from app.models.billing_checkout_session import BillingCheckoutSession  # noqa: F401
+from app.models.platform_plan_prices import PlatformPlanPrices  # noqa: F401
 from app.models import (  # noqa: F401 - registra modelos no Base
     User, Channel, ChannelMetricsSnapshot, UserChannel, Video, MetricsHistory,
     YouTubeCache, Niche, Subniche, NicheScore, SubnicheScore, VideoFormat,

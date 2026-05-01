@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import {
   createCheckoutSession,
   getBillingPaymentConfig,
+  DEFAULT_PLAN_PRICES_BRL,
   type PlanName,
   type BillingPaymentConfigDto,
 } from '@/lib/api/billing'
@@ -16,11 +17,16 @@ import { t } from '@/lib/i18n/translate'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { useAuth } from '@/lib/contexts/auth-context'
 
+function formatBrlFromDot(amountDot: string): string {
+  const n = parseFloat(String(amountDot).replace(',', '.'))
+  if (Number.isNaN(n)) return `R$ ${amountDot}`
+  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n)
+}
+
 const PLANS = [
   {
     id: 'starter' as PlanName,
     name: 'Starter',
-    price: 'R$ 47',
     period: '/ mês',
     copy: 'Valide seu primeiro canal. Ideal para iniciantes.',
     slots: '1 canal',
@@ -30,7 +36,6 @@ const PLANS = [
   {
     id: 'creator' as PlanName,
     name: 'Creator',
-    price: 'R$ 97',
     period: '/ mês',
     copy: 'O MAIS VENDIDO: 3 Canais. 1 p/ Brasil + 2 p/ Gringa. Triplique seu faturamento.',
     slots: '3 canais',
@@ -40,7 +45,6 @@ const PLANS = [
   {
     id: 'pro' as PlanName,
     name: 'Pro',
-    price: 'R$ 197',
     period: '/ mês',
     copy: 'Escala Máxima. 10 Canais. Suporte para faturar alto em dólar.',
     slots: '10 canais',
@@ -54,6 +58,8 @@ export function BillingPage() {
   const { user, refreshUser } = useAuth()
   const [loadingPlan, setLoadingPlan] = useState<PlanName | null>(null)
   const [paymentConfig, setPaymentConfig] = useState<BillingPaymentConfigDto | null>(null)
+  const [planPricesDot, setPlanPricesDot] =
+    useState<Record<PlanName, string>>(DEFAULT_PLAN_PRICES_BRL)
   const [payChannel, setPayChannel] = useState<'stripe' | 'pix'>('stripe')
   const [pixFlow, setPixFlow] = useState<{ plan: PlanName; title: string } | null>(null)
 
@@ -69,7 +75,15 @@ export function BillingPage() {
     let cancelled = false
     void getBillingPaymentConfig()
       .then((c) => {
-        if (!cancelled) setPaymentConfig(c)
+        if (cancelled) return
+        setPaymentConfig(c)
+        if (c.plan_prices_brl) {
+          setPlanPricesDot({
+            starter: c.plan_prices_brl.starter,
+            creator: c.plan_prices_brl.creator,
+            pro: c.plan_prices_brl.pro,
+          })
+        }
       })
       .catch(() => {
         /* opcional: falha silenciosa; Stripe continua disponível */
@@ -153,6 +167,7 @@ export function BillingPage() {
         <BillingMpPixFlow
           planId={pixFlow.plan}
           planTitle={pixFlow.title}
+          transactionAmountBrl={planPricesDot[pixFlow.plan]}
           defaultEmail={user?.email ?? ''}
           onClose={closePixFlow}
           onPaid={onPixPaid}
@@ -188,7 +203,7 @@ export function BillingPage() {
               <h2 className="text-lg font-semibold text-foreground">{plan.name}</h2>
             </div>
             <p className="mt-4 text-3xl font-bold tracking-tight text-foreground">
-              {plan.price}
+              {formatBrlFromDot(planPricesDot[plan.id])}
               <span className="text-sm font-normal text-muted-foreground">{plan.period}</span>
             </p>
             <p className="mt-1 text-xs font-medium text-brand">{plan.slots}</p>

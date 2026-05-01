@@ -7,11 +7,13 @@ from app.schemas.checkout_config import (
     CheckoutMethodInfo,
     GatewayName,
     MercadoPagoPublicSnippet,
+    PlanPricesBrlPublic,
     PublicCheckoutConfigResponse,
     StripePublicSnippet,
 )
 from app.schemas.payment_routing import AdminPaymentRoutingResponse, AdminPaymentRoutingUpdate
 from app.services.mercado_pago_settings_service import MercadoPagoSettingsService
+from app.services.plan_pricing_service import PlanPricingService
 from app.services.stripe_settings_service import StripeSettingsService
 
 ROW_ID = 1
@@ -96,9 +98,17 @@ class PaymentRoutingService:
             else:
                 mp_snip.public_key = m.test_public_key or ""
 
+        pp = PlanPricingService(self.db).get_prices_brl()
+        plan_prices = PlanPricesBrlPublic(
+            starter=f"{pp['starter']:.2f}",
+            creator=f"{pp['creator']:.2f}",
+            pro=f"{pp['pro']:.2f}",
+        )
+
         return PublicCheckoutConfigResponse(
             pix=_info(pix_on, row.pix_provider),
             card=_info(card_on, row.card_provider),
             stripe=stripe_snip,
             mercado_pago=mp_snip,
+            plan_prices_brl=plan_prices,
         )

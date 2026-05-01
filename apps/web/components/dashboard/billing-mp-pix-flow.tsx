@@ -11,7 +11,6 @@ import {
   createMercadoPagoPixPlanPayment,
   pollBillingCheckoutSession,
   type PlanName,
-  PLAN_AMOUNT_BRL,
 } from '@/lib/api/billing'
 import { toast } from '@/lib/utils/toast'
 import { t } from '@/lib/i18n/translate'
@@ -21,6 +20,8 @@ type Step = 'details' | 'confirm'
 export interface BillingMpPixFlowProps {
   planId: PlanName
   planTitle: string
+  /** Valor mensal do plano em BRL com ponto decimal (ex. 97.00), igual ao backend. */
+  transactionAmountBrl: string
   defaultEmail: string
   onClose: () => void
   onPaid: () => void
@@ -29,6 +30,7 @@ export interface BillingMpPixFlowProps {
 export function BillingMpPixFlow({
   planId,
   planTitle,
+  transactionAmountBrl,
   defaultEmail,
   onClose,
   onPaid,
@@ -45,7 +47,7 @@ export function BillingMpPixFlow({
   const [copied, setCopied] = useState(false)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
-  const amount = PLAN_AMOUNT_BRL[planId]
+  const amount = transactionAmountBrl
   const amountLabel = amount.replace('.', ',')
 
   useEffect(() => {

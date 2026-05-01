@@ -129,3 +129,26 @@ export async function patchAdminPaymentRouting(body: AdminPaymentRoutingPatch): 
     body: JSON.stringify(body),
   })
 }
+
+export interface AdminPlanPrices {
+  starter_price_brl: string
+  creator_price_brl: string
+  pro_price_brl: string
+}
+
+export type AdminPlanPricesPatch = {
+  starter_price_brl?: string | null
+  creator_price_brl?: string | null
+  pro_price_brl?: string | null
+}
+
+export async function getAdminPlanPrices(): Promise<AdminPlanPrices> {
+  return adminFetch<AdminPlanPrices>(`${adminBase()}/plan-prices`)
+}
+
+export async function patchAdminPlanPrices(body: AdminPlanPricesPatch): Promise<AdminPlanPrices> {
+  return adminFetch<AdminPlanPrices>(`${adminBase()}/plan-prices`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  })
+}

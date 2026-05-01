@@ -51,6 +51,8 @@ from app.schemas.admin_mercado_pago import (
     AdminMercadoPagoSettingsUpdate,
 )
 from app.schemas.payment_routing import AdminPaymentRoutingResponse, AdminPaymentRoutingUpdate
+from app.schemas.admin_plan_prices import AdminPlanPricesResponse, AdminPlanPricesUpdate
+from app.services.plan_pricing_service import PlanPricingService
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -573,3 +575,33 @@ def patch_payment_routing(
 ):
     _ = current_user
     return PaymentRoutingService(db).update(data)
+
+
+@router.get(
+    "/plan-prices",
+    response_model=AdminPlanPricesResponse,
+    summary="Preços mensais dos planos (BRL, admin)",
+)
+def get_plan_prices(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    return PlanPricingService(db).get_admin_response()
+
+
+@router.patch(
+    "/plan-prices",
+    response_model=AdminPlanPricesResponse,
+    summary="Atualizar preços dos planos Starter, Creator e Pro (BRL)",
+)
+def patch_plan_prices(
+    data: AdminPlanPricesUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    try:
+        return PlanPricingService(db).update(data)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e

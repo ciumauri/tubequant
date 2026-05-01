@@ -32,13 +32,6 @@ export interface CreateCheckoutSessionResponse {
   url: string
 }
 
-/** Valores mensais em BRL (alinhados ao backend `PLAN_PRICE_CENTS`). */
-export const PLAN_AMOUNT_BRL: Record<PlanName, string> = {
-  starter: '47.00',
-  creator: '97.00',
-  pro: '197.00',
-}
-
 export type GatewayProvider = 'stripe' | 'mercado_pago'
 
 export interface CheckoutMethodInfoDto {
@@ -48,11 +41,26 @@ export interface CheckoutMethodInfoDto {
   display_name: string
 }
 
+/** Preços mensais em BRL (ex. \"47.00\") — definidos no admin; fallback só para UI antes do fetch. */
+export interface PlanPricesBrlDto {
+  starter: string
+  creator: string
+  pro: string
+}
+
 export interface BillingPaymentConfigDto {
   pix: CheckoutMethodInfoDto
   card: CheckoutMethodInfoDto
   stripe: { publishable_key: string }
   mercado_pago: { public_key: string }
+  plan_prices_brl: PlanPricesBrlDto
+}
+
+/** Valores por defeito alinhados à migração inicial (admin pode alterar). */
+export const DEFAULT_PLAN_PRICES_BRL: Record<PlanName, string> = {
+  starter: '47.00',
+  creator: '97.00',
+  pro: '197.00',
 }
 
 /**

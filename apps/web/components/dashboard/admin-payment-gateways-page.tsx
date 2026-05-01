@@ -22,6 +22,8 @@ import {
   patchAdminMercadoPagoSettings,
   getAdminPaymentRouting,
   patchAdminPaymentRouting,
+  getAdminPlanPrices,
+  patchAdminPlanPrices,
   type AdminStripeSettings,
   type AdminMercadoPagoSettings,
   type PaymentRoutingProvider,
@@ -35,11 +37,18 @@ export function AdminPaymentGatewaysPage() {
   const [savingRouting, setSavingRouting] = useState(false);
   const [savingStripe, setSavingStripe] = useState(false);
   const [savingMp, setSavingMp] = useState(false);
+  const [savingPlanPrices, setSavingPlanPrices] = useState(false);
 
   const [routing, setRouting] = useState<{
     pix_provider: PaymentRoutingProvider;
     card_provider: PaymentRoutingProvider;
   }>({ pix_provider: 'mercado_pago', card_provider: 'stripe' });
+
+  const [planPricesForm, setPlanPricesForm] = useState({
+    starter_price_brl: '',
+    creator_price_brl: '',
+    pro_price_brl: '',
+  });
 
   const [stripeMeta, setStripeMeta] = useState<Pick<
     AdminStripeSettings,
@@ -79,6 +88,15 @@ export function AdminPaymentGatewaysPage() {
   const loadRouting = useCallback(async () => {
     const d = await getAdminPaymentRouting();
     setRouting({ pix_provider: d.pix_provider, card_provider: d.card_provider });
+  }, []);
+
+  const loadPlanPrices = useCallback(async () => {
+    const d = await getAdminPlanPrices();
+    setPlanPricesForm({
+      starter_price_brl: d.starter_price_brl,
+      creator_price_brl: d.creator_price_brl,
+      pro_price_brl: d.pro_price_brl,
+    });
   }, []);
 
   const loadStripe = useCallback(async () => {
@@ -125,17 +143,38 @@ export function AdminPaymentGatewaysPage() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      await Promise.all([loadRouting(), loadStripe(), loadMp()]);
+      await Promise.all([loadRouting(), loadStripe(), loadMp(), loadPlanPrices()]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Erro ao carregar gateways');
     } finally {
       setLoading(false);
     }
-  }, [loadRouting, loadStripe, loadMp]);
+  }, [loadRouting, loadStripe, loadMp, loadPlanPrices]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  const handleSavePlanPrices = async () => {
+    setSavingPlanPrices(true);
+    try {
+      const updated = await patchAdminPlanPrices({
+        starter_price_brl: planPricesForm.starter_price_brl.trim(),
+        creator_price_brl: planPricesForm.creator_price_brl.trim(),
+        pro_price_brl: planPricesForm.pro_price_brl.trim(),
+      });
+      setPlanPricesForm({
+        starter_price_brl: updated.starter_price_brl,
+        creator_price_brl: updated.creator_price_brl,
+        pro_price_brl: updated.pro_price_brl,
+      });
+      toast.success('Preços dos planos guardados');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erro ao guardar preços');
+    } finally {
+      setSavingPlanPrices(false);
+    }
+  };
 
   const handleSaveRouting = async () => {
     setSavingRouting(true);
@@ -227,7 +266,7 @@ export function AdminPaymentGatewaysPage() {
         <div>
           <h1 className="text-xl font-semibold tracking-tight md:text-2xl">Gateways de pagamento</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Stripe e Mercado Pago na base de dados (segredos cifrados). Encaminhamento PIX / cartão para o checkout em{' '}
+            Stripe e Mercado Pago na base de dados (segredos cifrados). Encaminhamento PIX / cartão e preços mensais entram no checkout público em{' '}
             <code className="rounded bg-muted px-1 text-xs">/api/billing/payment-config</code>.
           </p>
         </div>
@@ -279,6 +318,56 @@ export function AdminPaymentGatewaysPage() {
               Guardar encaminhamento
             </Button>
             <Button type="button" variant="outline" size="icon" onClick={() => void loadRouting()} title="Recarregar">
+              <RefreshCw className="size-4" />
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Preços dos planos (BRL / mês)</CardTitle>
+          <CardDescription>
+            Starter, Creator e Pro usados no Stripe Checkout, PIX Mercado Pago e PaymentIntent. Use ponto ou vírgula (ex.: 97 ou 97,50).
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-3">
+          <div className="space-y-2">
+            <Label>Starter</Label>
+            <Input
+              inputMode="decimal"
+              value={planPricesForm.starter_price_brl}
+              onChange={(e) => setPlanPricesForm((p) => ({ ...p, starter_price_brl: e.target.value }))}
+              placeholder="47.00"
+              autoComplete="off"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label>Creator</Label>
+            <Input
+              inputMode="decimal"
+              value={planPricesForm.creator_price_brl}
+              onChange={(e) => setPlanPricesForm((p) => ({ ...p, creator_price_brl: e.target.value }))}
+              placeholder="97.00"
+              autoComplete="off"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label>Pro</Label>
+            <Input
+              inputMode="decimal"
+              value={planPricesForm.pro_price_brl}
+              onChange={(e) => setPlanPricesForm((p) => ({ ...p, pro_price_brl: e.target.value }))}
+              placeholder="197.00"
+              autoComplete="off"
+            />
+          </div>
+          <div className="flex flex-wrap gap-2 sm:col-span-3">
+            <Button type="button" onClick={() => void handleSavePlanPrices()} disabled={savingPlanPrices}>
+              {savingPlanPrices ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
+              Guardar preços
+            </Button>
+            <Button type="button" variant="outline" size="icon" onClick={() => void loadPlanPrices()} title="Recarregar">
               <RefreshCw className="size-4" />
             </Button>
           </div>

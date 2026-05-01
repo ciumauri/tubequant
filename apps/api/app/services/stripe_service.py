@@ -1,6 +1,6 @@
 """
-Stripe Checkout: criação de sessão de assinatura e preços (ancoragem).
-Planos: Starter R$ 47, Creator R$ 97, Pro R$ 197 / mês.
+Stripe Checkout: criação de sessão de assinatura.
+Preços mensais vêm de ``platform_plan_prices`` (admin); sem BD usa defaults em ``plan_pricing_service``.
 """
 
 from __future__ import annotations
@@ -14,19 +14,16 @@ from app.core.config import settings
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 from app.models.user import SubscriptionPlan
-
-# Preços em centavos (BRL) — ancoragem do STRIPE_SDK_INTEGRATION.md
-PLAN_PRICE_CENTS: dict[str, int] = {
-    SubscriptionPlan.STARTER.value: 4700,   # R$ 47/mês
-    SubscriptionPlan.CREATOR.value: 9700,  # R$ 97/mês
-    SubscriptionPlan.PRO.value: 19700,      # R$ 197/mês
-}
+from app.services.plan_pricing_service import PlanPricingService, default_plan_prices_cents
 
 PLAN_NAMES: dict[str, str] = {
     SubscriptionPlan.STARTER.value: "Starter",
     SubscriptionPlan.CREATOR.value: "Creator",
     SubscriptionPlan.PRO.value: "Pro",
 }
+
+# Legado / documentação: valores iniciais (runtime usa BD ou ``default_plan_prices_cents``).
+PLAN_PRICE_CENTS: dict[str, int] = default_plan_prices_cents()
 
 
 def _get_stripe_key(db: Optional["Session"] = None) -> Optional[str]:
@@ -57,10 +54,13 @@ def create_checkout_session(
 
     stripe.api_key = key
     plan_lower = (plan_name or "").strip().lower()
-    if plan_lower not in PLAN_PRICE_CENTS:
+    if plan_lower not in PLAN_NAMES:
         raise ValueError(f"Plano inválido: {plan_name}. Use: starter, creator, pro.")
 
-    price_cents = PLAN_PRICE_CENTS[plan_lower]
+    if db is not None:
+        price_cents = PlanPricingService(db).get_prices_cents()[plan_lower]
+    else:
+        price_cents = default_plan_prices_cents()[plan_lower]
     product_name = PLAN_NAMES.get(plan_lower, plan_name)
 
     session = stripe.checkout.Session.create(
