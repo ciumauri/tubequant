@@ -9,6 +9,40 @@ export interface CreateCheckoutSessionResponse {
   url: string
 }
 
+/** Valores mensais em BRL (alinhados ao backend `PLAN_PRICE_CENTS`). */
+export const PLAN_AMOUNT_BRL: Record<PlanName, string> = {
+  starter: '47.00',
+  creator: '97.00',
+  pro: '197.00',
+}
+
+export type GatewayProvider = 'stripe' | 'mercado_pago'
+
+export interface CheckoutMethodInfoDto {
+  enabled: boolean
+  /** `null` quando o método está desligado ou sem gateway. */
+  provider: GatewayProvider | null
+  display_name: string
+}
+
+export interface BillingPaymentConfigDto {
+  pix: CheckoutMethodInfoDto
+  card: CheckoutMethodInfoDto
+  stripe: { publishable_key: string }
+  mercado_pago: { public_key: string }
+}
+
+/**
+ * Configuração pública de gateways (sem JWT).
+ */
+export async function getBillingPaymentConfig(): Promise<BillingPaymentConfigDto> {
+  const res = await fetch(`${getApiBaseUrl()}/api/billing/payment-config`)
+  if (!res.ok) {
+    throw new Error('Erro ao carregar configuração de pagamento')
+  }
+  return res.json()
+}
+
 /**
  * Cria uma sessão Stripe Checkout para o plano e retorna a URL para redirecionar.
  */
@@ -21,6 +55,52 @@ export async function createCheckoutSession(planName: PlanName): Promise<CreateC
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
     throw new Error(err.detail || res.statusText || 'Erro ao criar checkout')
+  }
+  return res.json()
+}
+
+export interface MercadoPagoPixPlanPaymentResponse {
+  payment_id: number
+  status: string
+  qr_code: string
+  qr_code_base64: string
+  checkout_session_id: string
+}
+
+export async function createMercadoPagoPixPlanPayment(body: {
+  plan_name: PlanName
+  transaction_amount: string
+  payer_email: string
+  payer_full_name: string
+  payer_tax_id: string
+  description?: string | null
+}): Promise<MercadoPagoPixPlanPaymentResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/billing/mercadopago/pix-payment`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    const detail = err.detail
+    throw new Error(typeof detail === 'string' ? detail : 'Erro ao criar pagamento PIX')
+  }
+  return res.json()
+}
+
+export interface BillingCheckoutPollDto {
+  status: string
+  subscription_plan?: string | null
+  error?: string | null
+}
+
+export async function pollBillingCheckoutSession(sessionId: string): Promise<BillingCheckoutPollDto> {
+  const res = await fetch(`${getApiBaseUrl()}/api/billing/sessions/${sessionId}/poll`, {
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao consultar sessão')
   }
   return res.json()
 }

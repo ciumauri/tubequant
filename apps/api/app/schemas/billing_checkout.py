@@ -5,14 +5,40 @@ from __future__ import annotations
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+from app.utils.br_documents import parse_cpf_or_cnpj, split_payer_name
 
 
 class MercadoPagoPixPlanPaymentCreate(BaseModel):
     plan_name: str = Field(..., description="starter | creator | pro")
     transaction_amount: Decimal = Field(gt=Decimal("0"), description="Valor em BRL (deve bater com o plano)")
     payer_email: EmailStr
+    payer_full_name: str = Field(
+        ...,
+        min_length=4,
+        max_length=200,
+        description="Nome completo (nome e sobrenome). Mercado Pago exige para integração PIX.",
+    )
+    payer_tax_id: str = Field(
+        ...,
+        min_length=11,
+        max_length=22,
+        description="CPF ou CNPJ, com ou sem máscara.",
+    )
     description: str | None = Field(None, max_length=240)
+
+    @field_validator("payer_full_name")
+    @classmethod
+    def validate_full_name(cls, v: str) -> str:
+        split_payer_name(v)
+        return v.strip()
+
+    @field_validator("payer_tax_id")
+    @classmethod
+    def validate_tax_id(cls, v: str) -> str:
+        _kind, digits = parse_cpf_or_cnpj(v)
+        return digits
 
 
 class MercadoPagoPixPlanPaymentResponse(BaseModel):

@@ -1,13 +1,20 @@
 'use client'
 
-import { useState } from 'react'
-import { CreditCard, Loader2, Zap, Shield, Check } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { CreditCard, Loader2, Zap, Shield, Check, Wallet } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { createCheckoutSession, type PlanName } from '@/lib/api/billing'
+import {
+  createCheckoutSession,
+  getBillingPaymentConfig,
+  type PlanName,
+  type BillingPaymentConfigDto,
+} from '@/lib/api/billing'
+import { BillingMpPixFlow } from '@/components/dashboard/billing-mp-pix-flow'
 import { toast } from '@/lib/utils/toast'
 import { t } from '@/lib/i18n/translate'
 import { useLocale } from '@/lib/contexts/locale-context'
+import { useAuth } from '@/lib/contexts/auth-context'
 
 const PLANS = [
   {
@@ -44,7 +51,33 @@ const PLANS = [
 
 export function BillingPage() {
   useLocale()
+  const { user, refreshUser } = useAuth()
   const [loadingPlan, setLoadingPlan] = useState<PlanName | null>(null)
+  const [paymentConfig, setPaymentConfig] = useState<BillingPaymentConfigDto | null>(null)
+  const [payChannel, setPayChannel] = useState<'stripe' | 'pix'>('stripe')
+  const [pixFlow, setPixFlow] = useState<{ plan: PlanName; title: string } | null>(null)
+
+  const pixMpAvailable =
+    !!paymentConfig?.pix?.enabled && paymentConfig.pix.provider === 'mercado_pago'
+
+  const closePixFlow = useCallback(() => setPixFlow(null), [])
+  const onPixPaid = useCallback(() => {
+    void refreshUser()
+  }, [refreshUser])
+
+  useEffect(() => {
+    let cancelled = false
+    void getBillingPaymentConfig()
+      .then((c) => {
+        if (!cancelled) setPaymentConfig(c)
+      })
+      .catch(() => {
+        /* opcional: falha silenciosa; Stripe continua disponível */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const handleCheckout = async (planName: PlanName) => {
     setLoadingPlan(planName)
@@ -57,6 +90,14 @@ export function BillingPage() {
     } finally {
       setLoadingPlan(null)
     }
+  }
+
+  const handleChoosePlan = (plan: (typeof PLANS)[number]) => {
+    if (pixMpAvailable && payChannel === 'pix') {
+      setPixFlow({ plan: plan.id, title: plan.name })
+      return
+    }
+    void handleCheckout(plan.id)
   }
 
   return (
@@ -75,8 +116,48 @@ export function BillingPage() {
           <p className="mx-auto mt-3 max-w-xl text-base text-muted-foreground sm:text-lg">
             {t('billing.subtitle', 'Escolha o plano ideal e libere mais slots para faturar em dólar.')}
           </p>
+
+          {pixMpAvailable ? (
+            <div className="mx-auto mt-8 flex max-w-md flex-wrap items-center justify-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={payChannel === 'stripe' ? 'default' : 'outline'}
+                className="gap-2"
+                onClick={() => {
+                  setPayChannel('stripe')
+                  setPixFlow(null)
+                }}
+              >
+                <CreditCard className="size-4" />
+                {t('billing.payStripe', 'Cartão (Stripe)')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={payChannel === 'pix' ? 'default' : 'outline'}
+                className="gap-2"
+                onClick={() => {
+                  setPayChannel('pix')
+                }}
+              >
+                <Wallet className="size-4" />
+                {t('billing.payPix', 'PIX')}
+              </Button>
+            </div>
+          ) : null}
         </div>
       </section>
+
+      {pixFlow && pixMpAvailable ? (
+        <BillingMpPixFlow
+          planId={pixFlow.plan}
+          planTitle={pixFlow.title}
+          defaultEmail={user?.email ?? ''}
+          onClose={closePixFlow}
+          onPaid={onPixPaid}
+        />
+      ) : null}
 
       {/* Plan cards */}
       <section className="grid gap-6 sm:grid-cols-3">
@@ -125,11 +206,13 @@ export function BillingPage() {
             <Button
               className="mt-6 w-full gap-2 font-semibold"
               variant={plan.featured ? 'default' : 'outline'}
-              onClick={() => handleCheckout(plan.id)}
+              onClick={() => handleChoosePlan(plan)}
               disabled={!!loadingPlan}
             >
               {loadingPlan === plan.id ? (
                 <Loader2 className="size-4 animate-spin" />
+              ) : payChannel === 'pix' && pixMpAvailable ? (
+                <Wallet className="size-4" />
               ) : (
                 <CreditCard className="size-4" />
               )}
@@ -144,7 +227,12 @@ export function BillingPage() {
         <div className="flex items-center gap-2 text-muted-foreground">
           <Shield className="size-4" />
           <span className="text-sm font-medium">
-            {t('billing.securePayment', 'Pagamento seguro processado pelo Stripe.')}
+            {pixMpAvailable && payChannel === 'pix'
+              ? t(
+                  'billing.securePaymentPix',
+                  'PIX via Mercado Pago. Nome e CPF/CNPJ são enviados conforme exigência do gateway.'
+                )
+              : t('billing.securePayment', 'Pagamento seguro processado pelo Stripe.')}
           </span>
         </div>
         <p className="text-xs text-muted-foreground max-w-md">

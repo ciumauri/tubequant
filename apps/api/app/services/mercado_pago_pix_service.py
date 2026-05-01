@@ -17,6 +17,10 @@ def create_pix_payment(
     *,
     transaction_amount: Decimal,
     payer_email: str,
+    payer_first_name: str,
+    payer_last_name: str,
+    identification_type: str,
+    identification_number: str,
     description: str | None = None,
     external_reference: str | None = None,
     timeout_s: float = 30.0,
@@ -25,11 +29,23 @@ def create_pix_payment(
     if amount <= 0:
         raise ValueError("Valor inválido")
 
+    id_type = (identification_type or "").strip().upper()
+    id_num = (identification_number or "").strip()
+    if id_type not in ("CPF", "CNPJ"):
+        raise ValueError("Tipo de documento do pagador inválido (use CPF ou CNPJ).")
+    if not id_num:
+        raise ValueError("Documento do pagador (CPF/CNPJ) em falta.")
+
     payload = {
         "transaction_amount": amount,
         "description": (description or "TubeQuant — assinatura").strip()[:240],
         "payment_method_id": "pix",
-        "payer": {"email": payer_email.strip()},
+        "payer": {
+            "email": payer_email.strip(),
+            "first_name": (payer_first_name or "").strip()[:50],
+            "last_name": (payer_last_name or "").strip()[:50],
+            "identification": {"type": id_type, "number": id_num},
+        },
         "external_reference": (external_reference or str(uuid.uuid4())).strip()[:256],
     }
     headers = {

@@ -40,6 +40,7 @@ from app.services.payment_routing_service import PaymentRoutingService
 from app.services.stripe_payment_intent_service import create_payment_intent as stripe_create_payment_intent
 from app.services.stripe_service import create_checkout_session
 from app.services.stripe_settings_service import StripeSettingsService
+from app.utils.br_documents import split_payer_name
 
 logger = logging.getLogger(__name__)
 
@@ -158,10 +159,16 @@ def post_mercadopago_pix_plan_payment(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
 
     try:
+        id_kind = "CPF" if len(body.payer_tax_id) == 11 else "CNPJ"
+        first_name, last_name = split_payer_name(body.payer_full_name)
         raw = create_pix_payment(
             creds["access_token"],
             transaction_amount=body.transaction_amount,
             payer_email=str(body.payer_email),
+            payer_first_name=first_name,
+            payer_last_name=last_name,
+            identification_type=id_kind,
+            identification_number=body.payer_tax_id,
             description=body.description,
             external_reference=ext_ref,
         )

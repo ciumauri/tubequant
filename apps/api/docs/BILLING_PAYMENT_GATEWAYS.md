@@ -30,7 +30,7 @@ Criptografia: `app/core/secret_crypto.py` — usa `ENCRYPTION_KEY` (Fernet váli
 |--------|---------|------|-----------|
 | GET | `/api/billing/payment-config` | Não | Chaves publicáveis e encaminhamento para o front (checkout). |
 | POST | `/api/billing/create-checkout-session` | Sim | Stripe Checkout **assinatura** (metadata `user_id`, `plan_name`). |
-| POST | `/api/billing/mercadopago/pix-payment` | Sim | PIX MP para plano; cria `BillingCheckoutSession`. |
+| POST | `/api/billing/mercadopago/pix-payment` | Sim | PIX MP para plano; cria `BillingCheckoutSession`. Corpo: `plan_name`, `transaction_amount`, `payer_email`, **`payer_full_name`** (nome e sobrenome), **`payer_tax_id`** (CPF ou CNPJ válido, com ou sem máscara). O backend envia `payer.first_name`, `payer.last_name` e `payer.identification` à API do Mercado Pago (requisito de qualidade de integração PIX). |
 | POST | `/api/billing/mercadopago/card-payment` | Sim | Cartão MP (token Brick). |
 | POST | `/api/billing/stripe/payment-intent` | Sim | PaymentIntent Stripe (Elements) para plano. |
 | GET | `/api/billing/sessions/{uuid}/poll` | Sim | Estado da sessão; tenta fulfillment tolerante a atrasos de webhook. |
