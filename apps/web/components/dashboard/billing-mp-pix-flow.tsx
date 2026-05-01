@@ -106,7 +106,7 @@ export function BillingMpPixFlow({
         payer_email: email.trim(),
         payer_full_name: fullName.trim(),
         payer_tax_id: taxId.trim(),
-        description: `TubeQuant — plano ${planTitle}`,
+        description: `TubeQuant - plano ${planTitle}`,
       })
       setSessionId(res.checkout_session_id)
       setPixCopiaCola(res.qr_code || '')

@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from decimal import Decimal
 
 import httpx
 
+from app.services.mercado_pago_transport import (
+    MP_TRANSPORT_ATTEMPTS,
+    MercadoPagoTransportError,
+    mercado_pago_http_timeout,
+    mercado_pago_transport_backoff_s,
+)
 from app.services.mercado_pago_user_messages import format_mercado_pago_api_error_body
 
 MP_PAYMENTS_URL = "https://api.mercadopago.com/v1/payments"
@@ -42,14 +49,23 @@ def create_card_payment(
     if payload["issuer_id"] is None or payload["issuer_id"] == "":
         del payload["issuer_id"]
 
-    headers = {
-        "Authorization": f"Bearer {access_token}",
-        "Content-Type": "application/json",
-        "X-Idempotency-Key": str(uuid.uuid4()),
-    }
-
-    with httpx.Client(timeout=timeout_s) as client:
-        r = client.post(MP_PAYMENTS_URL, json=payload, headers=headers)
+    with httpx.Client(timeout=mercado_pago_http_timeout(read_s=timeout_s)) as client:
+        r: httpx.Response | None = None
+        for attempt in range(MP_TRANSPORT_ATTEMPTS):
+            headers = {
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "application/json",
+                "X-Idempotency-Key": str(uuid.uuid4()),
+            }
+            try:
+                r = client.post(MP_PAYMENTS_URL, json=payload, headers=headers)
+            except httpx.RequestError as e:
+                if attempt < MP_TRANSPORT_ATTEMPTS - 1:
+                    time.sleep(mercado_pago_transport_backoff_s(attempt))
+                    continue
+                raise MercadoPagoTransportError(cause=e) from e
+            break
+        assert r is not None
 
     try:
         data = r.json()

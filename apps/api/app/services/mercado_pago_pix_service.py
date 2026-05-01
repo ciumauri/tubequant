@@ -16,6 +16,12 @@ from decimal import ROUND_HALF_UP, Decimal
 
 import httpx
 
+from app.services.mercado_pago_transport import (
+    MP_TRANSPORT_ATTEMPTS,
+    MercadoPagoTransportError,
+    mercado_pago_http_timeout,
+    mercado_pago_transport_backoff_s,
+)
 from app.services.mercado_pago_user_messages import format_mercado_pago_api_error_body
 
 log = logging.getLogger(__name__)
@@ -46,7 +52,7 @@ def create_pix_payment(
     identification_number: str,
     description: str | None = None,
     external_reference: str | None = None,
-    timeout_s: float = 30.0,
+    timeout_s: float = 45.0,
 ) -> dict:
     amount_dec = Decimal(str(transaction_amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     amount = float(amount_dec)
@@ -78,8 +84,8 @@ def create_pix_payment(
     data: dict | None = None
     r: httpx.Response | None = None
 
-    with httpx.Client(timeout=timeout_s) as client:
-        for attempt in range(2):
+    with httpx.Client(timeout=mercado_pago_http_timeout(read_s=timeout_s)) as client:
+        for attempt in range(MP_TRANSPORT_ATTEMPTS):
             headers = {
                 "Authorization": f"Bearer {access_token}",
                 "Content-Type": "application/json",
@@ -87,7 +93,19 @@ def create_pix_payment(
                 "User-Agent": "TubeQuant-API/1.0",
                 "X-Idempotency-Key": str(uuid.uuid4()),
             }
-            r = client.post(MP_PAYMENTS_URL, json=payload, headers=headers)
+            try:
+                r = client.post(MP_PAYMENTS_URL, json=payload, headers=headers)
+            except httpx.RequestError as e:
+                log.warning(
+                    "Mercado Pago POST payments rede (tentativa %s/%s): %s",
+                    attempt + 1,
+                    MP_TRANSPORT_ATTEMPTS,
+                    e,
+                )
+                if attempt < MP_TRANSPORT_ATTEMPTS - 1:
+                    time.sleep(mercado_pago_transport_backoff_s(attempt))
+                    continue
+                raise MercadoPagoTransportError(cause=e) from e
             try:
                 data = r.json() if r.content else {}
             except Exception:

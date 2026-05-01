@@ -8,6 +8,7 @@ import logging
 from decimal import Decimal
 from uuid import UUID
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -34,6 +35,7 @@ from app.services.billing_checkout_fulfillment import (
 )
 from app.services.mercado_pago_card_service import create_card_payment as mp_create_card_payment
 from app.services.mercado_pago_pix_service import create_pix_payment
+from app.services.mercado_pago_transport import MercadoPagoTransportError
 from app.services.mercado_pago_settings_service import MercadoPagoSettingsService
 from app.services.mercado_pago_user_messages import friendly_mercado_pago_error
 from app.services.payment_routing_service import PaymentRoutingService
@@ -172,6 +174,24 @@ def post_mercadopago_pix_plan_payment(
             description=body.description,
             external_reference=ext_ref,
         )
+    except MercadoPagoTransportError as e:
+        db.rollback()
+        logger.warning(
+            "PIX Mercado Pago rede: %s",
+            e.cause_exc if e.cause_exc is not None else e,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(e),
+        ) from e
+    except httpx.RequestError as e:
+        # Rede de segurança: falhas httpx devem ser 503, nunca 500 não tratado.
+        db.rollback()
+        logger.warning("PIX Mercado Pago rede (RequestError): %s", e)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(MercadoPagoTransportError(cause=e)),
+        ) from e
     except ValueError as e:
         db.rollback()
         msg = str(e)
@@ -242,6 +262,23 @@ def post_mercadopago_card_plan_payment(
             installments=body.installments,
             external_reference=ext_ref,
         )
+    except MercadoPagoTransportError as e:
+        db.rollback()
+        logger.warning(
+            "Cartão Mercado Pago rede: %s",
+            e.cause_exc if e.cause_exc is not None else e,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(e),
+        ) from e
+    except httpx.RequestError as e:
+        db.rollback()
+        logger.warning("Cartão Mercado Pago rede (RequestError): %s", e)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(MercadoPagoTransportError(cause=e)),
+        ) from e
     except ValueError as e:
         db.rollback()
         raise HTTPException(
