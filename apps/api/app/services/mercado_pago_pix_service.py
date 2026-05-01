@@ -1,16 +1,18 @@
 """Criação de pagamento PIX via REST Mercado Pago v1.
 
-Payload alinhado a photo-events-platform (Registraae): sem ``notification_url`` no corpo —
-o webhook costuma ser configurado no painel da aplicação MP; incluir URL inválida ou que
-dispare validação interna do MP tem sido associado a ``internal_error`` (HTTP 500).
+Sem ``notification_url`` no corpo (alinhado ao photo-events). Em caso de HTTP 500
+``internal_error``, o MP recomenda novo pedido com **outra** ``X-Idempotency-Key``
+e enviar o ``x-request-id`` da resposta ao suporte.
 """
 
 from __future__ import annotations
 
 import logging
 import re
+import time
+import unicodedata
 import uuid
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 import httpx
 
@@ -19,6 +21,18 @@ from app.services.mercado_pago_user_messages import format_mercado_pago_api_erro
 log = logging.getLogger(__name__)
 
 MP_PAYMENTS_URL = "https://api.mercadopago.com/v1/payments"
+
+
+def _mp_safe_text(value: str, max_len: int) -> str:
+    """Normaliza texto para evitar caracteres raros que alguns endpoints MP tratam mal."""
+    s = unicodedata.normalize("NFKC", value or "")
+    s = (
+        s.replace("\u2014", "-")
+        .replace("\u2013", "-")
+        .replace("\u00a0", " ")
+        .strip()
+    )
+    return s[:max_len]
 
 
 def create_pix_payment(
@@ -34,7 +48,8 @@ def create_pix_payment(
     external_reference: str | None = None,
     timeout_s: float = 30.0,
 ) -> dict:
-    amount = float(Decimal(str(transaction_amount)).quantize(Decimal("0.01")))
+    amount_dec = Decimal(str(transaction_amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    amount = float(amount_dec)
     if amount <= 0:
         raise ValueError("Valor inválido")
 
@@ -45,44 +60,65 @@ def create_pix_payment(
     if not id_num:
         raise ValueError("Documento do pagador (CPF/CNPJ) em falta.")
 
+    desc = _mp_safe_text(description or "TubeQuant - assinatura", 240)
+
     payload = {
         "transaction_amount": amount,
-        "description": (description or "TubeQuant — assinatura").strip()[:240],
+        "description": desc,
         "payment_method_id": "pix",
         "payer": {
-            "email": payer_email.strip(),
-            "first_name": (payer_first_name or "").strip()[:50] or "Cliente",
-            "last_name": (payer_last_name or "").strip()[:50] or ".",
-            "identification": {"type": id_type, "number": id_num},
+            "email": _mp_safe_text(payer_email.strip(), 254),
+            "first_name": _mp_safe_text((payer_first_name or "").strip()[:50] or "Cliente", 50),
+            "last_name": _mp_safe_text((payer_last_name or "").strip()[:50] or ".", 50),
+            "identification": {"type": id_type, "number": str(id_num)},
         },
         "external_reference": (external_reference or str(uuid.uuid4())).strip()[:256],
     }
-    headers = {
-        "Authorization": f"Bearer {access_token}",
-        "Content-Type": "application/json",
-        "X-Idempotency-Key": str(uuid.uuid4()),
-    }
+
+    data: dict | None = None
+    r: httpx.Response | None = None
 
     with httpx.Client(timeout=timeout_s) as client:
-        r = client.post(MP_PAYMENTS_URL, json=payload, headers=headers)
+        for attempt in range(2):
+            headers = {
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": "TubeQuant-API/1.0",
+                "X-Idempotency-Key": str(uuid.uuid4()),
+            }
+            r = client.post(MP_PAYMENTS_URL, json=payload, headers=headers)
+            try:
+                data = r.json() if r.content else {}
+            except Exception:
+                data = {}
 
-    try:
-        data = r.json()
-    except Exception as exc:
-        raise ValueError(f"Resposta inválida do Mercado Pago (HTTP {r.status_code})") from exc
+            req_id = r.headers.get("x-request-id") or r.headers.get("X-Request-Id") or ""
 
-    if r.status_code >= 400:
-        log.warning(
-            "Mercado Pago POST payments HTTP %s: %s",
-            r.status_code,
-            data if isinstance(data, dict) else (r.text[:1200] if r.text else ""),
-        )
-        msg = format_mercado_pago_api_error_body(
-            data if isinstance(data, dict) else {},
-            status_code=r.status_code,
-            fallback_body=r.text,
-        )
-        raise ValueError(msg)
+            if r.status_code < 400:
+                break
+
+            log.warning(
+                "Mercado Pago POST payments HTTP %s (tentativa %s/%s) x-request-id=%s corpo=%s",
+                r.status_code,
+                attempt + 1,
+                2,
+                req_id,
+                data if isinstance(data, dict) else (r.text[:800] if r.text else ""),
+            )
+
+            if r.status_code >= 500 and attempt == 0:
+                time.sleep(0.45)
+                continue
+
+            msg = format_mercado_pago_api_error_body(
+                data if isinstance(data, dict) else {},
+                status_code=r.status_code,
+                fallback_body=r.text or "",
+            )
+            raise ValueError(msg)
+
+    assert data is not None and r is not None and r.status_code < 400
 
     pid = data.get("id")
     status = (data.get("status") or "pending").lower()

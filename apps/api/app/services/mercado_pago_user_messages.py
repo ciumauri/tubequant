@@ -7,6 +7,13 @@ def friendly_mercado_pago_error(message: str) -> str:
 
     lower = message.lower()
 
+    if "internal_error" in lower or lower.strip() == "internal_error":
+        return (
+            "O Mercado Pago devolveu erro interno (internal_error). Confira: modo teste vs produção "
+            "do token e da conta; chave PIX na conta do recebedor; status em status.mercadopago.com. "
+            "Se repetir, envie ao suporte MP o x-request-id que aparece nos logs da API."
+        )
+
     if (
         "collector user without key" in lower
         or "without key enabled for qr" in lower
