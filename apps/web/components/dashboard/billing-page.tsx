@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { CreditCard, Loader2, Zap, Shield, Check, Wallet } from 'lucide-react';
+import { CreditCard, Loader2, Zap, Shield, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import {
@@ -12,6 +12,8 @@ import {
   type PlanName,
   type BillingPaymentConfigDto,
 } from '@/lib/api/billing';
+import { formatAnnualFromMonthlyDot } from '@/lib/utils/plan-pricing-display';
+import { BillingCheckoutMethodDialog } from '@/components/dashboard/billing-checkout-method-dialog';
 import { BillingMpPixFlow } from '@/components/dashboard/billing-mp-pix-flow';
 import { Link } from '@/components/link';
 import { toast } from '@/lib/utils/toast';
@@ -24,22 +26,25 @@ const PLANS = [
     id: 'starter' as PlanName,
     name: 'Starter',
     period: '/ mês',
-    copy: 'Valide seu primeiro canal. Ideal para iniciantes.',
+    copy: 'Desbloqueie análise profunda e monitorização para 1 canal — ideal para validar e crescer.',
     slots: '1 canal',
-    features: ['1 canal no radar', 'Keyword Analyzer', 'Starter Wizard'],
+    features: [
+      'Keyword Analyzer e dados do canal',
+      'Starter Wizard e planos de conteúdo',
+      'Base sólida antes de escalar',
+    ],
     featured: false,
   },
   {
     id: 'creator' as PlanName,
     name: 'Creator',
     period: '/ mês',
-    copy: 'O MAIS VENDIDO: 3 Canais. 1 p/ Brasil + 2 p/ Gringa. Triplique seu faturamento.',
+    copy: 'O máximo em vendas: 3 canais (Brasil + gringa), ferramentas Creator e suporte prioritário.',
     slots: '3 canais',
     features: [
-      '3 canais (Brasil + gringa)',
-      'Todas as ferramentas Creator',
-      'Suno Master Studio',
-      'Suporte prioritário',
+      '3 canais para monetizar em BRL e USD',
+      'Todas as ferramentas Creator + Suno Master Studio',
+      'Suporte prioritário para não ficar preso',
     ],
     featured: true,
   },
@@ -47,12 +52,18 @@ const PLANS = [
     id: 'pro' as PlanName,
     name: 'Pro',
     period: '/ mês',
-    copy: 'Escala Máxima. 10 Canais. Suporte para faturar alto em dólar.',
+    copy: 'Escala máxima: 10 slots, API e insights avançados — para quem quer volume e prioridade real.',
     slots: '10 canais',
-    features: ['10 canais', 'Tudo do Creator', 'Insights avançados', 'Suporte dedicado'],
+    features: [
+      '10 canais e Hybrid Data / API',
+      'Suporte dedicado para operações grandes',
+      'Prioridade na fila e insights para escalar rápido',
+    ],
     featured: false,
   },
 ];
+
+type PlanRow = (typeof PLANS)[number];
 
 export function BillingPage() {
   useLocale();
@@ -61,8 +72,8 @@ export function BillingPage() {
   const [paymentConfig, setPaymentConfig] = useState<BillingPaymentConfigDto | null>(null);
   const [planPricesDot, setPlanPricesDot] =
     useState<Record<PlanName, string>>(DEFAULT_PLAN_PRICES_BRL);
-  const [payChannel, setPayChannel] = useState<'stripe' | 'pix'>('stripe');
   const [pixFlow, setPixFlow] = useState<{ plan: PlanName; title: string } | null>(null);
+  const [checkoutPlan, setCheckoutPlan] = useState<PlanRow | null>(null);
 
   const pixMpAvailable =
     !!paymentConfig?.pix?.enabled && paymentConfig.pix.provider === 'mercado_pago';
@@ -109,72 +120,64 @@ export function BillingPage() {
     }
   };
 
-  const handleChoosePlan = (plan: (typeof PLANS)[number]) => {
-    if (pixMpAvailable && payChannel === 'pix') {
-      setPixFlow({ plan: plan.id, title: plan.name });
+  /** Clique em Assinar: sem fricção se só Stripe; com PIX disponível abre escolha do meio. */
+  const handleAssinarClick = (plan: PlanRow) => {
+    if (!pixMpAvailable) {
+      void handleCheckout(plan.id);
       return;
     }
-    void handleCheckout(plan.id);
+    setCheckoutPlan(plan);
+  };
+
+  const chooseStripeForPending = () => {
+    if (!checkoutPlan) return;
+    void handleCheckout(checkoutPlan.id);
+  };
+
+  const choosePixForPending = () => {
+    if (!checkoutPlan) return;
+    setPixFlow({ plan: checkoutPlan.id, title: checkoutPlan.name });
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-12 pb-12">
-      {/* Hero / Landing header */}
-      <section className="relative overflow-hidden rounded-2xl border bg-card p-8 text-center sm:p-10 md:p-12 card-neon">
-        <div className="absolute inset-0 bg-linear-to-b from-primary/5 to-transparent pointer-events-none" />
-        <div className="relative">
-          <div className="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-4 py-1.5 text-xs font-medium text-brand mb-6">
-            <Zap className="size-3.5" />
+    <div className="mx-auto flex max-w-5xl flex-col gap-6 pb-10">
+      <header className="flex flex-col gap-3 border-b border-border/80 pb-5 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+        <div className="min-w-0 space-y-1 text-center sm:text-left">
+          <p className="text-xs font-medium uppercase tracking-wide text-brand">
             {t('billing.badge', 'Planos TubeQuant')}
-          </div>
-          <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+          </p>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
             {t('billing.title', 'Planos e preços')}
           </h1>
-          <p className="mx-auto mt-3 max-w-xl text-base text-muted-foreground sm:text-lg">
+          <p className="text-sm text-muted-foreground sm:max-w-xl">
             {t(
               'billing.subtitle',
               'Escolha o plano ideal e libere mais slots para faturar em dólar.'
             )}
           </p>
-
-          <p className="mx-auto mt-4 max-w-md text-sm text-muted-foreground">
-            {t('billing.historyInProfile', 'Assinatura e histórico de pagamentos:')}{' '}
-            <Link href="/dashboard/settings" className="font-medium text-brand underline-offset-4 hover:underline">
-              {t('billing.historyInProfileLink', 'Configurações → Perfil')}
-            </Link>
-          </p>
-
-          {pixMpAvailable ? (
-            <div className="mx-auto mt-8 flex max-w-md flex-wrap items-center justify-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant={payChannel === 'stripe' ? 'default' : 'outline'}
-                className="gap-2"
-                onClick={() => {
-                  setPayChannel('stripe');
-                  setPixFlow(null);
-                }}
-              >
-                <CreditCard className="size-4" />
-                {t('billing.payStripe', 'Cartão (Stripe)')}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={payChannel === 'pix' ? 'default' : 'outline'}
-                className="gap-2"
-                onClick={() => {
-                  setPayChannel('pix');
-                }}
-              >
-                <Wallet className="size-4" />
-                {t('billing.payPix', 'PIX')}
-              </Button>
-            </div>
-          ) : null}
         </div>
-      </section>
+        <p className="shrink-0 text-center text-xs leading-relaxed text-muted-foreground sm:max-w-[220px] sm:text-right">
+          {t('billing.historyInProfile', 'Assinatura e histórico de pagamentos:')}{' '}
+          <Link
+            href="/dashboard/settings"
+            className="font-medium text-brand underline-offset-4 hover:underline"
+          >
+            {t('billing.historyInProfileLink', 'Configurações → Perfil')}
+          </Link>
+        </p>
+      </header>
+
+      <BillingCheckoutMethodDialog
+        open={checkoutPlan !== null}
+        onOpenChange={(open) => {
+          if (!open) setCheckoutPlan(null);
+        }}
+        planName={checkoutPlan?.name ?? ''}
+        amountDot={checkoutPlan ? planPricesDot[checkoutPlan.id] : '0'}
+        onChooseStripe={chooseStripeForPending}
+        onChoosePix={choosePixForPending}
+        disabled={!!loadingPlan}
+      />
 
       {pixFlow && pixMpAvailable ? (
         <BillingMpPixFlow
@@ -187,85 +190,98 @@ export function BillingPage() {
         />
       ) : null}
 
-      {/* Plan cards */}
-      <section className="grid gap-6 sm:grid-cols-3">
-        {PLANS.map((plan) => (
-          <div
-            key={plan.id}
-            className={cn(
-              'relative flex flex-col rounded-2xl border bg-card p-6 shadow-sm transition-all duration-300 card-neon',
-              plan.featured
-                ? 'ring-2 ring-primary/30 shadow-(--neon-glow-strong) border-primary/50'
-                : 'hover:border-primary/30 hover:shadow-(--neon-glow-strong)'
-            )}
-          >
-            {plan.featured && (
-              <div className="absolute -top-3 left-1/2 -translate-x-1/2 z-10">
-                <span className="rounded-full border border-primary/40 bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground shadow-[0_0_12px_var(--primary-glow)]">
-                  {t('billing.mostPopular', 'O MAIS VENDIDO')}
-                </span>
-              </div>
-            )}
-            <div className="flex items-center gap-2">
-              <div
-                className={cn(
-                  'flex h-9 w-9 items-center justify-center rounded-lg',
-                  plan.featured ? 'bg-primary text-primary-foreground' : 'bg-primary/15 text-brand'
-                )}
-              >
-                <Zap className="size-5" />
-              </div>
-              <h2 className="text-lg font-semibold text-foreground">{plan.name}</h2>
-            </div>
-            <p className="mt-4 text-3xl font-bold tracking-tight text-foreground">
-              {formatPlanPriceBrl(planPricesDot[plan.id])}
-              <span className="text-sm font-normal text-muted-foreground">{plan.period}</span>
-            </p>
-            <p className="mt-1 text-xs font-medium text-brand">{plan.slots}</p>
-            <p className="mt-3 text-sm text-muted-foreground">{plan.copy}</p>
-            {plan.features && plan.features.length > 0 && (
-              <ul className="mt-4 space-y-2 flex-1">
-                {plan.features.map((f, i) => (
-                  <li key={i} className="flex items-center gap-2 text-sm text-foreground">
-                    <Check className="size-4 shrink-0 text-brand" />
-                    {f}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <Button
-              className="mt-6 w-full gap-2 font-semibold"
-              variant={plan.featured ? 'default' : 'outline'}
-              onClick={() => handleChoosePlan(plan)}
-              disabled={!!loadingPlan}
-            >
-              {loadingPlan === plan.id ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : payChannel === 'pix' && pixMpAvailable ? (
-                <Wallet className="size-4" />
-              ) : (
-                <CreditCard className="size-4" />
+      <section className="grid items-stretch gap-4 sm:grid-cols-3 sm:gap-5">
+        {PLANS.map((plan) => {
+          const monthlyDot = planPricesDot[plan.id];
+          const annual = formatAnnualFromMonthlyDot(monthlyDot, 10);
+          return (
+            <div
+              key={plan.id}
+              className={cn(
+                'flex min-h-[340px] flex-col rounded-2xl border bg-card p-5 shadow-sm transition-all duration-300 card-neon sm:min-h-[400px]',
+                plan.featured
+                  ? 'relative z-1 border-emerald-500/70 shadow-[0_0_32px_-8px_rgba(16,185,129,0.45)] ring-2 ring-emerald-400/45 sm:scale-[1.03] sm:p-6'
+                  : 'border-border hover:border-primary/25 hover:shadow-(--neon-glow-strong)'
               )}
-              {t('billing.choosePlan', 'Assinar')}
-            </Button>
-          </div>
-        ))}
+            >
+              {plan.featured ? (
+                <div className="-mx-5 -mt-5 mb-3 rounded-t-2xl bg-linear-to-r from-emerald-600 to-emerald-500 px-3 py-2.5 text-center text-xs font-bold uppercase tracking-wide text-white shadow-md sm:-mx-6 sm:-mt-6">
+                  {t('billing.mostPopular', 'O MAIS VENDIDO')}
+                </div>
+              ) : null}
+
+              <div className="flex items-center gap-2">
+                <div
+                  className={cn(
+                    'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
+                    plan.featured ? 'bg-emerald-600 text-white' : 'bg-primary/15 text-brand'
+                  )}
+                >
+                  <Zap className="size-5" />
+                </div>
+                <h2 className="text-lg font-semibold text-foreground">{plan.name}</h2>
+              </div>
+
+              <p className="mt-3 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+                {formatPlanPriceBrl(monthlyDot)}
+                <span className="text-sm font-normal text-muted-foreground">{plan.period}</span>
+              </p>
+              {annual ? (
+                <p className="mt-1 text-xs font-medium leading-snug text-emerald-600 dark:text-emerald-400">
+                  {t('billing.yearlyAnchor', 'ou {{annual}}/ano — ganhe 2 meses grátis')
+                    .replace('{{annual}}', annual.formatted)}
+                </p>
+              ) : null}
+              <p className="mt-2 text-xs font-medium text-brand">{plan.slots}</p>
+              <p className="mt-2 line-clamp-4 text-xs leading-snug text-muted-foreground sm:text-sm">
+                {plan.copy}
+              </p>
+
+              {plan.features && plan.features.length > 0 ? (
+                <ul className="mt-3 flex-1 space-y-1.5">
+                  {plan.features.map((f, i) => (
+                    <li key={i} className="flex items-start gap-2 text-xs text-foreground sm:text-sm">
+                      <Check className="mt-0.5 size-3.5 shrink-0 text-brand sm:size-4" />
+                      <span className="leading-tight">{f}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="flex-1" />
+              )}
+
+              <Button
+                className="mt-4 w-full gap-2 font-semibold"
+                size="lg"
+                variant={plan.featured ? 'default' : 'outline'}
+                onClick={() => handleAssinarClick(plan)}
+                disabled={!!loadingPlan}
+              >
+                {loadingPlan === plan.id ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <CreditCard className="size-4 opacity-80" />
+                )}
+                {t('billing.choosePlan', 'Assinar')}
+              </Button>
+            </div>
+          );
+        })}
       </section>
 
-      {/* Trust footer */}
-      <footer className="flex flex-col items-center gap-4 rounded-xl border bg-muted/20 p-6 text-center card-neon">
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <Shield className="size-4" />
-          <span className="text-sm font-medium">
-            {pixMpAvailable && payChannel === 'pix'
+      <footer className="rounded-xl border border-border/80 bg-muted/15 px-4 py-4 text-center card-neon">
+        <div className="flex flex-wrap items-center justify-center gap-2 text-muted-foreground">
+          <Shield className="size-4 shrink-0" />
+          <span className="text-xs font-medium sm:text-sm">
+            {pixMpAvailable
               ? t(
-                  'billing.securePaymentPix',
-                  'PIX via Mercado Pago. Nome e CPF/CNPJ são enviados conforme exigência do gateway.'
+                  'billing.trustBothGateways',
+                  'Pagamento seguro: cartão via Stripe ou PIX via Mercado Pago.'
                 )
               : t('billing.securePayment', 'Pagamento seguro processado pelo Stripe.')}
           </span>
         </div>
-        <p className="text-xs text-muted-foreground max-w-md">
+        <p className="mx-auto mt-2 max-w-lg text-[11px] leading-relaxed text-muted-foreground sm:text-xs">
           {t(
             'billing.trustCopy',
             'Cancele quando quiser. Seus dados protegidos. Fature em dólar com os mesmos recursos dos grandes criadores.'

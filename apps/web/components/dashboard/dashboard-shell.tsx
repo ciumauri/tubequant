@@ -145,7 +145,7 @@ function InnerShell({ content }: { content?: ReactNode }) {
       <Sidebar />
       <div
         data-slot="dashboard-main"
-        className="ml-0 flex min-w-0 flex-1 flex-col transition-all duration-300 md:ml-(--sidebar-width)"
+        className="ml-0 flex min-h-0 min-w-0 flex-1 flex-col transition-all duration-300 md:ml-(--sidebar-width)"
         style={{ '--sidebar-width': `${sidebarWidth}px`, minWidth: 0 } as React.CSSProperties}
       >
         <div className="flex items-center justify-between border-b border-border bg-surface px-3 py-2 md:hidden">
@@ -160,8 +160,11 @@ function InnerShell({ content }: { content?: ReactNode }) {
           <DashboardHeaderActions />
         </div>
         <DashboardHeader />
-        <main data-slot="dashboard-content" className="flex min-w-0 flex-1 flex-col p-2 sm:p-4 md:p-6">
-          <div className="min-w-0 flex flex-1 flex-col overflow-x-auto w-full">
+        <main
+          data-slot="dashboard-content"
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-2 sm:p-4 md:p-6"
+        >
+          <div className="min-h-0 min-w-0 flex flex-1 flex-col overflow-x-auto overflow-y-auto w-full">
             {content ?? <PageContent />}
           </div>
         </main>
