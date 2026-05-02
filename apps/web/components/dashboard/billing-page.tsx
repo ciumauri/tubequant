@@ -1,15 +1,17 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { CreditCard, Loader2, Zap, Shield, Check, Wallet } from 'lucide-react'
+import { CreditCard, Loader2, Zap, Shield, Check, Wallet, History } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import {
   createCheckoutSession,
   getBillingPaymentConfig,
+  getBillingMe,
   DEFAULT_PLAN_PRICES_BRL,
   type PlanName,
   type BillingPaymentConfigDto,
+  type BillingMeDto,
 } from '@/lib/api/billing'
 import { BillingMpPixFlow } from '@/components/dashboard/billing-mp-pix-flow'
 import { toast } from '@/lib/utils/toast'
@@ -62,6 +64,8 @@ export function BillingPage() {
     useState<Record<PlanName, string>>(DEFAULT_PLAN_PRICES_BRL)
   const [payChannel, setPayChannel] = useState<'stripe' | 'pix'>('stripe')
   const [pixFlow, setPixFlow] = useState<{ plan: PlanName; title: string } | null>(null)
+  const [billingMe, setBillingMe] = useState<BillingMeDto | null>(null)
+  const [billingMeLoading, setBillingMeLoading] = useState(true)
 
   const pixMpAvailable =
     !!paymentConfig?.pix?.enabled && paymentConfig.pix.provider === 'mercado_pago'
@@ -69,7 +73,24 @@ export function BillingPage() {
   const closePixFlow = useCallback(() => setPixFlow(null), [])
   const onPixPaid = useCallback(() => {
     void refreshUser()
+    void getBillingMe()
+      .then(setBillingMe)
+      .catch(() => {
+        /* ignorar */
+      })
   }, [refreshUser])
+
+  const loadBillingMe = useCallback(() => {
+    setBillingMeLoading(true)
+    void getBillingMe()
+      .then((d) => setBillingMe(d))
+      .catch(() => setBillingMe(null))
+      .finally(() => setBillingMeLoading(false))
+  }, [])
+
+  useEffect(() => {
+    loadBillingMe()
+  }, [loadBillingMe])
 
   useEffect(() => {
     let cancelled = false
@@ -161,6 +182,87 @@ export function BillingPage() {
             </div>
           ) : null}
         </div>
+      </section>
+
+      <section className="rounded-2xl border bg-card p-6 shadow-sm card-neon">
+        <div className="flex items-center gap-2 text-foreground">
+          <History className="size-5 text-brand" />
+          <h2 className="text-lg font-semibold">
+            {t('billing.mySubscription', 'Assinatura e histórico')}
+          </h2>
+        </div>
+        {billingMeLoading ? (
+          <div className="mt-4 flex justify-center py-6">
+            <Loader2 className="size-7 animate-spin text-muted-foreground" />
+          </div>
+        ) : billingMe ? (
+          <div className="mt-4 space-y-4">
+            <div className="flex flex-wrap gap-4 text-sm">
+              <div>
+                <span className="text-muted-foreground">{t('billing.currentPlan', 'Plano atual')}: </span>
+                <span className="font-medium capitalize">{billingMe.subscription.plan}</span>
+              </div>
+              <div>
+                <span className="text-muted-foreground">{t('billing.launchSlots', 'Slots de lançamentos')}: </span>
+                <span className="font-medium">{billingMe.subscription.launch_slots_max}</span>
+              </div>
+              {billingMe.subscription.trial_active && billingMe.subscription.trial_ends_at ? (
+                <div className="rounded-md border border-primary/30 bg-primary/5 px-2 py-1 text-xs text-brand">
+                  {t('billing.trialUntil', 'Trial ativo até')}{' '}
+                  {new Date(billingMe.subscription.trial_ends_at).toLocaleString('pt-BR', {
+                    dateStyle: 'short',
+                    timeStyle: 'short',
+                  })}
+                </div>
+              ) : null}
+            </div>
+            {billingMe.payments.length > 0 ? (
+              <div className="overflow-x-auto rounded-lg border">
+                <table className="w-full min-w-[520px] text-left text-sm">
+                  <thead className="border-b bg-muted/40">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">{t('billing.colDate', 'Data')}</th>
+                      <th className="px-3 py-2 font-medium">{t('billing.colPlan', 'Plano')}</th>
+                      <th className="px-3 py-2 font-medium">{t('billing.colAmount', 'Valor')}</th>
+                      <th className="px-3 py-2 font-medium">{t('billing.colChannel', 'Meio')}</th>
+                      <th className="px-3 py-2 font-medium">{t('billing.colStatus', 'Estado')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {billingMe.payments.map((row) => (
+                      <tr key={row.id} className="border-b border-border/60 last:border-0">
+                        <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">
+                          {new Date(row.created_at).toLocaleString('pt-BR', {
+                            dateStyle: 'short',
+                            timeStyle: 'short',
+                          })}
+                        </td>
+                        <td className="px-3 py-2 capitalize">{row.plan_name}</td>
+                        <td className="px-3 py-2">{formatBrlFromDot(row.amount_brl)}</td>
+                        <td className="px-3 py-2 text-muted-foreground">{row.channel_label}</td>
+                        <td className="px-3 py-2">
+                          {row.status === 'fulfilled'
+                            ? t('billing.statusPaid', 'Pago')
+                            : row.status === 'pending'
+                              ? t('billing.statusPending', 'Pendente')
+                              : row.status}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {t('billing.noPaymentsYet', 'Ainda não há tentativas de pagamento registadas.')}
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className="mt-4 text-sm text-muted-foreground">
+            {t('billing.subscriptionLoadError', 'Não foi possível carregar a assinatura.')}
+          </p>
+        )}
       </section>
 
       {pixFlow && pixMpAvailable ? (

@@ -42,11 +42,13 @@ def create_checkout_session(
     success_url: str,
     cancel_url: str,
     db: Optional["Session"] = None,
-) -> str:
+    *,
+    billing_checkout_session_id: str | None = None,
+) -> tuple[str, str]:
     """
     Cria uma sessão Stripe Checkout (subscription).
-    Metadata: user_id, plan_name. client_reference_id = user_id.
-    Retorna a URL para redirecionar o usuário.
+    Metadata: user_id, plan_name; opcionalmente billing_checkout_session_id (histórico interno).
+    Retorna (url de checkout, id da sessão Stripe).
     """
     key = _get_stripe_key(db)
     if not key:
@@ -63,14 +65,15 @@ def create_checkout_session(
         price_cents = default_plan_prices_cents()[plan_lower]
     product_name = PLAN_NAMES.get(plan_lower, plan_name)
 
+    meta = {"user_id": user_id, "plan_name": plan_lower}
+    if billing_checkout_session_id:
+        meta["billing_checkout_session_id"] = str(billing_checkout_session_id).strip()
+
     session = stripe.checkout.Session.create(
         mode="subscription",
         client_reference_id=user_id,
         customer_email=None,  # Stripe pode pedir no checkout
-        metadata={
-            "user_id": user_id,
-            "plan_name": plan_lower,
-        },
+        metadata=meta,
         line_items=[
             {
                 "price_data": {
@@ -90,4 +93,7 @@ def create_checkout_session(
     )
     if not session.url:
         raise RuntimeError("Stripe não retornou URL de checkout")
-    return session.url
+    sid = getattr(session, "id", None)
+    if not sid:
+        raise RuntimeError("Stripe não devolveu id da sessão")
+    return session.url, str(sid)

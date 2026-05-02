@@ -134,3 +134,42 @@ export async function pollBillingCheckoutSession(sessionId: string): Promise<Bil
   }
   return res.json()
 }
+
+/** Estado da assinatura + histórico de sessões (PIX, cartão MP, Stripe). */
+export interface SubscriptionStateDto {
+  plan: string
+  trial_ends_at: string | null
+  trial_active: boolean
+  launch_slots_max: number
+}
+
+export interface BillingPaymentHistoryItemDto {
+  id: string
+  plan_name: string
+  amount_brl: string
+  status: string
+  checkout_channel: string | null
+  channel_label: string
+  mercado_pago_payment_id: string | null
+  stripe_payment_intent_id: string | null
+  stripe_checkout_session_id: string | null
+  created_at: string
+  updated_at: string | null
+}
+
+export interface BillingMeDto {
+  subscription: SubscriptionStateDto
+  payments: BillingPaymentHistoryItemDto[]
+}
+
+export async function getBillingMe(limit = 50): Promise<BillingMeDto> {
+  const q = new URLSearchParams({ limit: String(Math.min(200, Math.max(1, limit))) })
+  const res = await fetch(`${getApiBaseUrl()}/api/billing/me?${q}`, {
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(formatBillingApiDetail(err.detail, 'Erro ao carregar dados de assinatura'))
+  }
+  return res.json()
+}

@@ -16,6 +16,10 @@ from app.models.user import User, UserRole, SubscriptionPlan
 from app.models.sidebar_module_visibility import SidebarModuleVisibility
 from app.repositories.user_repository import UserRepository
 from app.schemas.user import AdminUserResponse
+from app.services.admin_user_billing_summary import (
+    billing_summaries_by_user_ids,
+    build_admin_user_response,
+)
 from app.core.config import settings as app_settings
 from app.integrations.meta_ai_playwright.storage_state_init import (
     resolve_meta_ai_storage_write_path,
@@ -78,8 +82,10 @@ def list_users(
     """Lista usuários com paginação e filtros. Requer ADMIN."""
     repo = UserRepository(db)
     users, total = repo.list_all(skip=skip, limit=limit, role=role, search_email=search_email)
+    uids = [u.id for u in users]
+    summaries = billing_summaries_by_user_ids(db, uids)
     return {
-        "items": [AdminUserResponse.model_validate(u) for u in users],
+        "items": [build_admin_user_response(u, summaries.get(u.id)) for u in users],
         "total": total,
         "skip": skip,
         "limit": limit,
@@ -105,7 +111,8 @@ def update_user_plan(
     user.subscription_plan = body.plan.value
     db.commit()
     db.refresh(user)
-    return AdminUserResponse.model_validate(user)
+    summ = billing_summaries_by_user_ids(db, [user.id]).get(user.id)
+    return build_admin_user_response(user, summ)
 
 
 @router.delete("/users/{user_id}", status_code=204, summary="Excluir usuário")

@@ -26,6 +26,7 @@ def create_billing_checkout_session(
     user_id: UUID,
     plan_name: str,
     assert_total: Decimal,
+    checkout_channel: str | None = None,
 ) -> BillingCheckoutSession:
     plan_lower = (plan_name or "").strip().lower()
     expected = PlanPricingService(db).price_brl_for_plan(plan_lower)
@@ -38,6 +39,9 @@ def create_billing_checkout_session(
         plan_name=plan_lower,
         expected_amount_brl=expected,
         status="pending",
+        checkout_channel=(
+            (checkout_channel.strip().lower()[:32]) if (checkout_channel or "").strip() else None
+        ),
     )
     db.add(s)
     db.flush()
@@ -51,6 +55,17 @@ def _apply_plan_to_user(db: Session, session: BillingCheckoutSession) -> None:
     session.status = "fulfilled"
     db.add(session)
     db.commit()
+
+
+def fulfill_billing_checkout_if_pending(db: Session, session_id: UUID) -> bool:
+    """Cumpre a sessão (plano no utilizador + status). Idempotente se já fulfilled."""
+    s = db.get(BillingCheckoutSession, session_id)
+    if s is None:
+        return False
+    if s.status == "fulfilled":
+        return True
+    _apply_plan_to_user(db, s)
+    return True
 
 
 def try_fulfill_mercadopago_payment(db: Session, payment_id: int) -> bool:

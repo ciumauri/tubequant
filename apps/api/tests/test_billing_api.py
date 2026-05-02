@@ -118,6 +118,31 @@ def test_create_checkout_session_aceita_todos_os_planos(
 
 
 # ---------------------------------------------------------------------------
+# GET /me — assinatura e histórico
+# ---------------------------------------------------------------------------
+
+
+def test_billing_me_sem_auth_401(client):
+    """GET /api/billing/me sem JWT retorna 401."""
+    response = client.get("/api/billing/me")
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_billing_me_com_auth(client, auth_headers):
+    """Com auth devolve subscription (plano, slots) e lista payments (pode estar vazia)."""
+    response = client.get("/api/billing/me", headers=auth_headers)
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert "subscription" in data
+    assert "payments" in data
+    sub = data["subscription"]
+    assert "plan" in sub
+    assert "launch_slots_max" in sub
+    assert sub["plan"] in ("starter", "creator", "pro", "enterprise")
+    assert isinstance(data["payments"], list)
+
+
+# ---------------------------------------------------------------------------
 # Webhook
 # ---------------------------------------------------------------------------
 
