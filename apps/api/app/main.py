@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.shared.exceptions import (
+    ServiceUnavailableError,
     DomainException,
     ResourceNotFoundError,
     AccessDeniedError,
@@ -83,6 +84,8 @@ def _domain_exception_handler(request, exc: DomainException) -> JSONResponse:
         status_code = 404
     elif isinstance(exc, AccessDeniedError):
         status_code = 403
+    elif isinstance(exc, ServiceUnavailableError):
+        status_code = 503
     elif isinstance(exc, (ValidationError, NotEligibleError)):
         status_code = 400
     else:
@@ -95,6 +98,7 @@ def _domain_exception_handler(request, exc: DomainException) -> JSONResponse:
 
 app.add_exception_handler(ResourceNotFoundError, _domain_exception_handler)
 app.add_exception_handler(AccessDeniedError, _domain_exception_handler)
+app.add_exception_handler(ServiceUnavailableError, _domain_exception_handler)
 app.add_exception_handler(ValidationError, _domain_exception_handler)
 app.add_exception_handler(NotEligibleError, _domain_exception_handler)
 app.add_exception_handler(DomainException, _domain_exception_handler)
