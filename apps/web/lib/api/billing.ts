@@ -63,6 +63,13 @@ export const DEFAULT_PLAN_PRICES_BRL: Record<PlanName, string> = {
   pro: '197.00',
 }
 
+/** Formata valor decimal em BRL para UI (ex.: `"47.00"` → `R$ 47,00`). */
+export function formatPlanPriceBrl(amountDot: string): string {
+  const n = parseFloat(String(amountDot).replace(',', '.'))
+  if (Number.isNaN(n)) return `R$ ${amountDot}`
+  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n)
+}
+
 /**
  * Configuração pública de gateways (sem JWT).
  */

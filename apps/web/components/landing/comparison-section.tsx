@@ -4,9 +4,11 @@ import { Link } from '@/components/link';
 import { Check, X, Star, TrendingUp } from 'lucide-react';
 import { t } from '@/lib/i18n/translate';
 import { useLocale } from '@/lib/contexts/locale-context';
+import { usePlanPricesBrl } from '@/lib/hooks/use-plan-prices-brl';
 
 export function ComparisonSection() {
   useLocale(); // Force re-render when locale changes
+  const { format } = usePlanPricesBrl();
 
   // Obter textos traduzidos para features
   const starterFeatures = [
@@ -23,7 +25,7 @@ export function ComparisonSection() {
     t('landing.pricing.pro.features.4', 'Hybrid Data Config y API'),
   ];
 
-  /** Matriz alinhada ao sistema Starter vs Pro. Ver GUIA_USUARIO, TubeQuant_*_Arquitetura_Tecnica. */
+  /** Matriz Starter / Creator / Pro vs concorrentes; preços via `payment-config`. */
   const plans = [
     {
       name: t('landing.pricing.starter.name', 'TubeQuant Starter'),
@@ -31,7 +33,7 @@ export function ComparisonSection() {
         'landing.pricing.starter.description',
         'Iniciantes: nichos, planos de conteúdo, vídeos em alta'
       ),
-      price: 'R$ 97/mês',
+      price: `${format('starter')}/mês`,
       priceNote: t('landing.pricing.starter.trial', '7 dias grátis'),
       color: 'border-primary bg-primary/5',
       buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
@@ -50,15 +52,38 @@ export function ComparisonSection() {
       ],
     },
     {
+      name: t('landing.pricing.creator.name', 'TubeQuant Creator'),
+      description: t(
+        'landing.pricing.creator.description',
+        '3 canais: Brasil + gringa — escalar receita'
+      ),
+      price: `${format('creator')}/mês`,
+      color: 'border-primary bg-primary/10',
+      buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
+      popular: true,
+      features: [
+        { name: starterFeatures[0], included: true },
+        { name: starterFeatures[1], included: true },
+        { name: starterFeatures[2], included: true },
+        { name: starterFeatures[3], included: true },
+        { name: starterFeatures[4], included: true },
+        { name: starterFeatures[5], included: true },
+        { name: starterFeatures[6], included: false },
+        { name: starterFeatures[7], included: true },
+        { name: starterFeatures[8], included: true },
+        { name: starterFeatures[9], included: true },
+        { name: starterFeatures[10], included: false },
+      ],
+    },
+    {
       name: t('landing.pricing.pro.name', 'TubeQuant Pro'),
       description: t(
         'landing.pricing.pro.description',
         'Avançado: CPM granular, comparação, projeções'
       ),
-      price: 'R$ 147/mês',
+      price: `${format('pro')}/mês`,
       color: 'border-primary bg-primary/10',
       buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
-      popular: true,
       features: [
         { name: starterFeatures[0], included: true },
         { name: starterFeatures[1], included: true },
@@ -76,7 +101,7 @@ export function ComparisonSection() {
     {
       name: t('landing.pricing.competitors.name', 'Concorrentes'),
       description: t('landing.pricing.competitors.description', 'Outras ferramentas'),
-      price: 'R$ 197-297/mês',
+      price: 'R$ 297-497/mês',
       color: 'border-border bg-muted/30',
       buttonColor: 'bg-muted hover:bg-muted/80 text-muted-foreground cursor-not-allowed',
       disabled: true,
@@ -161,9 +186,9 @@ export function ComparisonSection() {
 
         {/* Comparison Table */}
         <div className="card-neon bg-surface rounded-2xl p-8 overflow-x-auto border">
-          <div className="min-w-[800px]">
+          <div className="min-w-[1000px]">
             {/* Plans Header */}
-            <div className="grid grid-cols-4 gap-4 mb-6">
+            <div className="grid grid-cols-5 gap-4 mb-6">
               <div className="font-semibold text-foreground">
                 {t('landing.comparison.features', 'Recursos')}
               </div>
@@ -191,7 +216,7 @@ export function ComparisonSection() {
             {plans[0].features.map((feature, featureIndex) => (
               <div
                 key={featureIndex}
-                className="grid grid-cols-4 gap-4 py-4 border-t border-border"
+                className="grid grid-cols-5 gap-4 py-4 border-t border-border"
               >
                 <div className="text-foreground">{feature.name}</div>
                 {plans.map((plan, planIndex) => (
@@ -207,7 +232,7 @@ export function ComparisonSection() {
             ))}
 
             {/* CTA Buttons - levam ao Starter Wizard (exceto Concorrentes) */}
-            <div className="grid grid-cols-4 gap-4 mt-6 pt-6 border-t-2 border-border">
+            <div className="grid grid-cols-5 gap-4 mt-6 pt-6 border-t-2 border-border">
               <div></div>
               {plans.map((plan, index) => (
                 <div key={index} className="text-center">

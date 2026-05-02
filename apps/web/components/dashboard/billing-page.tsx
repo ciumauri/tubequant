@@ -9,6 +9,7 @@ import {
   getBillingPaymentConfig,
   getBillingMe,
   DEFAULT_PLAN_PRICES_BRL,
+  formatPlanPriceBrl,
   type PlanName,
   type BillingPaymentConfigDto,
   type BillingMeDto,
@@ -18,12 +19,6 @@ import { toast } from '@/lib/utils/toast'
 import { t } from '@/lib/i18n/translate'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { useAuth } from '@/lib/contexts/auth-context'
-
-function formatBrlFromDot(amountDot: string): string {
-  const n = parseFloat(String(amountDot).replace(',', '.'))
-  if (Number.isNaN(n)) return `R$ ${amountDot}`
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n)
-}
 
 const PLANS = [
   {
@@ -238,7 +233,7 @@ export function BillingPage() {
                           })}
                         </td>
                         <td className="px-3 py-2 capitalize">{row.plan_name}</td>
-                        <td className="px-3 py-2">{formatBrlFromDot(row.amount_brl)}</td>
+                        <td className="px-3 py-2">{formatPlanPriceBrl(row.amount_brl)}</td>
                         <td className="px-3 py-2 text-muted-foreground">{row.channel_label}</td>
                         <td className="px-3 py-2">
                           {row.status === 'fulfilled'
@@ -305,7 +300,7 @@ export function BillingPage() {
               <h2 className="text-lg font-semibold text-foreground">{plan.name}</h2>
             </div>
             <p className="mt-4 text-3xl font-bold tracking-tight text-foreground">
-              {formatBrlFromDot(planPricesDot[plan.id])}
+              {formatPlanPriceBrl(planPricesDot[plan.id])}
               <span className="text-sm font-normal text-muted-foreground">{plan.period}</span>
             </p>
             <p className="mt-1 text-xs font-medium text-brand">{plan.slots}</p>

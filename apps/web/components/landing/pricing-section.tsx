@@ -1,14 +1,16 @@
 'use client';
 
-import { Check, Star, Zap, Shield } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { t } from '@/lib/i18n/translate';
 import { useLocale } from '@/lib/contexts/locale-context';
 import { Link } from '@/components/link';
+import { usePlanPricesBrl } from '@/lib/hooks/use-plan-prices-brl';
 
 export function PricingSection() {
   useLocale(); // Force re-render when locale changes
+  const { format } = usePlanPricesBrl();
 
-  /** Recursos alinhados ao sistema: Starter AI (iniciantes) e Pro (monitoramento avançado). Ver GUIA_USUARIO, TubeQuant_*_Arquitetura_Tecnica, SISTEMA_FUNCIONAL. */
+  /** Preços via API (`payment-config`); planos alinhados ao billing (Starter, Creator, Pro). */
   const pricingPlans = [
     {
       name: t('landing.pricing.starter.name', 'TubeQuant Starter'),
@@ -16,7 +18,7 @@ export function PricingSection() {
         'landing.pricing.starter.description',
         'Iniciantes: nichos, planos de conteúdo, vídeos em alta'
       ),
-      price: 'R$ 97',
+      price: format('starter'),
       period: '/mês',
       trial: t('landing.pricing.starter.trial', '7 dias grátis'),
       color: 'border-border',
@@ -32,16 +34,36 @@ export function PricingSection() {
       cta: t('landing.pricing.starter.cta', 'Começar Agora'),
     },
     {
+      name: t('landing.pricing.creator.name', 'TubeQuant Creator'),
+      description: t(
+        'landing.pricing.creator.description',
+        '3 canais: Brasil + gringa — o mais vendido para escalar receita'
+      ),
+      price: format('creator'),
+      period: '/mês',
+      color: 'border-primary',
+      buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
+      popular: true,
+      features: [
+        t('landing.pricing.creator.features.0', 'Tudo do Starter'),
+        t('landing.pricing.creator.features.1', '3 canais (Brasil + internacional)'),
+        t('landing.pricing.creator.features.2', 'Ferramentas Creator e Suno Master Studio'),
+        t('landing.pricing.creator.features.3', 'Suporte prioritário'),
+        t('landing.pricing.creator.features.4', 'Ideal para validar e triplicar canais'),
+        t('landing.pricing.creator.features.5', 'Slot para gringa e monetização em dólar'),
+      ],
+      cta: t('landing.pricing.creator.cta', 'Começar Agora'),
+    },
+    {
       name: t('landing.pricing.pro.name', 'TubeQuant Pro'),
       description: t(
         'landing.pricing.pro.description',
         'Avançado: CPM granular, comparação, projeções'
       ),
-      price: 'R$ 147',
+      price: format('pro'),
       period: '/mês',
-      color: 'border-primary',
+      color: 'border-border',
       buttonColor: 'bg-primary hover:bg-primary/90 text-primary-foreground',
-      popular: true,
       features: [
         t('landing.pricing.pro.features.0', 'Tudo do Starter'),
         t('landing.pricing.pro.features.1', 'Comparação de canais'),
@@ -55,7 +77,7 @@ export function PricingSection() {
     {
       name: t('landing.pricing.competitors.name', 'Concorrentes'),
       description: t('landing.pricing.competitors.description', 'Outras ferramentas'),
-      price: 'R$ 197-297',
+      price: 'R$ 297-497',
       period: '/mês',
       color: 'border-border',
       buttonColor: 'bg-muted hover:bg-muted/80 text-muted-foreground cursor-not-allowed',
@@ -119,7 +141,7 @@ export function PricingSection() {
         </div>
 
         {/* Pricing Cards - botões alinhados no bottom */}
-        <div className="grid md:grid-cols-3 gap-8 mb-16 items-stretch max-w-6xl mx-auto">
+        <div className="grid gap-8 mb-16 items-stretch max-w-7xl mx-auto sm:grid-cols-2 xl:grid-cols-4">
           {pricingPlans.map((plan, index) => (
             <div
               key={index}
