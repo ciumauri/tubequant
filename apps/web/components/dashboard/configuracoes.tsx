@@ -1,7 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useAuth } from '@/lib/contexts/auth-context'
 import { Link } from '@/components/link'
@@ -29,6 +29,8 @@ import { toast } from '@/lib/utils/toast'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
 import { changePassword as apiChangePassword, exportUserData, deleteAccount } from '@/lib/api/auth'
+import { getBillingMe, type BillingMeDto } from '@/lib/api/billing'
+import { BillingSubscriptionHistory } from '@/components/dashboard/billing-subscription-history'
 import { HybridDataConfigPage } from './configuracao/hybrid-data-config-page'
 import { LLMConfigs } from './llm-configs'
 import { AudioConfigs } from './audio-configs'
@@ -188,12 +190,46 @@ function formatPlanExpiration(trialEndsAt: string | null | undefined): string | 
 
 function PerfilTab() {
   const { user } = useAuth()
+  const [billingMe, setBillingMe] = useState<BillingMeDto | null>(null)
+  const [billingLoading, setBillingLoading] = useState(true)
+
+  const loadBilling = useCallback(() => {
+    setBillingLoading(true)
+    void getBillingMe()
+      .then((d) => setBillingMe(d))
+      .catch(() => setBillingMe(null))
+      .finally(() => setBillingLoading(false))
+  }, [])
+
+  useEffect(() => {
+    loadBilling()
+  }, [loadBilling])
+
   const displayEmail = user?.email ?? ''
   const displayRole = user?.role ?? 'USER'
-  const plan = (user?.subscription_plan ?? 'starter').toLowerCase()
-  const planLabel = PLAN_LABELS[plan] ?? plan
-  const trialEndsAt = user?.trial_ends_at
-  const expirationFormatted = formatPlanExpiration(trialEndsAt ?? null)
+  const planKey = (billingMe?.subscription.plan ?? user?.subscription_plan ?? 'starter').toLowerCase()
+  const planLabel = PLAN_LABELS[planKey] ?? planKey
+
+  const sub = billingMe?.subscription
+  const trialEndsAtUser = user?.trial_ends_at
+  const expirationFormattedLegacy = formatPlanExpiration(trialEndsAtUser ?? null)
+
+  let dueLine: string
+  if (billingLoading) {
+    dueLine = t('settings.planLoading', 'A carregar…')
+  } else if (sub?.trial_active && sub.trial_ends_at) {
+    dueLine = `${t('billing.trialUntil', 'Trial ativo até')} ${new Date(sub.trial_ends_at).toLocaleString('pt-BR', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+    })}`
+  } else {
+    dueLine = `${t('settings.planDueDate', 'Data de vencimento')}: ${expirationFormattedLegacy ?? t('settings.planRenewalAuto', 'Renovação automática')}`
+  }
+
+  const slotsLine =
+    !billingLoading && billingMe
+      ? `${t('billing.launchSlots', 'Slots de lançamentos')}: ${billingMe.subscription.launch_slots_max}`
+      : null
 
   return (
     <div className="flex flex-col gap-6">
@@ -227,27 +263,45 @@ function PerfilTab() {
         </div>
       </SettingsSection>
 
-      <SettingsSection title={t('settings.planCurrent', 'Plano Atual')} description={t('settings.planCurrentDesc', 'Seu plano e data de expiração')}>
+      <SettingsSection title={t('settings.planCurrent', 'Plano Atual')} description={t('settings.planCurrentDesc', 'Seu plano, slots e vencimento (dados da assinatura)')}>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between rounded-lg border border-primary/20 bg-primary-glow p-4">
-          <div className="flex flex-col gap-1">
-            <span className="text-sm font-bold text-foreground">{planLabel}</span>
-            <span className="text-xs text-foreground-subtle">
-              {t('settings.planDueDate', 'Data de vencimento')}:{' '}
-              {expirationFormatted ?? (plan === 'starter' ? t('settings.planStarterHint', '7 dias grátis ao se cadastrar') : t('settings.planRenewalAuto', 'Renovação automática'))}
-            </span>
-            {plan === 'starter' && !expirationFormatted && (
-              <span className="text-xs text-foreground-subtle">{t('settings.planStarterUpgradeHint', 'Faça upgrade para mais slots.')}</span>
+          <div className="flex min-w-0 flex-col gap-1">
+            {billingLoading ? (
+              <div className="flex items-center gap-2 text-foreground-subtle">
+                <Loader2 className="size-4 animate-spin shrink-0" />
+                <span className="text-sm">{t('settings.planLoading', 'A carregar…')}</span>
+              </div>
+            ) : (
+              <>
+                <span className="text-sm font-bold text-foreground">{planLabel}</span>
+                {slotsLine ? (
+                  <span className="text-xs text-foreground-subtle">{slotsLine}</span>
+                ) : null}
+                <span className="text-xs text-foreground-subtle">{dueLine}</span>
+                {planKey === 'starter' && !sub?.trial_active && !expirationFormattedLegacy && (
+                  <span className="text-xs text-foreground-subtle">
+                    {t('settings.planStarterUpgradeHint', 'Faça upgrade para mais slots.')}
+                  </span>
+                )}
+              </>
             )}
           </div>
           <Link
             href="/dashboard/billing"
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-brand-foreground hover:bg-brand/90 transition-colors"
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-brand-foreground transition-colors hover:bg-brand/90"
           >
             <CreditCard className="size-4" />
             {t('settings.upgradePlan', 'Fazer upgrade')}
             <ChevronRight className="size-4" />
           </Link>
         </div>
+      </SettingsSection>
+
+      <SettingsSection
+        title={t('settings.platformPayments', 'Pagamentos na plataforma')}
+        description={t('settings.platformPaymentsDesc', 'Histórico de tentativas de pagamento (cartão, PIX, etc.)')}
+      >
+        <BillingSubscriptionHistory billingMe={billingMe} loading={billingLoading} mode="payments-only" />
       </SettingsSection>
     </div>
   )
