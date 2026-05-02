@@ -305,15 +305,13 @@ export function BillingMpPixFlow({
       <Dialog
         open={pixOpen}
         onOpenChange={(open) => {
-          if (!open && !isAwaitingBank) setPixOpen(false);
+          if (!open) setPixOpen(false);
         }}
         title={t('billing.pixDialogTitle', 'Código PIX gerado')}
         description={t(
           'billing.pixDialogHint',
           'Conclua no app do banco com o QR ou copia e cola. Confirmamos o pagamento automaticamente.'
         )}
-        preventCloseOnLoading={isAwaitingBank}
-        loading={false}
         className="max-w-md"
       >
         <DialogContent className="relative space-y-4">
@@ -331,7 +329,7 @@ export function BillingMpPixFlow({
                     <Building2 className="mt-0.5 size-3.5 shrink-0" />
                     {t(
                       'billing.pixPollingSafe',
-                      'Não feche esta janela. Ao confirmar, você será levado ao dashboard.'
+                      'Se esta janela estiver aberta ao confirmar no banco, levamos você ao dashboard. Você pode fechar quando quiser e conferir o plano em Faturamento depois.'
                     )}
                   </p>
                 </div>
