@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.utils.br_documents import parse_cpf_or_cnpj
+
+BillingInterval = Literal["month", "year"]
 
 
 class MercadoPagoPixPlanPaymentCreate(BaseModel):
@@ -29,6 +32,10 @@ class MercadoPagoPixPlanPaymentCreate(BaseModel):
         description="CPF ou CNPJ, com ou sem máscara.",
     )
     description: str | None = Field(None, max_length=240)
+    billing_interval: BillingInterval = Field(
+        default="month",
+        description="month = mensalidade base; year = 10× mensal (anual com desconto).",
+    )
 
     @field_validator("transaction_amount", mode="before")
     @classmethod
@@ -68,6 +75,7 @@ class MercadoPagoCardPlanPaymentCreate(BaseModel):
     plan_name: str
     transaction_amount: Decimal = Field(gt=Decimal("0"))
     payer_email: EmailStr
+    billing_interval: BillingInterval = "month"
 
 
 class MercadoPagoCardPlanPaymentResponse(BaseModel):
@@ -80,6 +88,7 @@ class StripePaymentIntentPlanCreate(BaseModel):
     plan_name: str
     transaction_amount: Decimal = Field(gt=Decimal("0"))
     payer_email: EmailStr | None = None
+    billing_interval: BillingInterval = "month"
 
 
 class StripePaymentIntentPlanResponse(BaseModel):

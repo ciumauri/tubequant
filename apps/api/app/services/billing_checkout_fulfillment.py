@@ -27,9 +27,10 @@ def create_billing_checkout_session(
     plan_name: str,
     assert_total: Decimal,
     checkout_channel: str | None = None,
+    billing_interval: str = "month",
 ) -> BillingCheckoutSession:
     plan_lower = (plan_name or "").strip().lower()
-    expected = PlanPricingService(db).price_brl_for_plan(plan_lower)
+    expected = PlanPricingService(db).price_brl_for_plan_and_interval(plan_lower, billing_interval)
     if abs(Decimal(str(assert_total)).quantize(Decimal("0.01")) - expected) > Decimal("0.02"):
         raise ValueError("O valor não corresponde ao preço do plano. Atualize a página e tente de novo.")
     sid = uuid4()

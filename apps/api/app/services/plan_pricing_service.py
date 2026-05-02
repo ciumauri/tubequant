@@ -18,6 +18,9 @@ DEFAULT_PLAN_PRICES_BRL: dict[str, Decimal] = {
     SubscriptionPlan.PRO.value: Decimal("197.00"),
 }
 
+# Anual: cobrança equivalente a 10 mensalidades (2 meses grátis vs 12); alinhado à landing/UI.
+MONTHS_CHARGED_FOR_YEAR_ANNUAL = 10
+
 
 def default_plan_prices_cents() -> dict[str, int]:
     """Centavos BRL para uso sem sessão BD (ex.: Stripe só com env)."""
@@ -63,6 +66,16 @@ class PlanPricingService:
         if key not in prices:
             raise ValueError(f"Plano inválido: {plan_lower}")
         return prices[key]
+
+    def price_brl_for_plan_and_interval(self, plan_lower: str, billing_interval: str) -> Decimal:
+        """Preço cobrado: mensal (base admin) ou anual (10× mensal)."""
+        base = self.price_brl_for_plan(plan_lower)
+        iv = (billing_interval or "month").strip().lower()
+        if iv == "month":
+            return base
+        if iv == "year":
+            return (base * Decimal(MONTHS_CHARGED_FOR_YEAR_ANNUAL)).quantize(Decimal("0.01"))
+        raise ValueError("Intervalo de faturação inválido. Use 'month' ou 'year'.")
 
     def get_admin_response(self) -> AdminPlanPricesResponse:
         p = self.get_prices_brl()

@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timezone
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -94,6 +95,10 @@ def get_payment_config(db: Session = Depends(get_db)):
 
 class CreateCheckoutRequest(BaseModel):
     plan_name: str = Field(..., description="starter | creator | pro")
+    billing_interval: Literal["month", "year"] = Field(
+        default="month",
+        description="month = mensal; year = 10× mensal (anual).",
+    )
 
 
 class CreateCheckoutResponse(BaseModel):
@@ -114,6 +119,7 @@ def post_create_checkout_session(
         url = ProcessPaymentUseCase(db).create_stripe_subscription_checkout(
             user=current_user,
             plan_name=body.plan_name,
+            billing_interval=body.billing_interval,
         )
         return CreateCheckoutResponse(url=url)
     except DomainException:

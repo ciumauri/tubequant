@@ -65,6 +65,34 @@ def test_create_checkout_session_retorna_url(
     assert "user_id" in call_kw["metadata"]
     assert "success_url" in call_kw and "CHECKOUT_SESSION_ID" in call_kw["success_url"]
     assert "cancel_url" in call_kw and "billing" in call_kw["cancel_url"]
+    li = call_kw["line_items"][0]["price_data"]
+    assert li["recurring"]["interval"] == "month"
+    assert call_kw["metadata"].get("billing_interval") == "month"
+
+
+@patch("app.services.stripe_service._get_stripe_key")
+@patch("app.services.stripe_service.stripe.checkout.Session.create")
+def test_create_checkout_session_anual_cobranca_anual(
+    mock_session_create,
+    mock_get_key,
+    client,
+    auth_headers,
+):
+    """billing_interval year → Stripe subscription com interval year e metadata."""
+    mock_get_key.return_value = "sk_test_fake"
+    mock_session_create.return_value = MagicMock(url="https://checkout.stripe.com/c/pay/cs_year")
+
+    response = client.post(
+        "/api/billing/create-checkout-session",
+        headers=auth_headers,
+        json={"plan_name": "creator", "billing_interval": "year"},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["url"] == "https://checkout.stripe.com/c/pay/cs_year"
+    call_kw = mock_session_create.call_args.kwargs
+    li = call_kw["line_items"][0]["price_data"]
+    assert li["recurring"]["interval"] == "year"
+    assert call_kw["metadata"].get("billing_interval") == "year"
 
 
 @patch("app.services.stripe_service._get_stripe_key")

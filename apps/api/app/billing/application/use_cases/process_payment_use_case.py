@@ -58,7 +58,13 @@ class ProcessPaymentUseCase:
             return (s.stripe_live_publishable_key or "").strip()
         return (s.stripe_test_publishable_key or "").strip()
 
-    def create_stripe_subscription_checkout(self, *, user: User, plan_name: str) -> str:
+    def create_stripe_subscription_checkout(
+        self,
+        *,
+        user: User,
+        plan_name: str,
+        billing_interval: str = "month",
+    ) -> str:
         """
         Cria sessão Stripe Checkout (assinatura), grava ``billing_checkout_sessions``
         e devolve a URL de redirecionamento.
@@ -69,13 +75,17 @@ class ProcessPaymentUseCase:
 
         try:
             plan_lower = (plan_name or "").strip().lower()
-            price = PlanPricingService(self._db).price_brl_for_plan(plan_lower)
+            iv = (billing_interval or "month").strip().lower()
+            if iv not in ("month", "year"):
+                raise ValueError("billing_interval deve ser month ou year.")
+            price = PlanPricingService(self._db).price_brl_for_plan_and_interval(plan_lower, iv)
             bsession = create_billing_checkout_session(
                 self._db,
                 user_id=user.id,
                 plan_name=plan_name,
                 assert_total=price,
                 checkout_channel="stripe_checkout",
+                billing_interval=iv,
             )
             url, cs_id = create_checkout_session(
                 user_id=str(user.id),
@@ -84,6 +94,7 @@ class ProcessPaymentUseCase:
                 cancel_url=cancel_url,
                 db=self._db,
                 billing_checkout_session_id=str(bsession.id),
+                billing_interval=iv,
             )
             b2 = self._db.get(BillingCheckoutSession, bsession.id)
             if b2 is not None:
@@ -126,6 +137,7 @@ class ProcessPaymentUseCase:
                 plan_name=body.plan_name,
                 assert_total=body.transaction_amount,
                 checkout_channel="pix",
+                billing_interval=body.billing_interval,
             )
             ext_ref = str(session.id)
         except ValueError as e:
@@ -202,6 +214,7 @@ class ProcessPaymentUseCase:
                 plan_name=body.plan_name,
                 assert_total=body.transaction_amount,
                 checkout_channel="mercado_pago_card",
+                billing_interval=body.billing_interval,
             )
             ext_ref = str(session.id)
         except ValueError as e:
@@ -273,6 +286,7 @@ class ProcessPaymentUseCase:
                 plan_name=body.plan_name,
                 assert_total=body.transaction_amount,
                 checkout_channel="stripe_payment_intent",
+                billing_interval=body.billing_interval,
             )
         except ValueError as e:
             raise ValidationError(str(e)) from e

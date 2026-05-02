@@ -3,7 +3,7 @@
 import { CreditCard, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { formatPlanPriceBrl } from '@/lib/api/billing';
+import { formatPlanPriceBrl, type BillingInterval } from '@/lib/api/billing';
 import { t } from '@/lib/i18n/translate';
 
 export interface BillingCheckoutMethodDialogProps {
@@ -11,6 +11,7 @@ export interface BillingCheckoutMethodDialogProps {
   onOpenChange: (open: boolean) => void;
   planName: string;
   amountDot: string;
+  billingInterval: BillingInterval;
   onChooseStripe: () => void;
   onChoosePix: () => void;
   /** Bloqueia botões durante redirect Stripe / estado de loading externo. */
@@ -22,11 +23,16 @@ export function BillingCheckoutMethodDialog({
   onOpenChange,
   planName,
   amountDot,
+  billingInterval,
   onChooseStripe,
   onChoosePix,
   disabled = false,
 }: BillingCheckoutMethodDialogProps) {
   const priceLabel = formatPlanPriceBrl(amountDot);
+  const periodLabel =
+    billingInterval === 'year'
+      ? t('billing.perYear', '/ ano')
+      : t('billing.perMonth', '/ mês');
 
   return (
     <Dialog
@@ -43,7 +49,15 @@ export function BillingCheckoutMethodDialog({
         <div className="rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 text-center">
           <p className="text-xs font-medium uppercase tracking-wide text-brand">{planName}</p>
           <p className="mt-1 text-2xl font-bold text-foreground">{priceLabel}</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">{t('billing.perMonth', '/ mês')}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{periodLabel}</p>
+          {billingInterval === 'year' ? (
+            <p className="mt-1 text-[11px] leading-snug text-emerald-600 dark:text-emerald-400">
+              {t(
+                'billing.annualCheckoutHint',
+                'Cobrança anual — equivalente a 10 meses (2 meses grátis).'
+              )}
+            </p>
+          ) : null}
         </div>
 
         <p className="text-center text-sm text-muted-foreground">

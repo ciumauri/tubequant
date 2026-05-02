@@ -11,6 +11,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import {
   createMercadoPagoPixPlanPayment,
   pollBillingCheckoutSession,
+  type BillingInterval,
   type PlanName,
 } from '@/lib/api/billing';
 import { toast } from '@/lib/utils/toast';
@@ -27,8 +28,9 @@ type Step = 'details' | 'confirm';
 export interface BillingMpPixFlowProps {
   planId: PlanName;
   planTitle: string;
-  /** Valor mensal do plano em BRL com ponto decimal (ex. 97.00), igual ao backend. */
+  /** Valor a cobrar em BRL com ponto decimal (mensal ou anual 10×), alinhado ao backend. */
   transactionAmountBrl: string;
+  billingInterval?: BillingInterval;
   defaultEmail: string;
   onClose: () => void;
   onPaid: () => void;
@@ -38,6 +40,7 @@ export function BillingMpPixFlow({
   planId,
   planTitle,
   transactionAmountBrl,
+  billingInterval = 'month',
   defaultEmail,
   onClose,
   onPaid,
@@ -165,6 +168,7 @@ export function BillingMpPixFlow({
         payer_full_name: fullName.trim(),
         payer_tax_id: digitsOnlyTaxId(taxId),
         description: `TubeQuant - plano ${planTitle}`,
+        billing_interval: billingInterval,
       });
       setSessionId(res.checkout_session_id);
       setPixCopiaCola(res.qr_code || '');

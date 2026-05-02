@@ -5,6 +5,9 @@ import { getAuthHeaders } from './config'
 
 export type PlanName = 'starter' | 'creator' | 'pro'
 
+/** Alinhado ao backend: anual = 10× o preço mensal (2 meses grátis). */
+export type BillingInterval = 'month' | 'year'
+
 /** Extrai mensagem legível de `detail` em 400/422 (string ou lista de erros Pydantic). */
 export function formatBillingApiDetail(detail: unknown, fallback = 'Erro na API'): string {
   if (detail == null || detail === '') return fallback
@@ -84,11 +87,14 @@ export async function getBillingPaymentConfig(): Promise<BillingPaymentConfigDto
 /**
  * Cria uma sessão Stripe Checkout para o plano e retorna a URL para redirecionar.
  */
-export async function createCheckoutSession(planName: PlanName): Promise<CreateCheckoutSessionResponse> {
+export async function createCheckoutSession(
+  planName: PlanName,
+  billingInterval: BillingInterval = 'month'
+): Promise<CreateCheckoutSessionResponse> {
   const res = await fetch(`${getApiBaseUrl()}/api/billing/create-checkout-session`, {
     method: 'POST',
     headers: getAuthHeaders(),
-    body: JSON.stringify({ plan_name: planName }),
+    body: JSON.stringify({ plan_name: planName, billing_interval: billingInterval }),
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
@@ -112,6 +118,7 @@ export async function createMercadoPagoPixPlanPayment(body: {
   payer_full_name: string
   payer_tax_id: string
   description?: string | null
+  billing_interval?: BillingInterval
 }): Promise<MercadoPagoPixPlanPaymentResponse> {
   const res = await fetch(`${getApiBaseUrl()}/api/billing/mercadopago/pix-payment`, {
     method: 'POST',

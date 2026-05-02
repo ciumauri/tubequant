@@ -44,6 +44,7 @@ def create_checkout_session(
     db: Optional["Session"] = None,
     *,
     billing_checkout_session_id: str | None = None,
+    billing_interval: str = "month",
 ) -> tuple[str, str]:
     """
     Cria uma sessão Stripe Checkout (subscription).
@@ -59,13 +60,29 @@ def create_checkout_session(
     if plan_lower not in PLAN_NAMES:
         raise ValueError(f"Plano inválido: {plan_name}. Use: starter, creator, pro.")
 
+    from decimal import Decimal
+
     if db is not None:
-        price_cents = PlanPricingService(db).get_prices_cents()[plan_lower]
+        ps = PlanPricingService(db)
+        annual_brl = ps.price_brl_for_plan_and_interval(plan_lower, billing_interval)
+        unit_amount = int((annual_brl * 100).quantize(Decimal("1")))
     else:
-        price_cents = default_plan_prices_cents()[plan_lower]
+        monthly_cents = default_plan_prices_cents()[plan_lower]
+        if (billing_interval or "month").strip().lower() == "year":
+            unit_amount = monthly_cents * 10
+        else:
+            unit_amount = monthly_cents
     product_name = PLAN_NAMES.get(plan_lower, plan_name)
 
-    meta = {"user_id": user_id, "plan_name": plan_lower}
+    iv = (billing_interval or "month").strip().lower()
+    if iv == "year":
+        recur = {"interval": "year"}
+        desc = f"Assinatura anual do plano {product_name} (10× mensal — 2 meses grátis)."
+    else:
+        recur = {"interval": "month"}
+        desc = f"Assinatura mensal do plano {product_name}."
+
+    meta = {"user_id": user_id, "plan_name": plan_lower, "billing_interval": iv}
     if billing_checkout_session_id:
         meta["billing_checkout_session_id"] = str(billing_checkout_session_id).strip()
 
@@ -80,10 +97,10 @@ def create_checkout_session(
                     "currency": "brl",
                     "product_data": {
                         "name": f"TubeQuant — Plano {product_name}",
-                        "description": f"Assinatura mensal do plano {product_name}.",
+                        "description": desc,
                     },
-                    "unit_amount": price_cents,
-                    "recurring": {"interval": "month"},
+                    "unit_amount": unit_amount,
+                    "recurring": recur,
                 },
                 "quantity": 1,
             }

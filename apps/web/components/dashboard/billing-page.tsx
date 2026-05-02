@@ -9,6 +9,7 @@ import {
   getBillingPaymentConfig,
   DEFAULT_PLAN_PRICES_BRL,
   formatPlanPriceBrl,
+  type BillingInterval,
   type PlanName,
   type BillingPaymentConfigDto,
 } from '@/lib/api/billing';
@@ -74,9 +75,20 @@ export function BillingPage() {
     useState<Record<PlanName, string>>(DEFAULT_PLAN_PRICES_BRL);
   const [pixFlow, setPixFlow] = useState<{ plan: PlanName; title: string } | null>(null);
   const [checkoutPlan, setCheckoutPlan] = useState<PlanRow | null>(null);
+  const [billingPeriod, setBillingPeriod] = useState<BillingInterval>('month');
 
   const pixMpAvailable =
     !!paymentConfig?.pix?.enabled && paymentConfig.pix.provider === 'mercado_pago';
+
+  const chargeAmountDot = useCallback(
+    (planId: PlanName) => {
+      const monthlyDot = planPricesDot[planId];
+      if (billingPeriod === 'month') return monthlyDot;
+      const annual = formatAnnualFromMonthlyDot(monthlyDot, 10);
+      return annual?.annualDot ?? monthlyDot;
+    },
+    [billingPeriod, planPricesDot]
+  );
 
   const closePixFlow = useCallback(() => setPixFlow(null), []);
   const onPixPaid = useCallback(() => {
@@ -108,7 +120,7 @@ export function BillingPage() {
   const handleCheckout = async (planName: PlanName) => {
     setLoadingPlan(planName);
     try {
-      const { url } = await createCheckoutSession(planName);
+      const { url } = await createCheckoutSession(planName, billingPeriod);
       if (url) window.location.href = url;
       else toast.error(t('billing.checkoutError', 'Erro ao obter link de pagamento'));
     } catch (e) {
@@ -167,13 +179,53 @@ export function BillingPage() {
         </p>
       </header>
 
+      <div className="flex flex-col items-center gap-2 sm:items-start">
+        <p className="text-center text-sm text-muted-foreground sm:text-left">
+          {t(
+            'billing.billingPeriodIntro',
+            'Pague mês a mês ou antecipe o ano com desconto (10× o mensal).'
+          )}
+        </p>
+        <div
+          className="inline-flex h-10 items-center rounded-lg bg-muted p-1"
+          role="group"
+          aria-label={t('billing.billingPeriodAria', 'Período de cobrança')}
+        >
+          <button
+            type="button"
+            className={cn(
+              'rounded-md px-4 py-1.5 text-sm font-medium transition-all',
+              billingPeriod === 'month'
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
+            onClick={() => setBillingPeriod('month')}
+          >
+            {t('billing.billingMonthly', 'Mensal')}
+          </button>
+          <button
+            type="button"
+            className={cn(
+              'rounded-md px-4 py-1.5 text-sm font-medium transition-all',
+              billingPeriod === 'year'
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
+            onClick={() => setBillingPeriod('year')}
+          >
+            {t('billing.billingYearly', 'Anual')}
+          </button>
+        </div>
+      </div>
+
       <BillingCheckoutMethodDialog
         open={checkoutPlan !== null}
         onOpenChange={(open) => {
           if (!open) setCheckoutPlan(null);
         }}
         planName={checkoutPlan?.name ?? ''}
-        amountDot={checkoutPlan ? planPricesDot[checkoutPlan.id] : '0'}
+        amountDot={checkoutPlan ? chargeAmountDot(checkoutPlan.id) : '0'}
+        billingInterval={billingPeriod}
         onChooseStripe={chooseStripeForPending}
         onChoosePix={choosePixForPending}
         disabled={!!loadingPlan}
@@ -183,7 +235,8 @@ export function BillingPage() {
         <BillingMpPixFlow
           planId={pixFlow.plan}
           planTitle={pixFlow.title}
-          transactionAmountBrl={planPricesDot[pixFlow.plan]}
+          transactionAmountBrl={chargeAmountDot(pixFlow.plan)}
+          billingInterval={billingPeriod}
           defaultEmail={user?.email ?? ''}
           onClose={closePixFlow}
           onPaid={onPixPaid}
@@ -194,6 +247,11 @@ export function BillingPage() {
         {PLANS.map((plan) => {
           const monthlyDot = planPricesDot[plan.id];
           const annual = formatAnnualFromMonthlyDot(monthlyDot, 10);
+          const displayDot = billingPeriod === 'month' ? monthlyDot : (annual?.annualDot ?? monthlyDot);
+          const periodLabel =
+            billingPeriod === 'year'
+              ? t('billing.perYearShort', '/ ano')
+              : plan.period;
           return (
             <div
               key={plan.id}
@@ -223,13 +281,21 @@ export function BillingPage() {
               </div>
 
               <p className="mt-3 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                {formatPlanPriceBrl(monthlyDot)}
-                <span className="text-sm font-normal text-muted-foreground">{plan.period}</span>
+                {formatPlanPriceBrl(displayDot)}
+                <span className="text-sm font-normal text-muted-foreground">{periodLabel}</span>
               </p>
-              {annual ? (
+              {billingPeriod === 'month' && annual ? (
                 <p className="mt-1 text-xs font-medium leading-snug text-emerald-600 dark:text-emerald-400">
                   {t('billing.yearlyAnchor', 'ou {{annual}}/ano — ganhe 2 meses grátis')
                     .replace('{{annual}}', annual.formatted)}
+                </p>
+              ) : null}
+              {billingPeriod === 'year' && annual ? (
+                <p className="mt-1 text-xs leading-snug text-muted-foreground">
+                  {t(
+                    'billing.yearlyEquivMonthly',
+                    'Equivale a {{monthly}}/mês — cobrança única anual.'
+                  ).replace('{{monthly}}', formatPlanPriceBrl(monthlyDot))}
                 </p>
               ) : null}
               <p className="mt-2 text-xs font-medium text-brand">{plan.slots}</p>
