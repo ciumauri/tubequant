@@ -686,8 +686,8 @@ def create_launch(
     current_count = launch_repo.count_active(str(current_user.id))
 
     if current_count >= limit:
-        upgrade_map = {"starter": "creator", "creator": "pro", "pro": "enterprise"}
-        upgrade_to = upgrade_map.get(plan, "pro")
+        upgrade_map = {"starter": "creator", "creator": "pro"}
+        upgrade_to = upgrade_map.get(plan)
         raise HTTPException(
             status_code=402,
             detail=LaunchLimitExceededError(
@@ -791,8 +791,8 @@ async def bootstrap_launch_from_channel(
     limit = PLAN_LAUNCH_LIMITS.get(plan, 1)
     current_count = launch_repo.count_active(str(current_user.id))
     if current_count >= limit:
-        upgrade_map = {"starter": "creator", "creator": "pro", "pro": "enterprise"}
-        upgrade_to = upgrade_map.get(plan, "pro")
+        upgrade_map = {"starter": "creator", "creator": "pro"}
+        upgrade_to = upgrade_map.get(plan)
         raise HTTPException(
             status_code=402,
             detail=LaunchLimitExceededError(
@@ -969,6 +969,7 @@ def unarchive_launch(
 ):
     """Desarquiva um lançamento (somente plano Pro). Respeita limite de slots do plano."""
     from app.models.user import PLAN_LAUNCH_LIMITS
+    from app.schemas.starter import LaunchLimitExceededError
 
     plan = (current_user.subscription_plan or "starter").lower()
     if plan not in ("pro", "enterprise"):
@@ -995,13 +996,12 @@ def unarchive_launch(
     if current_active >= limit:
         raise HTTPException(
             status_code=402,
-            detail={
-                "error_code": "LAUNCH_LIMIT_EXCEEDED",
-                "plan": plan,
-                "limit": limit,
-                "current": current_active,
-                "upgrade_to": "enterprise",
-            },
+            detail=LaunchLimitExceededError(
+                plan=plan,
+                limit=limit,
+                current=current_active,
+                upgrade_to=None,
+            ).model_dump(),
         )
 
     launch = launch_repo.unarchive(launch_id, str(current_user.id))

@@ -66,6 +66,27 @@ const PLANS = [
 
 type PlanRow = (typeof PLANS)[number];
 
+const BILLING_CARD_TIER: Record<PlanName, number> = {
+  starter: 0,
+  creator: 1,
+  pro: 2,
+};
+
+/** Tier para comparar com os cartões Starter/Creator/Pro (checkout). Enterprise = acima de Pro. */
+function userSelfServeTier(subscriptionPlan: string | undefined | null): number {
+  const p = (subscriptionPlan || 'starter').toLowerCase();
+  if (p === 'enterprise') return 3;
+  if (p === 'pro') return 2;
+  if (p === 'creator') return 1;
+  return 0;
+}
+
+function normalizeSelfServePlanId(subscriptionPlan: string | undefined | null): string {
+  const p = (subscriptionPlan || 'starter').toLowerCase();
+  if (p === 'free') return 'starter';
+  return p;
+}
+
 export function BillingPage() {
   useLocale();
   const { user, refreshUser } = useAuth();
@@ -79,6 +100,9 @@ export function BillingPage() {
 
   const pixMpAvailable =
     !!paymentConfig?.pix?.enabled && paymentConfig.pix.provider === 'mercado_pago';
+
+  const userTier = userSelfServeTier(user?.subscription_plan);
+  const normalizedPlanId = normalizeSelfServePlanId(user?.subscription_plan);
 
   const chargeAmountDot = useCallback(
     (planId: PlanName) => {
@@ -316,20 +340,33 @@ export function BillingPage() {
                 <div className="flex-1" />
               )}
 
-              <Button
-                className="mt-4 w-full gap-2 font-semibold"
-                size="lg"
-                variant={plan.featured ? 'default' : 'outline'}
-                onClick={() => handleAssinarClick(plan)}
-                disabled={!!loadingPlan}
-              >
-                {loadingPlan === plan.id ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <CreditCard className="size-4 opacity-80" />
-                )}
-                {t('billing.choosePlan', 'Assinar')}
-              </Button>
+              {(() => {
+                const cardTier = BILLING_CARD_TIER[plan.id];
+                const isCurrent = normalizedPlanId === plan.id;
+                const canUpgradeToCard = userTier < 3 && cardTier > userTier;
+                const disabled = !!loadingPlan || isCurrent || !canUpgradeToCard;
+                let btnLabel = t('billing.choosePlan', 'Assinar');
+                if (isCurrent) btnLabel = t('billing.currentPlan', 'Plano atual');
+                else if (!canUpgradeToCard)
+                  btnLabel = t('billing.planUnavailableShort', 'Indisponível');
+
+                return (
+                  <Button
+                    className="mt-4 w-full gap-2 font-semibold"
+                    size="lg"
+                    variant={plan.featured ? 'default' : 'outline'}
+                    onClick={() => handleAssinarClick(plan)}
+                    disabled={disabled}
+                  >
+                    {loadingPlan === plan.id ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <CreditCard className="size-4 opacity-80" />
+                    )}
+                    {btnLabel}
+                  </Button>
+                );
+              })()}
             </div>
           );
         })}

@@ -447,7 +447,10 @@ class LaunchLimitExceededError(BaseModel):
     plan: str
     limit: int
     current: int
-    upgrade_to: str  # plano sugerido para upgrade
+    upgrade_to: Optional[str] = Field(
+        default=None,
+        description="Próximo plano com checkout (creator/pro). Null no Pro no limite — Enterprise só por contato.",
+    )
 
 
 class ContentPlansResponse(BaseModel):
