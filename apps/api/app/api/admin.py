@@ -3,6 +3,8 @@ API de administração: listagem e exclusão de usuários, configuração de mó
 Acesso restrito a role ADMIN.
 """
 
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, File, Query, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 from uuid import UUID
@@ -15,11 +17,13 @@ from pydantic import BaseModel, Field
 from app.models.user import User, UserRole, SubscriptionPlan
 from app.models.sidebar_module_visibility import SidebarModuleVisibility
 from app.repositories.user_repository import UserRepository
+from app.schemas.admin_payment_ledger import AdminPaymentLedgerResponse
 from app.schemas.user import AdminUserResponse
 from app.services.admin_user_billing_summary import (
     billing_summaries_by_user_ids,
     build_admin_user_response,
 )
+from app.services.payment_ledger_admin_service import list_payment_ledger
 from app.core.config import settings as app_settings
 from app.integrations.meta_ai_playwright.storage_state_init import (
     resolve_meta_ai_storage_write_path,
@@ -90,6 +94,49 @@ def list_users(
         "skip": skip,
         "limit": limit,
     }
+
+
+@router.get(
+    "/billing-payments",
+    response_model=AdminPaymentLedgerResponse,
+    summary="Ledger unificado de pagamentos (todos os usuários)",
+)
+def list_billing_payments_ledger(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    payment_status: str | None = Query(
+        None,
+        description="Filtrar por estado da sessão: fulfilled ou pending",
+    ),
+    search_email: str | None = Query(None, description="Substring do email do utilizador"),
+    date_from: datetime | None = Query(None, description="Início (ISO 8601), filtro em created_at"),
+    date_to: datetime | None = Query(None, description="Fim (ISO 8601), filtro em created_at"),
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Lista todas as sessões registadas em ``billing_checkout_sessions`` (PIX MP, cartão MP,
+    Stripe Checkout, PaymentIntent), com email do utilizador — visão única sem abrir MP/Stripe.
+    """
+    _ = current_user
+    if payment_status and payment_status.strip().lower() not in ("fulfilled", "pending", ""):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="payment_status deve ser fulfilled, pending ou omitido.",
+        )
+    ps = payment_status.strip().lower() if payment_status and payment_status.strip() else None
+    if ps == "":
+        ps = None
+    items, total = list_payment_ledger(
+        db,
+        skip=skip,
+        limit=limit,
+        payment_status=ps,
+        search_email=search_email,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    return AdminPaymentLedgerResponse(items=items, total=total, skip=skip, limit=limit)
 
 
 class UpdatePlanRequest(BaseModel):

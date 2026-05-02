@@ -25,6 +25,7 @@ import {
   Film,
   ScanSearch,
   Wallet,
+  Receipt,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { PAGE_TITLES, PATH_TO_PAGE, type PageId } from './navigation-context'
@@ -57,6 +58,7 @@ const PAGE_ICONS: Record<PageId, LucideIcon> = {
   'admin-modules': LayoutDashboard,
   'admin-config': Film,
   'admin-gateways': Wallet,
+  'admin-payments': Receipt,
   help: HelpCircle,
   settings: Settings,
   'llm-configs': Settings,

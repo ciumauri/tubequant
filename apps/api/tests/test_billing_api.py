@@ -143,6 +143,32 @@ def test_billing_me_com_auth(client, auth_headers):
 
 
 # ---------------------------------------------------------------------------
+# Admin GET /billing-payments — ledger unificado
+# ---------------------------------------------------------------------------
+
+
+def test_admin_billing_payments_sem_auth_401(client):
+    response = client.get("/api/admin/billing-payments")
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_admin_billing_payments_user_nao_admin_403(client, auth_headers):
+    """Utilizador normal não acede ao ledger."""
+    response = client.get("/api/admin/billing-payments", headers=auth_headers)
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+
+
+def test_admin_billing_payments_admin_ok(client, auth_headers_admin):
+    """Admin recebe lista paginada (pode estar vazia)."""
+    response = client.get("/api/admin/billing-payments", headers=auth_headers_admin)
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert "items" in data and "total" in data
+    assert "skip" in data and "limit" in data
+    assert isinstance(data["items"], list)
+
+
+# ---------------------------------------------------------------------------
 # Webhook
 # ---------------------------------------------------------------------------
 

@@ -28,6 +28,7 @@ export type PageId =
   | 'admin-modules'
   | 'admin-config'
   | 'admin-gateways'
+  | 'admin-payments'
   | 'help'
   | 'settings'
   | 'llm-configs'
@@ -135,6 +136,10 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   'admin-gateways': {
     title: 'Gateways de pagamento',
     subtitle: 'Stripe, Mercado Pago e encaminhamento PIX / cartão',
+  },
+  'admin-payments': {
+    title: 'Pagamentos',
+    subtitle: 'Todos os pagamentos da plataforma (MP e Stripe) num só lugar',
   },
   help: {
     title: 'Central de Ajuda',
