@@ -1,6 +1,7 @@
 """Schemas para Starter AI endpoints."""
 
 from datetime import datetime
+from decimal import Decimal
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field, field_validator
 
@@ -233,6 +234,28 @@ class ProgressUpdateResponse(BaseModel):
     next_step: Optional[str] = None
 
 
+class NicheMatchFromSignalsRequest(BaseModel):
+    """Sinais textuais do Raio-X do canal para sugerir nicho/subnicho (match no catálogo completo)."""
+
+    channel_title: str = Field("", max_length=500)
+    channel_description: str = Field("", max_length=5000)
+    topic_categories: List[str] = Field(default_factory=list, max_length=50)
+    pillar_labels: List[str] = Field(default_factory=list, max_length=40)
+    sample_titles: List[str] = Field(default_factory=list, max_length=80)
+    sample_descriptions: List[str] = Field(default_factory=list, max_length=80)
+
+
+class NicheMatchFromSignalsResponse(BaseModel):
+    niche_id: int
+    niche_name: str
+    subniche_id: Optional[int] = None
+    subniche_name: Optional[str] = None
+    matched_by: str = Field(..., pattern="^(niche|subniche|opportunity_fallback)$")
+    lexical_score: float = 0.0
+    confidence: float = Field(..., ge=0.0, le=1.0)
+    refined_by_llm: bool = False
+
+
 # API Response wrappers
 class NichesResponse(BaseModel):
     niches: List[NicheWithScore]
@@ -262,6 +285,33 @@ class NicheIntelligenceResponse(BaseModel):
     rpm_benchmark: Optional[float] = None
     example_channels: List[Dict[str, Any]] = Field(default_factory=list)  # [{"name": "...", "url": "..."}]
     optimization_rules: Optional[Dict[str, Any]] = None  # checklists título, tags, descrição, endscreens
+
+    @field_validator("rpm_benchmark", mode="before")
+    @classmethod
+    def _rpm_to_plain_float(cls, v: Any) -> Optional[float]:
+        """Garante JSON `rpm_benchmark: 15.0` (evita Decimal / estruturas espúrias no wire)."""
+        if v is None:
+            return None
+        if isinstance(v, Decimal):
+            return float(v)
+        if isinstance(v, (int, float)):
+            return float(v)
+        if isinstance(v, str) and v.strip():
+            try:
+                return float(v)
+            except ValueError:
+                return None
+        if isinstance(v, dict):
+            inner = v.get("parsedValue", v.get("source"))
+            if inner is not None:
+                try:
+                    return float(inner)
+                except (TypeError, ValueError):
+                    return None
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
 
 
 class NicheRpmBenchmarkResponse(BaseModel):
@@ -340,6 +390,18 @@ class LaunchCreateRequest(BaseModel):
     name: Optional[str] = Field("Meu lançamento", max_length=200, description="Nome do lançamento")
     target_market: Optional[str] = Field("BR", pattern="^(?i)(national|global|br)$", description="Mercado alvo: BR/national (PT-BR) ou GLOBAL/global (EN-US)")
     script_locale: Optional[str] = Field(None, pattern="^(pt-BR|en-US)$", description="Idioma do roteiro; derivado do mercado se omitido")
+    optimizer_channel_ids: Optional[List[str]] = Field(
+        None,
+        description="IDs dos canais (YouTube) no otimizador; opcional na criação manual. Para preenchimento completo a partir de um canal, use POST .../bootstrap-from-channel.",
+    )
+
+
+class LaunchBootstrapFromChannelRequest(BaseModel):
+    """Cria um lançamento completo a partir de um canal (server-side)."""
+
+    channel_url_or_id: str = Field(..., min_length=1, max_length=500, description="URL ou ID/handle do canal")
+    name: Optional[str] = Field(None, max_length=200, description="Nome do lançamento (opcional)")
+    target_market: Optional[str] = Field("BR", pattern="^(?i)(national|global|br)$", description="Mercado alvo: BR ou GLOBAL")
 
 
 class LaunchUpdateRequest(BaseModel):
@@ -385,7 +447,10 @@ class LaunchLimitExceededError(BaseModel):
     plan: str
     limit: int
     current: int
-    upgrade_to: str  # plano sugerido para upgrade
+    upgrade_to: Optional[str] = Field(
+        default=None,
+        description="Próximo plano com checkout (creator/pro). Null no Pro no limite — Enterprise só por contato.",
+    )
 
 
 class ContentPlansResponse(BaseModel):

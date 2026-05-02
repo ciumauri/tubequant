@@ -9,6 +9,14 @@ class ThumbnailRequest(BaseModel):
     video_title: str = Field(..., min_length=1, description="Título do vídeo")
     niche: str | None = Field(None, description="Nicho do canal (opcional)")
     variations: int = Field(5, ge=1, le=20, description="Número de variações (1–20)")
+    language: str | None = Field(
+        None,
+        description="Idioma do canal (ex.: pt-BR, es, en). Se omitido, deduz-se pelo roteiro/título.",
+    )
+    script_sample: str | None = Field(
+        None,
+        description="Roteiro (texto completo recomendado) — base obrigatória para a LLM gerar ideias no contexto do vídeo.",
+    )
 
 
 class ThumbnailPrompt(BaseModel):

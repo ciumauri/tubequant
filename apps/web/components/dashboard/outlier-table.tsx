@@ -93,11 +93,7 @@ function OutlierTableContent({ children }: { children: React.ReactNode }) {
   )
 }
 
-interface OutlierTableProps {
-  refreshTrigger?: number
-}
-
-export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
+export function OutlierTable() {
   useLocale()
   const [outliers, setOutliers] = useState<OutlierVideoItem[]>([])
   const [channels, setChannels] = useState<Array<{ id: string; title: string }>>([])
@@ -147,7 +143,7 @@ export function OutlierTable({ refreshTrigger = 0 }: OutlierTableProps) {
 
   useEffect(() => {
     fetchOutliers()
-  }, [fetchOutliers, refreshTrigger])
+  }, [fetchOutliers])
 
   const handleApplyFilters = () => {
     fetchOutliers()

@@ -215,6 +215,48 @@ export async function getNiches(params?: {
   return response.json();
 }
 
+/** Match genérico: título + pilares + títulos vs todo o catálogo (API). */
+export interface NicheMatchFromSignalsResponse {
+  niche_id: number;
+  niche_name: string;
+  subniche_id?: number | null;
+  subniche_name?: string | null;
+  matched_by: 'niche' | 'subniche' | 'opportunity_fallback';
+  lexical_score: number;
+  confidence: number;
+  refined_by_llm?: boolean;
+}
+
+export async function matchNicheFromSignals(body: {
+  channel_title?: string;
+  channel_description?: string;
+  topic_categories?: string[];
+  pillar_labels?: string[];
+  sample_titles?: string[];
+  sample_descriptions?: string[];
+}): Promise<NicheMatchFromSignalsResponse> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/niches/match-from-signals`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      channel_title: body.channel_title ?? '',
+      channel_description: body.channel_description ?? '',
+      topic_categories: body.topic_categories ?? [],
+      pillar_labels: body.pillar_labels ?? [],
+      sample_titles: body.sample_titles ?? [],
+      sample_descriptions: body.sample_descriptions ?? [],
+    }),
+  });
+  if (response.status === 400) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Não foi possível sugerir nicho');
+  }
+  if (!response.ok) throw new Error('Falha ao sugerir nicho');
+  return response.json();
+}
+
 export async function getNicheById(id: number): Promise<NicheWithScore> {
   const token = getStoredToken();
   if (!token) throw new Error('Usuário não autenticado');
@@ -522,7 +564,12 @@ export async function listLaunches(): Promise<LaunchesListResponse> {
 export async function createLaunch(
   nameOrParams?:
     | string
-    | { name?: string; target_market?: 'BR' | 'GLOBAL'; script_locale?: 'pt-BR' | 'en-US' }
+    | {
+        name?: string;
+        target_market?: 'BR' | 'GLOBAL';
+        script_locale?: 'pt-BR' | 'en-US';
+        optimizer_channel_ids?: string[];
+      }
 ): Promise<LaunchListItem> {
   const token = getStoredToken();
   if (!token) throw new Error('Usuário não autenticado');
@@ -530,6 +577,7 @@ export async function createLaunch(
   const body: Record<string, unknown> = { name: params?.name || 'Meu lançamento' };
   if (params?.target_market) body.target_market = params.target_market;
   if (params?.script_locale) body.script_locale = params.script_locale;
+  if (params?.optimizer_channel_ids) body.optimizer_channel_ids = params.optimizer_channel_ids;
   const response = await fetch(`${getApiBaseUrl()}/api/starter/launches`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -543,6 +591,34 @@ export async function createLaunch(
   return response.json();
 }
 
+/** Cria lançamento completo a partir de canal (server-side). */
+export async function bootstrapLaunchFromChannel(params: {
+  channel_url_or_id: string;
+  name?: string;
+  target_market?: 'BR' | 'GLOBAL';
+}): Promise<LaunchListItem> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/bootstrap-from-channel`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      channel_url_or_id: params.channel_url_or_id,
+      name: params.name ?? undefined,
+      target_market: params.target_market ?? 'BR',
+    }),
+  });
+  if (response.status === 402) {
+    const body = await response.json();
+    throw new LaunchLimitError(body.detail as LaunchLimitExceededError);
+  }
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(typeof (err as any).detail === 'string' ? (err as any).detail : 'Falha ao criar lançamento');
+  }
+  return response.json();
+}
+
 /** Arquiva um lançamento, liberando o slot do plano. */
 export async function archiveLaunch(launchId: string): Promise<LaunchListItem> {
   const token = getStoredToken();
@@ -552,6 +628,46 @@ export async function archiveLaunch(launchId: string): Promise<LaunchListItem> {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!response.ok) throw new Error('Falha ao arquivar lançamento');
+  return response.json();
+}
+
+/** Deleta um lançamento permanentemente (irreversível). */
+export async function deleteLaunch(launchId: string): Promise<{ ok: true; deleted_launch_id: string }> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Falha ao deletar lançamento');
+  }
+  return response.json();
+}
+
+/** Desarquiva um lançamento (somente Pro). */
+export async function unarchiveLaunch(launchId: string): Promise<LaunchListItem> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/starter/launches/${launchId}/unarchive`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    // Mantém compat: 402 pode ser limite de slots ou pro required
+    if (response.status === 402) {
+      const detail = (err as { detail?: any }).detail;
+      // Se tiver shape do limite, reaproveita LaunchLimitError
+      if (detail && typeof detail === 'object' && detail.error_code === 'LAUNCH_LIMIT_EXCEEDED') {
+        throw new LaunchLimitError(detail as LaunchLimitExceededError);
+      }
+      const msg = detail?.message || 'Desarquivar disponível apenas no plano Pro.'
+      throw new Error(msg);
+    }
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Falha ao desarquivar lançamento');
+  }
   return response.json();
 }
 
@@ -2064,14 +2180,27 @@ export async function getThumbnailVariations(params: {
   video_title: string;
   niche?: string | null;
   variations?: number;
+  /** Idioma do canal (ex.: pt-BR); alinha overlays e ganchos ao roteiro. */
+  language?: string | null;
+  /** Trecho do roteiro para detetar idioma se `language` não for enviado. */
+  script_sample?: string | null;
 }): Promise<ThumbnailVariationsResponse> {
   const token = getStoredToken();
   if (!token) throw new Error('Usuário não autenticado');
-  const body: { video_title: string; niche?: string; variations?: number } = {
+  const body: {
+    video_title: string;
+    niche?: string;
+    variations?: number;
+    language?: string;
+    script_sample?: string;
+  } = {
     video_title: params.video_title.trim(),
     variations: Math.min(20, Math.max(1, params.variations ?? 5)),
   };
   if (params.niche?.trim()) body.niche = params.niche.trim();
+  if (params.language?.trim()) body.language = params.language.trim();
+  if (params.script_sample?.trim())
+    body.script_sample = params.script_sample.trim().slice(0, 100_000);
   const response = await fetch(`${getApiBaseUrl()}/api/thumbnails/generate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -2182,6 +2311,23 @@ export async function getThumbnailQuota(): Promise<ThumbnailQuotaResponse> {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!response.ok) throw new Error('Falha ao obter quota de thumbnails');
+  return response.json();
+}
+
+export interface ImageProvidersAvailability {
+  cloudflare: { enabled: boolean }
+  pro: { enabled: boolean; available: boolean }
+  meta_ai: { enabled: boolean; available: boolean; erro_codigo?: string | null }
+}
+
+/** Provedores de imagem disponíveis para o Kit Viral (com toggles do Admin). */
+export async function getImageProvidersAvailability(): Promise<ImageProvidersAvailability> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/llm/image-providers`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error('Falha ao consultar provedores de imagem');
   return response.json();
 }
 

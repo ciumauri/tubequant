@@ -117,8 +117,22 @@ export interface ChannelModelResponse {
   channel_id: string;
   channel_title: string;
   channel_thumbnail_url: string;
+  channel_description?: string;
+  channel_topic_categories?: string[];
   total_videos_analyzed: number;
-  top_videos: Array<{ id: string; title: string; view_count: number; thumbnail_url?: string; published_at?: string }>;
+  top_videos: Array<{
+    id: string;
+    title: string;
+    view_count: number;
+    thumbnail_url?: string;
+    published_at?: string;
+    description?: string;
+    category_id?: string;
+    tags?: string[];
+    topic_categories?: string[];
+    /** Duração em segundos (YouTube contentDetails) quando disponível */
+    duration_seconds?: number | null;
+  }>;
   pillars: Array<{ topic_label: string; pct_views: number; avg_views: number; video_count: number; sample_titles?: string[] }>;
   trend: 'up' | 'down' | 'stable';
   suggested_titles: string[];

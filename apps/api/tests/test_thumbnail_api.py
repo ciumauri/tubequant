@@ -1,7 +1,8 @@
 """
-Testes da API Thumbnail Prompt Engine (POST /api/thumbnails/generate).
+Testes da API Thumbnail (POST /api/thumbnails/generate) — geração via LLM.
 """
 import uuid
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,6 +10,16 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.api.dependencies import get_current_user
 from app.models.user import User, UserRole
+
+MOCK_THUMB = {
+    "video_title": "T",
+    "visual_hook": "Close-up de confronto no sertão, poeira, silhuetas de cangaceiros",
+    "image_prompt": "Cinematic. zero text. no words.",
+    "text_overlay": "A MENTIRA QUE MUDOU TUDO",
+    "thumbnail_type": "Curiosidade",
+    "emotion": "Tensão",
+    "ctr_score": 8.0,
+}
 
 
 @pytest.fixture
@@ -24,13 +35,16 @@ def client():
     app.dependency_overrides.pop(get_current_user, None)
 
 
-def test_thumbnails_generate_200(client: TestClient):
-    """POST /api/thumbnails/generate retorna variações com visual_hook, image_prompt, text_overlay."""
+@patch("app.services.thumbnail_ideas_llm.generate_thumbnail_ideas_with_llm")
+def test_thumbnails_generate_200(mock_llm, client: TestClient):
+    """POST retorna N ideias (LLM simulada)."""
+    mock_llm.return_value = [dict(MOCK_THUMB, video_title="How Rich People Use Debt") for _ in range(3)]
     response = client.post(
         "/api/thumbnails/generate",
         json={
             "video_title": "How Rich People Use Debt",
             "variations": 3,
+            "script_sample": "O roteiro completo do vídeo aqui para a LLM.",
         },
     )
     assert response.status_code == 200
@@ -43,11 +57,12 @@ def test_thumbnails_generate_200(client: TestClient):
         assert "visual_hook" in t
         assert "image_prompt" in t
         assert "text_overlay" in t
-        assert "ZERO text" in t["image_prompt"] or "zero text" in t["image_prompt"].lower()
+    assert mock_llm.called
 
 
-def test_thumbnails_generate_with_niche(client: TestClient):
-    """POST aceita niche opcional."""
+@patch("app.services.thumbnail_ideas_llm.generate_thumbnail_ideas_with_llm")
+def test_thumbnails_generate_with_niche(mock_llm, client: TestClient):
+    mock_llm.return_value = [MOCK_THUMB, MOCK_THUMB]
     response = client.post(
         "/api/thumbnails/generate",
         json={
@@ -58,10 +73,29 @@ def test_thumbnails_generate_with_niche(client: TestClient):
     )
     assert response.status_code == 200
     assert len(response.json()["thumbnails"]) == 2
+    call_kw = mock_llm.call_args.kwargs
+    assert call_kw.get("niche") == "finanças"
+
+
+@patch("app.services.thumbnail_ideas_llm.generate_thumbnail_ideas_with_llm")
+def test_thumbnails_generate_passes_script(mock_llm, client: TestClient):
+    long_script = "Zé Rufino e Lampião. " * 100
+    mock_llm.return_value = [MOCK_THUMB] * 4
+    response = client.post(
+        "/api/thumbnails/generate",
+        json={
+            "video_title": "Cangaço",
+            "variations": 4,
+            "language": "pt-BR",
+            "script_sample": long_script,
+        },
+    )
+    assert response.status_code == 200
+    assert mock_llm.call_args.kwargs.get("script") == long_script
+    assert mock_llm.call_args.kwargs.get("lang") == "pt"
 
 
 def test_thumbnails_generate_401_without_auth():
-    """POST sem autenticação retorna 401."""
     client_no_auth = TestClient(app)
     response = client_no_auth.post(
         "/api/thumbnails/generate",

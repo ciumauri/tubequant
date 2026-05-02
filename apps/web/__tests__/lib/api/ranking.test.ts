@@ -154,10 +154,10 @@ describe('ranking API', () => {
         json: () => Promise.resolve([mockChannel]),
       })
 
-      const result = await getGrowthRanking(7, 50)
+      const result = await getGrowthRanking(50)
 
       expect(fetch).toHaveBeenCalledWith(
-        'http://api.test/api/channels/ranking/growth?days=7&limit=50',
+        'http://api.test/api/channels/rankings/growth?limit=50',
         expect.any(Object)
       )
       expect(result).toEqual([mockChannel])

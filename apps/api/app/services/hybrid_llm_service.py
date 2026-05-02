@@ -4,7 +4,7 @@ import logging
 import os
 import time
 import random
-from typing import Dict, List, Optional, Any, Union
+from typing import Any, Callable, Dict, List, Optional, Union
 from enum import Enum
 import hashlib
 from cryptography.fernet import Fernet
@@ -114,6 +114,9 @@ GROQ_PREFERRED_REQUEST_TYPES: frozenset[str] = frozenset(
 GROQ_DEFERRED_REQUEST_TYPES: frozenset[str] = frozenset(
     {
         "script_generation",
+        # Guia visual: JSON grande (muitas cenas); priorizar Gemini/OpenAI/etc. antes de Groq.
+        "visual_script_generation",
+        "thumbnail_ideas_generation",
         "visual_context",
         "visual_context_fallback",
         "script_mirroring",
@@ -122,6 +125,28 @@ GROQ_DEFERRED_REQUEST_TYPES: frozenset[str] = frozenset(
         "outlier_processing",
     }
 )
+
+
+def reorder_visual_script_generation_queue(queue: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    Uma única resposta com dezenas de cenas em JSON: prioriza provedores com orçamento de
+    saída típico maior (Gemini / OpenAI / Anthropic antes de Groq / RunPod na mesma fila BYOK).
+    Ordem estável entre linhas do mesmo provedor.
+    """
+    if not queue:
+        return queue
+    priority = {
+        LLMProvider.GEMINI.value: 100,
+        LLMProvider.OPENAI.value: 92,
+        LLMProvider.ANTHROPIC.value: 88,
+        LLMProvider.GROQ.value: 45,
+        LLMProvider.RUNPOD.value: 20,
+    }
+    indexed = list(enumerate(queue))
+    indexed.sort(
+        key=lambda it: (-priority.get(str(it[1].get("provider") or ""), 0), it[0])
+    )
+    return [c for _, c in indexed]
 
 
 def reorder_byok_queue_for_request_type(
@@ -773,6 +798,7 @@ class HybridLLMService:
         preferred_llm_config_id: Optional[str] = None,
         use_platform_runpod: bool = False,
         allow_platform_runpod: bool = False,
+        accept_llm_result: Optional[Callable[[Dict[str, Any]], bool]] = None,
     ) -> Dict[str, Any]:
         """
         Gera conteúdo usando as LLMs BYOK do usuário.
@@ -786,6 +812,10 @@ class HybridLLMService:
         `connection_test_config_id`: com o filtro acima, restringe a uma linha BYOK por id.
         `preferred_llm_config_id`: para roteiros, tenta primeiro essa config BYOK (uuid).
         `use_platform_runpod` + `allow_platform_runpod`: insere RunPod da plataforma (chave admin) no topo.
+
+        `accept_llm_result`: se definido, após resposta bem-sucedida de um BYOK, se devolver False
+        tenta o próximo cartão (ex.: JSON truncado / poucas cenas). Se ninguém passar, levanta
+        `AllLLMProvidersFailedError` — não há resultado parcial.
 
         Args:
             max_tokens: Tokens máximos (opcional)
@@ -909,6 +939,11 @@ class HybridLLMService:
                 queue = filtered
             else:
                 queue = reorder_byok_queue_for_request_type(request_type, queue)
+                if (request_type or "").strip().lower() in (
+                    "visual_script_generation",
+                    "thumbnail_ideas_generation",
+                ):
+                    queue = reorder_visual_script_generation_queue(queue)
 
             if not connection_test_filter:
                 if use_platform_runpod and allow_platform_runpod:
@@ -975,6 +1010,7 @@ class HybridLLMService:
             result: Optional[Dict[str, Any]] = None
             used_config: Optional[Dict[str, Any]] = None
             configs_tried = 0
+            quality_rejections = 0
 
             for cfg in queue:
                 configs_tried += 1
@@ -991,6 +1027,14 @@ class HybridLLMService:
                         raise ValueError(
                             f"LLM retornou resposta vazia (provider={cfg.get('provider')}, model={cfg.get('model')})"
                         )
+                    if accept_llm_result is not None and not accept_llm_result(cand):
+                        quality_rejections += 1
+                        logger.info(
+                            "LLM resultado rejeitado pelo filtro de qualidade; próximo BYOK: %s / %s",
+                            cfg.get("provider"),
+                            cfg.get("model"),
+                        )
+                        continue
                     result = cand
                     used_config = cfg
                     if last_exc is not None:
@@ -1023,6 +1067,14 @@ class HybridLLMService:
                     continue
 
             if result is None or used_config is None:
+                if quality_rejections > 0 and last_exc is None:
+                    raise AllLLMProvidersFailedError(
+                        "Nenhum provedor LLM (BYOK) devolveu cenas suficientes para este pedido (filtro de "
+                        "qualidade). Adicione ou priorize modelos com saída JSON longa (ex.: Gemini, OpenAI) "
+                        "em Configurações, ou tente de novo se foi truncamento intermitente.",
+                        original=ValueError("llm_quality_gate_rejected"),
+                        configs_tried=configs_tried,
+                    )
                 assert last_exc is not None
                 hint = ""
                 if configs_tried <= 1:

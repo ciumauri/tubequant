@@ -45,6 +45,7 @@ import {
   getThumbnailVariations,
   generateImage,
   getThumbnailQuota,
+  getImageProvidersAvailability,
   getThumbnailHistory,
   deleteThumbnailFromHistory,
   exportProductionGuide,
@@ -62,6 +63,7 @@ import {
   startMetaAiKitImage,
   waitImageTaskUntilTerminal,
   type MetaAiKitAvailability,
+  type ImageProvidersAvailability,
   type VisualSceneItem,
   type ThumbnailQuotaResponse,
   type ThumbnailHistoryItem,
@@ -209,6 +211,138 @@ type KitPlanContext =
   | { type: 'launch'; launchId: string; dayNumber: number; videoIndex: number }
   | { type: 'draft'; draftId: string };
 
+/** URL estável no storage (GET com auth) — nunca `data:`. */
+function isPersistedGeneratedImagePath(u: string | undefined | null): u is string {
+  return typeof u === 'string' && u.startsWith('/api/llm/generated-image/');
+}
+
+/**
+ * Garante que `generated_image_download_url` e `generated_image_url` fiquem alinhados
+ * com o path da API (qualquer um dos dois basta; após refresh o ThumbnailCard precisa do path).
+ */
+function normalizeKitThumbnailUrls(kit: KitViralPayload): KitViralPayload {
+  const u = kit.generated_image_url;
+  const d = kit.generated_image_download_url;
+  const path = [d, u].find((x) => isPersistedGeneratedImagePath(x));
+  if (!path) return kit;
+  const uIsData = typeof u === 'string' && u.startsWith('data:');
+  return {
+    ...kit,
+    generated_image_download_url: d && !String(d).startsWith('data:') ? d : path,
+    generated_image_url: uIsData ? u : u || path,
+  };
+}
+
+const KIT_THUMB_SESSION_PREFIX = 'tubequant:kitViralPreviewThumb:';
+/** Duplicado em localStorage para sobreviver a refresh / nova aba (sessionStorage por aba). */
+const KIT_THUMB_LOCAL_PREFIX = 'tubequant:kitViralPreviewThumbLocal:';
+
+function kitViralThumbSessionKey(context: KitPlanContext | null): string | null {
+  if (!context) return null;
+  if (context.type === 'launch') {
+    return `lv:${context.launchId}:d${context.dayNumber}:v${context.videoIndex}`;
+  }
+  return `df:${context.draftId}`;
+}
+
+/** Há path estável de thumb (GET /api/llm/generated-image/...) no kit. */
+function kitHasPersistedThumbPath(kit: KitViralPayload | null | undefined): boolean {
+  if (!kit) return false;
+  return (
+    isPersistedGeneratedImagePath(kit.generated_image_download_url) ||
+    isPersistedGeneratedImagePath(kit.generated_image_url)
+  );
+}
+
+function readSessionPreviewThumb(
+  key: string | null
+): { path: string } | null {
+  if (!key || typeof window === 'undefined') return null;
+  const parse = (raw: string | null): { path: string } | null => {
+    if (!raw) return null;
+    try {
+      const j = JSON.parse(raw) as { path?: string };
+      return isPersistedGeneratedImagePath(j.path) ? { path: j.path } : null;
+    } catch {
+      return null;
+    }
+  };
+  const fromSess = parse(
+    (() => {
+      try {
+        return sessionStorage.getItem(KIT_THUMB_SESSION_PREFIX + key);
+      } catch {
+        return null;
+      }
+    })()
+  );
+  if (fromSess) return fromSess;
+  try {
+    return parse(localStorage.getItem(KIT_THUMB_LOCAL_PREFIX + key));
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionPreviewThumb(
+  key: string | null,
+  path: string | undefined
+): void {
+  if (!key || typeof window === 'undefined' || !isPersistedGeneratedImagePath(path)) return;
+  const payload = JSON.stringify({ path });
+  try {
+    sessionStorage.setItem(KIT_THUMB_SESSION_PREFIX + key, payload);
+  } catch {
+    // quota / private mode
+  }
+  try {
+    localStorage.setItem(KIT_THUMB_LOCAL_PREFIX + key, payload);
+  } catch {
+    // quota / private mode
+  }
+}
+
+/** Merge de URLs da thumb: nunca persiste `data:` no plan_json; replica path estável. */
+function mergeKitThumbnailForPlan(
+  kit: KitViralPayload,
+  existing: Record<string, unknown>
+): {
+  generated_image_url: string | undefined;
+  generated_image_download_url: string | undefined;
+  stablePath: string | undefined;
+} {
+  const eUrl = existing.generated_image_url;
+  const eDl = existing.generated_image_download_url;
+  const fromKitU =
+    kit.generated_image_url === undefined
+      ? (typeof eUrl === 'string' ? eUrl : undefined)
+      : typeof kit.generated_image_url === 'string' && kit.generated_image_url.startsWith('data:')
+        ? (typeof eUrl === 'string' ? eUrl : undefined)
+        : (kit.generated_image_url as string | undefined);
+  const fromKitD =
+    kit.generated_image_download_url === undefined
+      ? (typeof eDl === 'string' ? eDl : undefined)
+      : typeof kit.generated_image_download_url === 'string' &&
+          kit.generated_image_download_url.startsWith('data:')
+        ? (typeof eDl === 'string' ? eDl : undefined)
+        : (kit.generated_image_download_url as string | undefined);
+  const stablePath = [fromKitD, fromKitU, eDl, eUrl]
+    .filter((x): x is string => typeof x === 'string')
+    .find((x) => isPersistedGeneratedImagePath(x));
+  if (stablePath) {
+    return {
+      generated_image_url: stablePath,
+      generated_image_download_url: stablePath,
+      stablePath,
+    };
+  }
+  return {
+    generated_image_url: fromKitU,
+    generated_image_download_url: fromKitD,
+    stablePath: undefined,
+  };
+}
+
 /** Persiste campos do kit no plano (backend). Usado para Meu Lançamento e drafts do Gerador. */
 async function persistKitToPlan(
   kit: KitViralPayload,
@@ -273,6 +407,7 @@ async function persistKitToPlan(
         ? kit.narration_by_config
         : {};
     const mergedNarration = { ...existingNarration, ...kitNarration };
+    const thumbForPlan = mergeKitThumbnailForPlan(kit, existing);
     videos[videoIdx] = {
       ...existing,
       script: scriptToStore ?? existing.script,
@@ -286,9 +421,8 @@ async function persistKitToPlan(
         kit.final_video_urls !== undefined && kit.final_video_urls !== null
           ? kit.final_video_urls
           : (existing.final_video_urls as string[] | undefined),
-      generated_image_url: kit.generated_image_url ?? existing.generated_image_url,
-      generated_image_download_url:
-        kit.generated_image_download_url ?? existing.generated_image_download_url,
+      generated_image_url: thumbForPlan.generated_image_url,
+      generated_image_download_url: thumbForPlan.generated_image_download_url,
       audio_url: kit.audio_url ?? existing.audio_url,
       audio_download_url: kit.audio_download_url ?? existing.audio_download_url,
       narration_by_config:
@@ -315,6 +449,7 @@ async function persistKitToPlan(
       seo_extraction: kit.seo_extraction ?? existing.seo_extraction,
     };
     await updatePlanDay(planId, dayNumber, { videos });
+    writeSessionPreviewThumb(kitViralThumbSessionKey(planContext), thumbForPlan.stablePath);
   } catch (e) {
     if (typeof console !== 'undefined' && console.warn) {
       console.warn('[Kit Viral] Falha ao persistir no plano:', e);
@@ -337,7 +472,7 @@ function kitFromPlanVideo(
   const scriptText = Array.isArray(v.script)
     ? (v.script as string[]).join('\n')
     : String(v.script ?? '');
-  return {
+  const plain: KitViralPayload = {
     script: scriptText,
     formatted_script: scriptText,
     narration_ready_text: scriptText,
@@ -383,6 +518,7 @@ function kitFromPlanVideo(
     thumbnail_ideas: (v.thumbnail_ideas as ThumbnailVariationItem[] | undefined) ?? undefined,
     seo_extraction: v.seo_extraction as SeoExtractionResponse | undefined,
   };
+  return normalizeKitThumbnailUrls(plain);
 }
 
 function getCountryBadge(language?: string): string {
@@ -819,8 +955,17 @@ export interface ViralProductionGuideRow {
 }
 
 const WPM = 155;
-/** Batida ~7s de fala no guia (alinhado ao Motor F / llm.py _WORDS_PER_GUIDE_ROW; stock típico ≥7s). */
+/** Referência ~7s por batida no cálculo de N linhas (Motor F / API); durações reais no guia usam jitter. */
 const GUIDE_SECONDS_PER_BEAT = 7;
+
+/** Multiplicador determinístico ~[0.84, 1.20] por linha — evita cadência idêntica cena a cena. */
+function guideJitterMultiplier(rowIndex: number): number {
+  let h = 2166136261 ^ rowIndex;
+  h = Math.imul(h ^ (h >>> 15), h | 1);
+  h ^= h + Math.imul(h ^ (h >>> 7), h | 61);
+  const u = ((h >>> 0) % 10000) / 10000;
+  return Math.round((0.84 + u * 0.36) * 10000) / 10000;
+}
 const GUIDE_MAX_WORDS_PER_ROW = Math.max(10, Math.round((WPM * GUIDE_SECONDS_PER_BEAT) / 60));
 const GUIDE_MAX_ROWS = 260;
 
@@ -842,24 +987,57 @@ const GEMINI_SCENE_MODELS: { id: string; label: string }[] = [
   { id: 'imagen-4.0-generate-001', label: 'Imagen 4' },
 ];
 
-function formatMMSS(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
+function formatMMSS(totalSeconds: number): string {
+  const t = Math.max(0, Math.round(totalSeconds));
+  const m = Math.floor(t / 60);
+  const s = t % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 /**
- * Rótulo de intervalo do guia: `00:00-00:06` (sem espaço antes/depois do hífen).
- * Aceita `0:00-0:05`, `0:00 - 0:05`, travessões, etc.
+ * Lê início e fim em segundos totais; aceita segundos com decimais (ex. 0:17.5) e arredonda.
+ */
+function parseTimeLabelToStartEndSeconds(timeLabel: string): { start: number; end: number } | null {
+  const s0 = (timeLabel || '').trim().replace(/[–—]/g, '-');
+  const m = s0.match(
+    /(\d{1,2}):(\d{1,2}(?:\.\d+)?)\s*-\s*(\d{1,2}):(\d{1,2}(?:\.\d+)?)/
+  );
+  if (!m) return null;
+  const start = parseInt(m[1]!, 10) * 60 + Math.round(parseFloat(m[2]!));
+  const end = parseInt(m[3]!, 10) * 60 + Math.round(parseFloat(m[4]!));
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  if (end <= start) return { start, end: start + 1 };
+  return { start, end };
+}
+
+/** Ajusta a linha do tempo para a primeira cena começar em 0:00 (Motor F/LLM costumam deslocar o início). */
+function rebaseGuideTimeLabelsToStartAtZero(rows: ViralProductionGuideRow[]): ViralProductionGuideRow[] {
+  if (rows.length === 0) return rows;
+  const first = parseTimeLabelToStartEndSeconds(rows[0]!.timeLabel);
+  if (first == null) return rows;
+  const offset = first.start;
+  if (offset <= 0) return rows;
+  return rows.map((row) => {
+    const p = parseTimeLabelToStartEndSeconds(row.timeLabel);
+    if (p == null) return row;
+    return {
+      ...row,
+      timeLabel: `${formatMMSS(p.start - offset)}-${formatMMSS(p.end - offset)}`,
+    };
+  });
+}
+
+/**
+ * Rótulo de intervalo do guia: `00:00-00:06` (segundos inteiros).
+ * Aceita `0:00-0:05`, `0:00 - 0:05`, `0:11-0:17.5`, travessões, etc.
  */
 function formatTimeLabelCompact(raw: string): string {
-  const s = (raw || '').trim().replace(/[–—]/g, '-');
-  const m = s.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
-  if (!m) {
-    return s || `${formatMMSS(0)}-${formatMMSS(GUIDE_SECONDS_PER_BEAT)}`;
+  const p = parseTimeLabelToStartEndSeconds(raw);
+  if (p) {
+    return `${formatMMSS(p.start)}-${formatMMSS(p.end)}`;
   }
-  const p2 = (x: string) => x.padStart(2, '0');
-  return `${p2(m[1]!)}:${p2(m[2]!)}-${p2(m[3]!)}:${p2(m[4]!)}`;
+  const s = (raw || '').trim();
+  return s || `${formatMMSS(0)}-${formatMMSS(GUIDE_SECONDS_PER_BEAT)}`;
 }
 
 type VisualSceneLike = {
@@ -895,27 +1073,23 @@ function buildGuideFromAlignedVisualScenes(
   return rows;
 }
 
-/** Converte timeLabel `00:00-00:10` (ou com espaços) em duração em segundos. Sincronizado com o guia. */
+/** Converte timeLabel `00:00-00:10` em duração em segundos. Sincronizado com o guia. */
 function parseDurationFromTimeLabel(timeLabel: string): number {
-  const match = timeLabel.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
-  if (!match) return GUIDE_SECONDS_PER_BEAT;
-  const [, m1, s1, m2, s2] = match;
-  const startSec = parseInt(m1!, 10) * 60 + parseInt(s1!, 10);
-  const endSec = parseInt(m2!, 10) * 60 + parseInt(s2!, 10);
-  const duration = Math.max(1, endSec - startSec);
-  return duration;
+  const p = parseTimeLabelToStartEndSeconds(timeLabel);
+  if (p == null) return GUIDE_SECONDS_PER_BEAT;
+  return Math.max(1, p.end - p.start);
 }
 
 /** Fim do último intervalo "MM:SS - MM:SS" do guia → duração total em segundos (SEO / capítulos). */
 function parseEndSecondsFromTimeLabel(timeLabel: string): number | undefined {
-  const match = timeLabel.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
-  if (!match) return undefined;
-  const endSec = parseInt(match[3]!, 10) * 60 + parseInt(match[4]!, 10);
-  return Number.isFinite(endSec) && endSec >= 0 ? endSec : undefined;
+  const p = parseTimeLabelToStartEndSeconds(timeLabel);
+  if (p == null) return undefined;
+  return p.end;
 }
 
 /**
- * Linhas do guia por batida (~7s de fala): alinha duração típica de clipes stock (≥7s).
+ * Linhas do guia por batida (~7s referência para contagem de linhas). Durações efetivas variam
+ * com o texto + `guideJitterMultiplier` (ritmo assimétrico).
  * Usado só quando o Motor F não traz todas as cenas com narração+preenchidas — senão prefira
  * `buildGuideFromAlignedVisualScenes` (uma linha por cena, sem repetir o prompt da 1.ª linha).
  */
@@ -962,7 +1136,9 @@ function calculateSyncGuide(
     const sceneWords = words.slice(startIdx, endIdx);
     const sceneText = sceneWords.join(' ');
     const wordCount = sceneWords.length;
-    const durationSec = wordCount / wordsPerSec;
+    let durationSec = wordCount / wordsPerSec;
+    durationSec *= guideJitterMultiplier(i);
+    durationSec = Math.max(1.5, Math.min(18, durationSec));
     const endTime = currentTime + durationSec;
     const slot = sceneSlotForRow(i);
     const scene = visualScenes[slot]!;
@@ -994,9 +1170,11 @@ function getEditingGuideFallback(narrationText: string, wpm = WPM): ViralProduct
   let startSec = 0;
   const wordsPerSec = wpm / 60;
 
-  for (const seg of sentences) {
+  sentences.forEach((seg, si) => {
     const wordCount = seg.split(/\s+/).filter(Boolean).length;
-    const durationSec = wordCount / wordsPerSec;
+    let durationSec = wordCount / wordsPerSec;
+    durationSec *= guideJitterMultiplier(si);
+    durationSec = Math.max(1.5, Math.min(18, durationSec));
     const endSec = startSec + durationSec;
     rows.push({
       timeLabel: `${formatMMSS(startSec)}-${formatMMSS(endSec)}`,
@@ -1007,7 +1185,7 @@ function getEditingGuideFallback(narrationText: string, wpm = WPM): ViralProduct
       stockVideoQuery: '',
     });
     startSec = endSec;
-  }
+  });
   return rows;
 }
 
@@ -1162,6 +1340,7 @@ export function KitViralDashboard() {
     'cloudflare'
   );
   const [thumbnailQuota, setThumbnailQuota] = useState<ThumbnailQuotaResponse | null>(null);
+  const [imageProviders, setImageProviders] = useState<ImageProvidersAvailability | null>(null);
   const [thumbnailHistory, setThumbnailHistory] = useState<ThumbnailHistoryItem[]>([]);
   const [thumbnailIdeas, setThumbnailIdeas] = useState<ThumbnailVariationItem[] | null>(null);
   const [loadingThumbnailIdeas, setLoadingThumbnailIdeas] = useState(false);
@@ -1220,10 +1399,36 @@ export function KitViralDashboard() {
   }, []);
 
   useEffect(() => {
-    if (!metaAiKitAvailable && thumbnailModelTier === 'meta_ai') {
-      setThumbnailModelTier('cloudflare');
+    let cancelled = false;
+    getImageProvidersAvailability()
+      .then((r) => {
+        if (!cancelled) setImageProviders(r);
+      })
+      .catch(() => {
+        if (!cancelled) setImageProviders(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const cfEnabled = imageProviders?.cloudflare?.enabled !== false;
+    const proEnabled = imageProviders?.pro?.enabled !== false;
+    const metaEnabled = metaAiKitFeatureEnabled;
+
+    if (!metaEnabled && thumbnailModelTier === 'meta_ai') {
+      setThumbnailModelTier(cfEnabled ? 'cloudflare' : proEnabled ? 'pro' : 'cloudflare');
+      return;
     }
-  }, [metaAiKitAvailable, thumbnailModelTier]);
+    if (!cfEnabled && thumbnailModelTier === 'cloudflare') {
+      setThumbnailModelTier(proEnabled ? 'pro' : metaEnabled ? 'meta_ai' : 'pro');
+      return;
+    }
+    if (!proEnabled && thumbnailModelTier === 'pro') {
+      setThumbnailModelTier(cfEnabled ? 'cloudflare' : metaEnabled ? 'meta_ai' : 'cloudflare');
+    }
+  }, [metaAiKitFeatureEnabled, imageProviders, thumbnailModelTier]);
 
   const metaAiKitSetupWarning = useMemo(() => {
     if (!metaAiKitFeatureEnabled || metaAiKitAvailable) return null;
@@ -1432,8 +1637,29 @@ export function KitViralDashboard() {
         const v = videos[vidIdx] as Record<string, unknown> | undefined;
         const language = scriptLocale ?? 'pt-BR';
         const fromPlan = v ? kitFromPlanVideo(v, planData, language) : null;
-        setKit(fromPlan ?? null);
-        setThumbnailIdeas(fromPlan?.thumbnail_ideas ?? null);
+        const planContextForSession: KitPlanContext | null = kitContext
+          ? {
+              type: 'launch',
+              launchId: kitContext.launchId,
+              dayNumber: kitContext.dayNumber,
+              videoIndex: kitContext.videoIndex,
+            }
+          : draftContext
+            ? { type: 'draft', draftId: draftContext.draftId }
+            : null;
+        let fromPlanWithThumb = fromPlan;
+        if (fromPlan && planContextForSession && !kitHasPersistedThumbPath(fromPlan)) {
+          const cached = readSessionPreviewThumb(kitViralThumbSessionKey(planContextForSession));
+          if (cached?.path) {
+            fromPlanWithThumb = normalizeKitThumbnailUrls({
+              ...fromPlan,
+              generated_image_url: cached.path,
+              generated_image_download_url: cached.path,
+            });
+          }
+        }
+        setKit(fromPlanWithThumb ?? null);
+        setThumbnailIdeas(fromPlanWithThumb?.thumbnail_ideas ?? null);
       } catch {
         setKit(null);
       } finally {
@@ -1781,6 +2007,64 @@ export function KitViralDashboard() {
       ? `launch_${planContext.launchId}_d${planContext.dayNumber}_v${planContext.videoIndex}`
       : `draft_${planContext.draftId}`
     : 'kit_viral_standalone';
+
+  const planRestorationKey = useMemo(
+    () =>
+      planContext
+        ? planContext.type === 'launch'
+          ? `L:${planContext.launchId}:d${planContext.dayNumber}:v${planContext.videoIndex}`
+          : `D:${planContext.draftId}`
+        : null,
+    [planContext]
+  );
+
+  /**
+   * Se o plano não tiver salvo a URL (falha de sync, race) mas já existir thumb no backend
+   * para este project_id, reidrata a pré-visualização a partir do histórico (mais recente).
+   */
+  const thumbRestoredForPlanKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    thumbRestoredForPlanKeyRef.current = null;
+  }, [planRestorationKey]);
+  useEffect(() => {
+    if (loadingFromPlan || !planContext || !planRestorationKey) return;
+    if (thumbnailProjectId === 'kit_viral_standalone') return;
+    if (!kit) return;
+    if (kitHasPersistedThumbPath(kit)) return;
+    if (thumbRestoredForPlanKeyRef.current === planRestorationKey) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const r = await getThumbnailHistory({ project_id: thumbnailProjectId, limit: 1 });
+        if (cancelled) return;
+        const item = r.items?.[0];
+        const path = item?.image_url?.startsWith('/') ? item.image_url : null;
+        if (!path) {
+          thumbRestoredForPlanKeyRef.current = planRestorationKey;
+          return;
+        }
+        thumbRestoredForPlanKeyRef.current = planRestorationKey;
+        setKit((prev) => {
+          if (!prev) return prev;
+          if (kitHasPersistedThumbPath(prev)) return prev;
+          const next = normalizeKitThumbnailUrls({
+            ...prev,
+            generated_image_url: path,
+            generated_image_download_url: path,
+            thumbnail_model_used: item.model_used ?? prev.thumbnail_model_used,
+          });
+          void persistKitToPlan(next, planContext, contentPlanIdRef);
+          writeSessionPreviewThumb(kitViralThumbSessionKey(planContext), path);
+          return next;
+        });
+      } catch {
+        // ignore
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [loadingFromPlan, planContext, planRestorationKey, thumbnailProjectId, kit]);
 
   /** Gera preview de uma cena; reutilizado pelo botão por linha e pelo lote (sem toast). */
   const runGenerateSceneImage = useCallback(
@@ -2164,10 +2448,13 @@ export function KitViralDashboard() {
     setLoadingThumbnailIdeas(true);
     setThumbnailIdeas(null);
     try {
+      const scriptSample = (kit?.script ?? '').trim().slice(0, 100_000);
       const res = await getThumbnailVariations({
         video_title: title.trim(),
         niche: kit?.niche ?? undefined,
         variations: 5,
+        language: kit?.language ?? undefined,
+        script_sample: scriptSample || undefined,
       });
       const ideas = res.thumbnails ?? [];
       setThumbnailIdeas(ideas);
@@ -2406,7 +2693,10 @@ export function KitViralDashboard() {
             updated_at: new Date().toISOString(),
           };
           setKit(updated);
-          persistKitToPlan(updated, planContext, contentPlanIdRef);
+          const toPersist: KitViralPayload = thumbDownloadUrl
+            ? { ...updated, generated_image_url: thumbDownloadUrl }
+            : updated;
+          void persistKitToPlan(toPersist, planContext, contentPlanIdRef);
           getThumbnailHistory({ project_id: thumbnailProjectId, limit: 4 })
             .then((r) => setThumbnailHistory(r.items || []))
             .catch(() => {});
@@ -2581,11 +2871,17 @@ export function KitViralDashboard() {
       );
       if (motorAligned) {
         const aligned = buildGuideFromAlignedVisualScenes(vs);
-        if (aligned.length > 0) return aligned;
+        if (aligned.length > 0) {
+          return rebaseGuideTimeLabelsToStartAtZero(aligned);
+        }
       }
-      return calculateSyncGuide(guideNarrationText, vs, WPM);
+      return rebaseGuideTimeLabelsToStartAtZero(
+        calculateSyncGuide(guideNarrationText, vs, WPM)
+      );
     }
-    return getEditingGuideFallback(guideNarrationText, WPM);
+    return rebaseGuideTimeLabelsToStartAtZero(
+      getEditingGuideFallback(guideNarrationText, WPM)
+    );
   }, [guideNarrationText, kit?.visual_scenes]);
 
   const seoEstimatedDurationSeconds = useMemo(() => {
@@ -3597,70 +3893,76 @@ export function KitViralDashboard() {
                   {t('kitViral.thumbModelLabel', 'Modelo de geração')}
                 </p>
                 <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => setThumbnailModelTier('cloudflare')}
-                    className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                      thumbnailModelTier === 'cloudflare'
-                        ? 'border-sky-500 bg-sky-500/10 text-foreground'
-                        : 'border-border bg-surface hover:bg-muted/50'
-                    }`}
-                  >
-                    <span className="font-medium">{t('kitViral.tubequantAI', 'TubeQuant AI')}</span>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {t('kitViral.cloudflareStorageDownload', 'Storage + download')}
-                    </p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setThumbnailModelTier('pro')}
-                    disabled={!thumbnailQuota?.pro?.available}
-                    className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                      thumbnailModelTier === 'pro'
-                        ? 'border-amber-500 bg-amber-500/10 text-foreground'
-                        : thumbnailQuota?.pro?.available
-                          ? 'border-border bg-surface hover:bg-muted/50'
-                          : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
-                    }`}
-                  >
-                    <span className="font-medium">{t('kitViral.geminiPro', 'Gemini Pro')}</span>
-                    {thumbnailQuota && (
+                  {imageProviders?.cloudflare?.enabled !== false && (
+                    <button
+                      type="button"
+                      onClick={() => setThumbnailModelTier('cloudflare')}
+                      className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                        thumbnailModelTier === 'cloudflare'
+                          ? 'border-sky-500 bg-sky-500/10 text-foreground'
+                          : 'border-border bg-surface hover:bg-muted/50'
+                      }`}
+                    >
+                      <span className="font-medium">{t('kitViral.tubequantAI', 'TubeQuant AI')}</span>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {thumbnailQuota.pro.remaining}/{thumbnailQuota.pro.limit}{' '}
-                        {t('kitViral.quotaToday', 'hoje')}
+                        {t('kitViral.cloudflareStorageDownload', 'Storage + download')}
                       </p>
-                    )}
-                    {!thumbnailQuota?.pro?.available && (
-                      <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
-                        {t('kitViral.proRequiresPlan', 'Requer plano + API key Gemini')}
+                    </button>
+                  )}
+                  {imageProviders?.pro?.enabled !== false && (
+                    <button
+                      type="button"
+                      onClick={() => setThumbnailModelTier('pro')}
+                      disabled={!thumbnailQuota?.pro?.available}
+                      className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                        thumbnailModelTier === 'pro'
+                          ? 'border-amber-500 bg-amber-500/10 text-foreground'
+                          : thumbnailQuota?.pro?.available
+                            ? 'border-border bg-surface hover:bg-muted/50'
+                            : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
+                      }`}
+                    >
+                      <span className="font-medium">{t('kitViral.geminiPro', 'Gemini Pro')}</span>
+                      {thumbnailQuota && (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {thumbnailQuota.pro.remaining}/{thumbnailQuota.pro.limit}{' '}
+                          {t('kitViral.quotaToday', 'hoje')}
+                        </p>
+                      )}
+                      {!thumbnailQuota?.pro?.available && (
+                        <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                          {t('kitViral.proRequiresPlan', 'Requer plano + API key Gemini')}
+                        </p>
+                      )}
+                    </button>
+                  )}
+                  {metaAiKitFeatureEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => setThumbnailModelTier('meta_ai')}
+                      disabled={!metaAiKitAvailable}
+                      className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                        thumbnailModelTier === 'meta_ai'
+                          ? 'border-violet-500 bg-violet-500/10 text-foreground'
+                          : metaAiKitAvailable
+                            ? 'border-border bg-surface hover:bg-muted/50'
+                            : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
+                      }`}
+                    >
+                      <span className="font-medium">{t('kitViral.metaAiThumb', 'Meta AI')}</span>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {t('kitViral.metaAiThumbHint', 'Thumbnail na fila Playwright + texto (PIL)')}
                       </p>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setThumbnailModelTier('meta_ai')}
-                    disabled={!metaAiKitAvailable}
-                    className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                      thumbnailModelTier === 'meta_ai'
-                        ? 'border-violet-500 bg-violet-500/10 text-foreground'
-                        : metaAiKitAvailable
-                          ? 'border-border bg-surface hover:bg-muted/50'
-                          : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
-                    }`}
-                  >
-                    <span className="font-medium">{t('kitViral.metaAiThumb', 'Meta AI')}</span>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {t('kitViral.metaAiThumbHint', 'Thumbnail na fila Playwright + texto (PIL)')}
-                    </p>
-                    {!metaAiKitAvailable && (
-                      <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
-                        {t(
-                          'kitViral.metaAiThumbRequiresWorker',
-                          'Requer worker meta_ai e sessão (Admin / make meta-ai-login)'
-                        )}
-                      </p>
-                    )}
-                  </button>
+                      {!metaAiKitAvailable && (
+                        <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                          {t(
+                            'kitViral.metaAiThumbRequiresWorker',
+                            'Requer worker meta_ai e sessão (Admin / make meta-ai-login)'
+                          )}
+                        </p>
+                      )}
+                    </button>
+                  )}
                 </div>
                 <div className="mt-2 flex flex-col gap-4 border-t border-border pt-2 sm:flex-row sm:flex-wrap">
                   {thumbnailModelTier !== 'meta_ai' ? (
@@ -3853,7 +4155,10 @@ export function KitViralDashboard() {
                           lastPivotDataUrlRef.current.pathUrl ||
                           kit?.generated_image_url === lastPivotDataUrlRef.current.pathUrl)
                       ? lastPivotDataUrlRef.current.dataUrl
-                      : kit?.generated_image_url
+                      : kit?.generated_image_url ??
+                        (kit?.generated_image_download_url?.startsWith('/')
+                          ? kit.generated_image_download_url
+                          : undefined)
                 }
                 downloadUrl={
                   kit?.generated_image_download_url ??
@@ -3932,6 +4237,17 @@ export function KitViralDashboard() {
                         </p>
                       )}
                   </div>
+                )}
+              {kit &&
+                (kit.generated_image_url || kit.generated_image_download_url) &&
+                !kit.thumbnail_audit &&
+                !generatingThumbnail && (
+                  <p className="mt-3 text-xs text-muted-foreground leading-relaxed rounded-md border border-dashed border-border/80 bg-muted/10 px-3 py-2">
+                    {t(
+                      'kitViral.autoScoreHintGroq',
+                      'Adicione uma chave Groq (BYOK) em Configurações de LLM para ver a análise automática da thumb (Auto-Score).'
+                    )}
+                  </p>
                 )}
               {generatingThumbnail && thumbnailProgress != null && (
                 <div className="mt-2 space-y-1">

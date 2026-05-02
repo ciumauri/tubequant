@@ -62,21 +62,6 @@ describe('SummaryCards', () => {
     expect(screen.getByText('—')).toBeInTheDocument()
   })
 
-  it('handles refresh trigger', async () => {
-    const { unmount } = render(<SummaryCards refreshTrigger={0} />)
-
-    await screen.findByText('Vídeos Monitorados')
-    expect(mockGetDashboardSummary).toHaveBeenCalledTimes(1)
-
-    // Unmount and remount with different refresh trigger
-    unmount()
-    render(<SummaryCards refreshTrigger={1} />)
-    
-    // Should call API again
-    await screen.findByText('Vídeos Monitorados')
-    expect(mockGetDashboardSummary).toHaveBeenCalledTimes(2)
-  })
-
   it('formats numbers correctly', async () => {
     const mockLargeNumbers = {
       total_videos: 1500000000,

@@ -18,6 +18,7 @@
     "unreadNotifications": "{{count}} notificações não lidas",
     "markAllRead": "Marcar todas como lidas",
     "clearAll": "Limpar todas",
+    "viewAll": "Ver tudo",
     "markAsRead": "Marcar como lida",
     "languageLabel": "Idioma",
     "language": {
@@ -157,7 +158,7 @@
       "competitors": {
         "name": "Concorrentes",
         "description": "Outras ferramentas",
-        "price": "R$ 197-297",
+        "price": "R$ 297-497",
         "period": "/mês",
         "features": [
           "Funcionalidades básicas",
@@ -426,6 +427,7 @@
     "tabHybridData": "Dados Híbridos",
     "tabLLM": "Configurações LLM",
     "tabAudio": "Áudio (TTS)",
+    "cloneConfigSuffix": " (cópia)",
     "saveChanges": "Salvar Alterações",
     "emailNotifications": "Notificações por Email",
     "emailNotificationsDesc": "Configure quais emails você deseja receber",
@@ -498,6 +500,10 @@
     "passwordCurrentPlaceholder": "Digite sua senha atual",
     "passwordNewPlaceholder": "Digite a nova senha",
     "passwordChangedSuccess": "Senha alterada com sucesso."
+  },
+  "audioConfigs": {
+    "cloneConfig": "Duplicar configuração",
+    "cloneHint": "Cópia carregada: ajuste o nome ou o modelo e salve como nova configuração."
   },
   "pages": {
     "videos": {
@@ -774,7 +780,7 @@
       "exportCsv": "Exportar CSV",
       "noTitlesFound": "Nenhum título encontrado",
       "noTitlesWithFilters": "Nenhum título encontrado com os Filtros atuais",
-      "noTitlesHint": "Os títulos vêm dos canais que você adicionou no Rastreador de Canais (vídeos que viralizaram). Use \"Atualizar dados\" no Dashboard ou aguarde o próximo processamento.",
+      "noTitlesHint": "Os títulos vêm dos canais que adicionou no Rastreador de Canais (vídeos que viralizaram). Os dados são atualizados automaticamente; se estiver vazio, aguarde o próximo processamento.",
       "addChannelsHint": "Adicione canais no Rastreador de Canais para começar a ver títulos aqui.",
       "copyError": "Erro ao copiar",
       "copyTitle": "Copiar título"
@@ -855,7 +861,20 @@
       "strategyGenerating": "Gerando...",
       "strategyIdeas": "3 ideias que misturam os assuntos",
       "strategySuccess": "3 ideias de estratégia geradas!",
-      "badge2xAvg": "2x ou mais que a média da lista"
+      "badge2xAvg": "2x ou mais que a média da lista",
+      "createLaunchTitle": "Criar lançamento a partir deste canal",
+      "createLaunchDesc": "Cria um lançamento em Meus Lançamentos, importa o canal no otimizador, sugere nicho/subnicho pelo Raio-X e pré-preenche a validação do Dia 1 (sem abrir o Gerador de Roteiro solto). Os roteiros ficam no fluxo do Meu Lançamento.",
+      "createLaunchCta": "Criar lançamento",
+      "createLaunchWorking": "Criando…",
+      "createLaunchSuccess": "Lançamento criado. Abrindo Meu Lançamento…",
+      "createLaunchNicheMatched": "Nicho sugerido: {{label}}.",
+      "createLaunchNicheMatchedShort": "Nicho do catálogo aplicado ao lançamento.",
+      "createLaunchNicheManual": "Escolha o nicho em Meu Lançamento se o sistema não encontrou correspondência automática.",
+      "createLaunchNicheOpportunity": "Pouca sobreposição de texto com o catálogo; aplicamos o nicho com melhor score de mercado: {{label}}. Ajuste no Meu Lançamento se preferir.",
+      "createLaunchLimit": "Limite de lançamentos do plano atingido.",
+      "createLaunchLimitDesc": "Arquive um lançamento antigo ou faça upgrade para criar outro slot.",
+      "createLaunchFromVideoCta": "Lançamento com este vídeo",
+      "titleUseInLaunch": "Use no Meu Lançamento (Dias 9–18), não no gerador solto."
     },
     "llm": {
       "noConfigTitle": "Nenhuma configuração LLM",
@@ -1042,13 +1061,17 @@
         "subtitle": "Escolha seu plano e libere mais slots"
       },
       "admin-scrapers": {
-        "title": "Admin – Scrapers",
+        "title": "Scrapers",
         "subtitle": "Status e execução manual dos scrapers"
       },
-      "admin-users": { "title": "Admin – Usuários", "subtitle": "Controle de usuários do sistema" },
-      "admin-video": {
-        "title": "Admin – Vídeo",
-        "subtitle": "Onde renderizar vídeos (local, RunPod Serverless ou Pod)"
+      "admin-users": { "title": "Usuários", "subtitle": "Controle de usuários do sistema" },
+      "admin-modules": {
+        "title": "Módulos do menu",
+        "subtitle": "Exibir ou ocultar itens do sidebar (modo teste ou ativo)"
+      },
+      "admin-config": {
+        "title": "Configurações gerais",
+        "subtitle": "Render, stock, RunPod e geradores de imagens"
       },
       "ajuda": {
         "title": "Central de Ajuda",
@@ -1216,11 +1239,29 @@
       "wordLimitReferenceLine3": "~800 palavras ≈ ~5 min de narração",
       "wordLimitReferenceNote": "Valores aproximados; ritmo da fala e edição alteram a duração final do vídeo."
     },
-    "refreshSuccess": "Dados atualizados",
-    "refreshSuccessDescription": "{{channels}} canal(is), {{videos}} vídeo(s), {{outliers}} outlier(s) detectado(s).",
-    "refreshError": "Erro ao atualizar dados",
-    "refreshing": "Atualizando…",
-    "refreshButton": "Atualizar dados",
+    "yourChannelsSection": "Os seus canais",
+    "yourChannelsSectionHint": "Resumo e outliers dos canais que acompanha no rastreador.",
+    "marketPulse": {
+      "heading": "Pulso do YouTube e mercado",
+      "subheading": "Tendências reais (autocomplete), canais a bombar no ranking global e, abaixo, o que é seu no rastreador.",
+      "hint": "A secção seguinte mostra apenas os seus canais e outliers rastreados.",
+      "linkAnalyzer": "Análise de keywords",
+      "linkRanking": "Ranking de canais",
+      "seedsError": "Não foi possível carregar as tendências.",
+      "seedsEmpty": "Nenhum termo disponível neste momento.",
+      "chartBr": "Brasil — termos em alta",
+      "chartGlobal": "Global (EUA) — termos em alta",
+      "seedHint": "Termo (autocomplete YouTube)",
+      "platformTitle": "Canais em destaque",
+      "platformEmpty": "Sem entradas no ranking por crescimento. Explore a descoberta de canais ou tente mais tarde.",
+      "openRanking": "Abrir ranking de canais",
+      "trackedTitle": "Crescimento nos seus canais (7d)",
+      "trackedEmpty": "Ainda não tem canais rastreados ou sem dados de 7d.",
+      "openTracker": "Ir ao rastreador de canais",
+      "untitledChannel": "Canal sem título",
+      "views7d": "Views 7d",
+      "subs7d": "Subs 7d"
+    },
     "scriptGenerated": "Script gerado com sucesso!",
     "titlesGenerated": "Títulos gerados com sucesso!",
     "ideasGenerated": "Ideias geradas com sucesso!",
@@ -1325,6 +1366,35 @@
     "searchByEmail": "Buscar por email",
     "allOption": "Todos",
     "deleteUserTitle": "Excluir usuário"
+  },
+  "adminVideoPage": {
+    "pageTitle": "Configurações gerais (admin)",
+    "pageIntro": "Configure automação de vídeos, pipeline de stock, RunPod e geração de imagens (ex.: Meta.ai).",
+    "tabsGroupLabel": "Secções de configuração de vídeo",
+    "tabRender": "Automação de vídeos",
+    "tabStock": "Stock (B-roll)",
+    "tabMeta": "Geração Imagens",
+    "tabRunpod": "Runpod"
+  },
+  "adminImagesTab": {
+    "saveButton": "Guardar no banco",
+    "saving": "A guardar…",
+    "saveSuccess": "Configuração de imagens guardada."
+  },
+  "adminImageProviders": {
+    "title": "Provedores de Imagem (Kit Viral)",
+    "description": "Ative/desative provedores de geração de imagem. Se desativado, o motor some do Kit Viral para todos os usuários.",
+    "loadError": "Erro ao carregar provedores de imagem",
+    "saveSuccess": "Configuração de provedores de imagem guardada.",
+    "saveError": "Erro ao guardar provedores de imagem",
+    "cloudflareSource": "TubeQuant AI: ",
+    "geminiSource": "Gemini Pro: ",
+    "sourceDb": "banco",
+    "sourceEnv": "ambiente",
+    "cloudflareLabel": "TubeQuant AI (Cloudflare Worker)",
+    "cloudflareHint": "Motor padrão (gratuito) — depende de CLOUDFLARE_IMAGE_WORKER_URL e CLOUDFLARE_IMAGE_WORKER_API_KEY.",
+    "geminiLabel": "Gemini Pro",
+    "geminiHint": "Requer plano elegível + API key Gemini do usuário (Configurações de LLM)."
   },
   "adminVideoRender": {
     "title": "Renderização de vídeo (JSON → MP4)",
@@ -1598,6 +1668,8 @@
     "updateConfig": "Atualizar configuração",
     "addConfig": "Adicionar configuração",
     "edit": "Editar",
+    "cloneConfig": "Duplicar configuração",
+    "cloneHint": "Cópia carregada: ajuste o nome ou o modelo e salve como nova configuração.",
     "delete": "Excluir",
     "successRate": "Taxa de sucesso",
     "withSuccess": "com sucesso",
@@ -1767,6 +1839,7 @@
     "autoScoreLow": "Ajustar (legibilidade/contraste)",
     "autoScoreViral": "Viral Ready",
     "autoScorePotencial": "Potencial (bom desempenho)",
+    "autoScoreHintGroq": "Análise da thumb (Auto-Score: nota, legibilidade, crítica) só aparece se você tiver uma chave Groq (BYOK) em Configurações de LLM. Todos os motores (incl. Meta AI) usam a Groq para auditar a imagem após o overlay; sem chave, a geração segue normal sem este bloco.",
     "strongPoints": "Pontos fortes",
     "ctrValidatedByAI": "CTR Validado por IA",
     "textFromCtrAdvisor": "Texto para overlay (CTR Advisor)",
@@ -2162,6 +2235,18 @@
     "launchArchived": "Lançamento arquivado",
     "launchArchivedDesc": "O slot foi liberado. Podes criar um novo lançamento.",
     "archiveError": "Erro ao arquivar",
+    "deleteLaunch": "Deletar lançamento",
+    "deleteConfirmTitle": "Deletar lançamento?",
+    "deleteConfirmDesc": "O lançamento será deletado permanentemente. Esta ação não pode ser desfeita.",
+    "deleteConfirmBtn": "Sim, deletar",
+    "launchDeleted": "Lançamento deletado",
+    "launchDeletedDesc": "A remoção é permanente.",
+    "deleteError": "Erro ao deletar",
+    "unarchiveLaunch": "Restaurar lançamento",
+    "launchUnarchived": "Lançamento restaurado",
+    "launchUnarchivedDesc": "O lançamento voltou a ocupar um slot do plano.",
+    "unarchiveError": "Erro ao restaurar",
+    "unarchiveProOnly": "Restaurar (Pro/Enterprise)",
     "slotsUsed": "{{used}} de {{total}} slots ocupados",
     "statusInProgress": "Em andamento",
     "statusCompleted": "Finalizado",
@@ -2170,11 +2255,14 @@
     "editLaunchDesc": "Altere o nome ou outros dados do lançamento.",
     "launchName": "Nome do lançamento",
     "launchNamePlaceholder": "Ex: Canal de Tecnologia",
+    "launchChannel": "Canal do YouTube (URL ou @handle)",
+    "launchChannelOptional": "Canal do YouTube (opcional)",
+    "launchChannelPlaceholder": "Ex: https://www.youtube.com/@CazeTV",
     "launchCreated": "Lançamento criado!",
     "launchUpdated": "Lançamento atualizado!",
     "createError": "Erro ao criar",
     "updateError": "Erro ao atualizar",
-    "createNewLaunchDesc": "Dê um nome ao seu lançamento para identificá-lo depois.",
+    "createNewLaunchDesc": "Crie um lançamento vazio (nome e mercado) ou informe um canal para importar nicho e otimizador automaticamente.",
     "createAndContinue": "Criar e continuar",
     "day1StepperTitle": "Validação de Nicho — 4 passos",
     "day1Task1Title": "1.1 Guia de Nichos Proibidos",
@@ -2183,7 +2271,7 @@
     "day1Task2Title": "1.2 Pesquisa de Keywords",
     "day1Task2Desc": "Pesquise pelo menos 3 termos no Explorador.",
     "day1Task3Title": "1.3 Salvar Outliers",
-    "day1Task3Desc": "Favorite pelo menos 3 vídeos com selo 🔥 OUTLIER.",
+    "day1Task3Desc": "Favorite pelo menos 6 vídeos com selo 🔥 OUTLIER.",
     "day1Task4Title": "1.4 Decisão Final",
     "day1Task4Desc": "Escolha o nicho para gerar os planos de conteúdo.",
     "goToExplorer": "Ir para Explorador",

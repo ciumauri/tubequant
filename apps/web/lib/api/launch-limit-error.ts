@@ -7,7 +7,8 @@ export interface LaunchLimitExceededError {
   plan: string
   limit: number
   current: number
-  upgrade_to: string
+  /** Próximo plano com checkout (creator/pro). Ausente/null em Pro no teto — Enterprise só por contato. */
+  upgrade_to?: string | null
 }
 
 export class LaunchLimitError extends Error {

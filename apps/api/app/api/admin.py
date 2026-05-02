@@ -3,6 +3,8 @@ API de administração: listagem e exclusão de usuários, configuração de mó
 Acesso restrito a role ADMIN.
 """
 
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, File, Query, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 from uuid import UUID
@@ -15,7 +17,13 @@ from pydantic import BaseModel, Field
 from app.models.user import User, UserRole, SubscriptionPlan
 from app.models.sidebar_module_visibility import SidebarModuleVisibility
 from app.repositories.user_repository import UserRepository
+from app.schemas.admin_payment_ledger import AdminPaymentLedgerResponse
 from app.schemas.user import AdminUserResponse
+from app.services.admin_user_billing_summary import (
+    billing_summaries_by_user_ids,
+    build_admin_user_response,
+)
+from app.services.payment_ledger_admin_service import list_payment_ledger
 from app.core.config import settings as app_settings
 from app.integrations.meta_ai_playwright.storage_state_init import (
     resolve_meta_ai_storage_write_path,
@@ -30,6 +38,9 @@ from app.services.platform_settings_service import (
     set_meta_ai_storage_state_path,
     set_video_embed_subtitles,
     set_video_render_strategy,
+    get_image_providers_admin_view,
+    set_image_provider_cloudflare_enabled,
+    set_image_provider_gemini_enabled,
 )
 from app.services.stock_video_platform_settings_service import (
     get_stock_video_providers_admin_view,
@@ -39,6 +50,17 @@ from app.services.video_runpod_integration_service import (
     get_runpod_integration_for_admin,
     merge_runpod_integration_patch,
 )
+from app.services.stripe_settings_service import StripeSettingsService
+from app.services.mercado_pago_settings_service import MercadoPagoSettingsService
+from app.services.payment_routing_service import PaymentRoutingService
+from app.schemas.admin_stripe import AdminStripeSettingsResponse, AdminStripeSettingsUpdate
+from app.schemas.admin_mercado_pago import (
+    AdminMercadoPagoSettingsResponse,
+    AdminMercadoPagoSettingsUpdate,
+)
+from app.schemas.payment_routing import AdminPaymentRoutingResponse, AdminPaymentRoutingUpdate
+from app.schemas.admin_plan_prices import AdminPlanPricesResponse, AdminPlanPricesUpdate
+from app.services.plan_pricing_service import PlanPricingService
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -64,12 +86,57 @@ def list_users(
     """Lista usuários com paginação e filtros. Requer ADMIN."""
     repo = UserRepository(db)
     users, total = repo.list_all(skip=skip, limit=limit, role=role, search_email=search_email)
+    uids = [u.id for u in users]
+    summaries = billing_summaries_by_user_ids(db, uids)
     return {
-        "items": [AdminUserResponse.model_validate(u) for u in users],
+        "items": [build_admin_user_response(u, summaries.get(u.id)) for u in users],
         "total": total,
         "skip": skip,
         "limit": limit,
     }
+
+
+@router.get(
+    "/billing-payments",
+    response_model=AdminPaymentLedgerResponse,
+    summary="Ledger unificado de pagamentos (todos os usuários)",
+)
+def list_billing_payments_ledger(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    payment_status: str | None = Query(
+        None,
+        description="Filtrar por estado da sessão: fulfilled ou pending",
+    ),
+    search_email: str | None = Query(None, description="Substring do email do utilizador"),
+    date_from: datetime | None = Query(None, description="Início (ISO 8601), filtro em created_at"),
+    date_to: datetime | None = Query(None, description="Fim (ISO 8601), filtro em created_at"),
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Lista todas as sessões registadas em ``billing_checkout_sessions`` (PIX MP, cartão MP,
+    Stripe Checkout, PaymentIntent), com email do utilizador — visão única sem abrir MP/Stripe.
+    """
+    _ = current_user
+    if payment_status and payment_status.strip().lower() not in ("fulfilled", "pending", ""):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="payment_status deve ser fulfilled, pending ou omitido.",
+        )
+    ps = payment_status.strip().lower() if payment_status and payment_status.strip() else None
+    if ps == "":
+        ps = None
+    items, total = list_payment_ledger(
+        db,
+        skip=skip,
+        limit=limit,
+        payment_status=ps,
+        search_email=search_email,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    return AdminPaymentLedgerResponse(items=items, total=total, skip=skip, limit=limit)
 
 
 class UpdatePlanRequest(BaseModel):
@@ -91,7 +158,8 @@ def update_user_plan(
     user.subscription_plan = body.plan.value
     db.commit()
     db.refresh(user)
-    return AdminUserResponse.model_validate(user)
+    summ = billing_summaries_by_user_ids(db, [user.id]).get(user.id)
+    return build_admin_user_response(user, summ)
 
 
 @router.delete("/users/{user_id}", status_code=204, summary="Excluir usuário")
@@ -374,6 +442,18 @@ class MetaAiPlaywrightSettingsUpdate(BaseModel):
     meta_ai_storage_state_path: str = ""
 
 
+class ImageProvidersSettingsResponse(BaseModel):
+    cloudflare_enabled: bool
+    cloudflare_enabled_source: Literal["database", "environment"]
+    gemini_enabled: bool
+    gemini_enabled_source: Literal["database", "environment"]
+
+
+class ImageProvidersSettingsUpdate(BaseModel):
+    cloudflare_enabled: bool
+    gemini_enabled: bool
+
+
 _META_STORAGE_UPLOAD_ERRORS: dict[str, str] = {
     "too_large": "Ficheiro demasiado grande (máx. 4 MB).",
     "invalid_encoding": "O ficheiro não é UTF-8 válido.",
@@ -394,6 +474,30 @@ def get_meta_ai_playwright_settings(
     """Lê configuração efectiva Meta AI (admin)."""
     data = build_meta_ai_playwright_admin_response(db)
     return MetaAiPlaywrightSettingsResponse.model_validate(data)
+
+
+@router.get("/image-providers", response_model=ImageProvidersSettingsResponse)
+def get_image_providers_settings(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Toggles globais de provedores de imagem (Kit Viral)."""
+    _ = current_user
+    data = get_image_providers_admin_view(db)
+    return ImageProvidersSettingsResponse(**data)
+
+
+@router.put("/image-providers", response_model=ImageProvidersSettingsResponse)
+def put_image_providers_settings(
+    body: ImageProvidersSettingsUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    set_image_provider_cloudflare_enabled(db, bool(body.cloudflare_enabled))
+    set_image_provider_gemini_enabled(db, bool(body.gemini_enabled))
+    data = get_image_providers_admin_view(db)
+    return ImageProvidersSettingsResponse(**data)
 
 
 @router.put("/meta-ai-playwright", response_model=MetaAiPlaywrightSettingsResponse)
@@ -444,3 +548,114 @@ async def upload_meta_ai_playwright_storage_state(
 
     data = build_meta_ai_playwright_admin_response(db)
     return MetaAiPlaywrightSettingsResponse.model_validate(data)
+
+
+@router.get(
+    "/stripe-settings",
+    response_model=AdminStripeSettingsResponse,
+    summary="Configuração Stripe (admin)",
+)
+def get_stripe_settings(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    return StripeSettingsService(db).get_public_response()
+
+
+@router.patch(
+    "/stripe-settings",
+    response_model=AdminStripeSettingsResponse,
+    summary="Atualizar configuração Stripe (admin)",
+)
+def patch_stripe_settings(
+    data: AdminStripeSettingsUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    return StripeSettingsService(db).update(data)
+
+
+@router.get(
+    "/mercado-pago-settings",
+    response_model=AdminMercadoPagoSettingsResponse,
+    summary="Configuração Mercado Pago (admin)",
+)
+def get_mercado_pago_settings(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    return MercadoPagoSettingsService(db).get_public_response()
+
+
+@router.patch(
+    "/mercado-pago-settings",
+    response_model=AdminMercadoPagoSettingsResponse,
+    summary="Atualizar configuração Mercado Pago (admin)",
+)
+def patch_mercado_pago_settings(
+    data: AdminMercadoPagoSettingsUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    return MercadoPagoSettingsService(db).update(data)
+
+
+@router.get(
+    "/payment-routing",
+    response_model=AdminPaymentRoutingResponse,
+    summary="Encaminhamento PIX / cartão (admin)",
+)
+def get_payment_routing(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    return PaymentRoutingService(db).get_admin_response()
+
+
+@router.patch(
+    "/payment-routing",
+    response_model=AdminPaymentRoutingResponse,
+    summary="Atualizar encaminhamento de pagamento (admin)",
+)
+def patch_payment_routing(
+    data: AdminPaymentRoutingUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    return PaymentRoutingService(db).update(data)
+
+
+@router.get(
+    "/plan-prices",
+    response_model=AdminPlanPricesResponse,
+    summary="Preços mensais dos planos (BRL, admin)",
+)
+def get_plan_prices(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    return PlanPricingService(db).get_admin_response()
+
+
+@router.patch(
+    "/plan-prices",
+    response_model=AdminPlanPricesResponse,
+    summary="Atualizar preços dos planos Starter, Creator e Pro (BRL)",
+)
+def patch_plan_prices(
+    data: AdminPlanPricesUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    try:
+        return PlanPricingService(db).update(data)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e

@@ -1,4 +1,6 @@
 import logging
+
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Header, Query, status
 from typing import Optional
 from sqlalchemy.orm import Session
@@ -229,8 +231,21 @@ async def model_channel(
             raise e
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
-    channel_info = await get_channel_info(channel_id, api_key)
-    videos = await get_channel_top_videos(channel_id, api_key, max_results=30, published_after_days=180)
+    try:
+        channel_info = await get_channel_info(channel_id, api_key)
+        videos = await get_channel_top_videos(channel_id, api_key, max_results=50, published_after_days=180)
+    except HTTPException:
+        raise
+    except httpx.RequestError as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Falha temporária de rede ao contactar a YouTube API. Tente novamente em instantes.",
+        ) from e
+    except RuntimeError as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(e),
+        ) from e
 
     if not videos:
         raise HTTPException(
@@ -263,6 +278,8 @@ async def model_channel(
         channel_id=channel_id,
         channel_title=channel_info.get("title") or "",
         channel_thumbnail_url=channel_info.get("thumbnail_url") or "",
+        channel_description=channel_info.get("description") or "",
+        channel_topic_categories=channel_info.get("topic_categories") or [],
         total_videos_analyzed=len(videos),
         top_videos=videos,
         pillars=pillars,

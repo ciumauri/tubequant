@@ -4,7 +4,7 @@ import math
 import re
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Callable, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse, Response
@@ -36,6 +36,10 @@ from app.services.cloudflare_image_service import (
     CloudflareWorkerError,
     generate_image_cloudflare_worker,
 )
+from app.services.platform_settings_service import (
+    get_effective_image_provider_cloudflare_enabled,
+    get_effective_image_provider_gemini_enabled,
+)
 from app.services.generated_image_storage import (
     data_url_to_bytes,
     get_generated_image_content,
@@ -44,6 +48,7 @@ from app.services.generated_image_storage import (
     storage_available,
     video_frame_pixel_size,
 )
+from app.services.editing_rhythm import format_jittered_fallback_timestamp
 from app.thumbnail.application.thumbnail_auditor_service import ThumbnailAuditorService
 from app.thumbnail.application.thumbnail_quality_guard_service import ThumbnailQualityGuardService
 from app.thumbnail.application.thumbnail_pivot_service import ThumbnailPivotService
@@ -1551,18 +1556,18 @@ Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frase
 # Motor F: Scene Visualizer — canal dark (retenção + monetização)
 VISUAL_SCRIPT_SYSTEM = """You are an aggressive Visual Director for high-retention Dark / faceless YouTube (monetization-focused).
 
-OBJECTIVE: retention + RPM — constant visual rhythm; a new cut-worthy idea every beat. Never be lazy and reuse the same visual idea across consecutive scenes.
+OBJECTIVE: retention + RPM — varied visual rhythm (human-like pacing); a new cut-worthy idea every beat. Never be lazy and reuse the same visual idea across consecutive scenes.
 
-TARGET_SCENE_COUNT: You will receive an exact number. Output EXACTLY that many scenes (±2 only if word boundaries force it). Each scene = one row in the production guide (~7s of voice at ~155 wpm). One scene = one UNIQUE image prompt (still frame) + one UNIQUE video_prompt_en + one UNIQUE stock search query.
+TARGET_SCENE_COUNT: You will receive an exact number. Output EXACTLY that many scenes (±2 only if word boundaries force it). Each scene = one row in the production guide (typical voice span ~4–9s at ~155 wpm — vary duration; NEVER identical duration on consecutive scenes). One scene = one UNIQUE image prompt (still frame) + one UNIQUE video_prompt_en + one UNIQUE stock search query.
 
-PACING (timestamp_estimated = contiguous timeline, no gaps/overlap):
+PACING (timestamp_estimated = contiguous timeline, no gaps/overlap; first scene MUST start at 0:00, not 0:05 or 0:10):
 - Early hook: faster beats; still ONE distinct visual per scene.
-- Main body: ~7 s per scene in timestamps (typical stock B-roll floor).
+- Main body: variable beat length (about 4–9s); prefer cutting after sentence-ending punctuation (. ! ?) or natural phrase boundaries — avoid a metronome-like grid.
 - Close: slightly slower beats OK, but still NO duplicate consecutive prompts.
 
 Rules — timestamp_estimated, audio_segment:
-- "M:SS-M:SS" or "MM:SS-MM:SS", sequential.
-- audio_segment: ONLY words from the AUDIO SCRIPT below, in order — about one phrase per beat (~12–18 words at ~155 wpm, ~7s).
+- "M:SS-M:SS" or "MM:SS-MM:SS", sequential; each segment length MUST differ from the previous (no fixed 5.00s/7.00s ladder).
+- audio_segment: ONLY words from the AUDIO SCRIPT below, in order — about one phrase per beat (~10–22 words at ~155 wpm; length follows the phrase, not a timer).
 
 Rules — scene_prompt_en (IMAGE / Midjourney-DALL-E style):
 - ONE English line per scene; must match THAT beat only.
@@ -1585,18 +1590,42 @@ Return EITHER a JSON array [...] OR {{"scenes": [...]}}. No markdown fences, no 
 
 CRITICAL: Never output assistant meta ("I'm ready", "provide the script", "TEXT TO EXPAND"). Only the narrator's words in audio_segment."""
 
-# Acima deste valor por chamada o JSON costuma truncar; o endpoint parte o roteiro em vários pedidos.
-_VISUAL_SCRIPT_CHUNK_TARGET_MAX = 95
-# Alinhado ao Kit Viral (~7s de fala a ~155 wpm → ~18 palavras por linha do guia).
+# Guia visual: roteiros longos (ex. 20+ min) usam **vários** pedidos `generate_content` em sequência
+# (até ~_VISUAL_SCRIPT_SCENES_PER_LLM_CALL cenas por pedido). Cada pedido tem filtro estrito
+# (cenas ≥ meta do segmento − 2). Se **qualquer** segmento falhar em todos os BYOK, não há
+# guia parcial — o utilizador recebe erro claro. BYOK: Gemini → OpenAI → … (reordenação no hybrid).
 _VISUAL_SCRIPT_WPM = 155.0
 _KIT_VIRAL_GUIDE_BEAT_SECONDS = 7
 _WORDS_PER_GUIDE_ROW = max(8, round(_VISUAL_SCRIPT_WPM * _KIT_VIRAL_GUIDE_BEAT_SECONDS / 60))
+# Máximo de cenas por chamada LLM (evita JSON truncado; roteiros longos = mais chamadas).
+_VISUAL_SCRIPT_SCENES_PER_LLM_CALL = 18
+# Teto de cenas do guia (~20 min de voz ≈ 3100+ palavras → centenas de batidas).
+_VISUAL_SCRIPT_MAX_TARGET_SCENES = 500
+# Roteiro de entrada: evita truncar vídeos longos no prompt.
+_VISUAL_SCRIPT_MAX_INPUT_CHARS = 120_000
+
+
+def _distribute_int_across_chunks(total: int, n_chunks: int) -> List[int]:
+    """Reparte `total` em `n_chunks` inteiros não negativos que somam `total`."""
+    if n_chunks <= 0:
+        return []
+    if total <= 0:
+        return [0] * n_chunks
+    base = total // n_chunks
+    rem = total % n_chunks
+    return [base + (1 if i < rem else 0) for i in range(n_chunks)]
+
+
+def _voice_time_mmss(voice_sec: float) -> str:
+    s = max(0, int(round(voice_sec)))
+    m, sec = s // 60, s % 60
+    return f"{m}:{sec:02d}"
 
 
 def _visual_script_targets(word_count: int) -> tuple[int, float, float]:
     """
     Número de cenas = batidas do guia Kit Viral (~7s de fala, _WORDS_PER_GUIDE_ROW palavras a ~155 wpm),
-    igual ao cálculo em kit-viral-dashboard (GUIDE_MAX_WORDS_PER_ROW). Teto 260.
+    igual ao cálculo em kit-viral-dashboard (GUIDE_MAX_WORDS_PER_ROW). Teto _VISUAL_SCRIPT_MAX_TARGET_SCENES.
     """
     wpm = 155.0
     if word_count <= 0:
@@ -1604,21 +1633,13 @@ def _visual_script_targets(word_count: int) -> tuple[int, float, float]:
     duration_min = word_count / wpm
     duration_sec = duration_min * 60.0
     beats = max(1, (word_count + _WORDS_PER_GUIDE_ROW - 1) // _WORDS_PER_GUIDE_ROW)
-    target = min(260, max(8, beats))
+    target = min(_VISUAL_SCRIPT_MAX_TARGET_SCENES, max(8, beats))
     return target, duration_min, duration_sec
 
 
 def _visual_script_max_tokens(target_scenes: int) -> int:
-    """Orçamento de saída: scene_prompt_en + video_prompt_en + stock_video_query (~130 tok/cena)."""
-    return min(32768, max(6144, target_scenes * 130))
-
-
-def _fallback_timestamp_estimated(index: int, step_seconds: int = _KIT_VIRAL_GUIDE_BEAT_SECONDS) -> str:
-    start = index * step_seconds
-    end = (index + 1) * step_seconds
-    sm, ss = divmod(start, 60)
-    em, es = divmod(end, 60)
-    return f"{sm}:{ss:02d}-{em}:{es:02d}"
+    """Orçamento de saída numa tacada só (~280 tok/cena); teto alto para Gemini/OpenAI."""
+    return min(65536, max(16384, target_scenes * 280))
 
 
 def _unwrap_visual_script_markdown(text: str) -> str:
@@ -1768,7 +1789,7 @@ def _build_visual_scene_items_from_parsed(
         if not isinstance(item, dict):
             continue
         idx = scene_index_offset + i
-        ts = (item.get("timestamp_estimated") or "").strip() or _fallback_timestamp_estimated(idx)
+        ts = (item.get("timestamp_estimated") or "").strip() or format_jittered_fallback_timestamp(idx)
         audio = (item.get("audio_segment") or "").strip() or "—"
         prompt_en = (item.get("scene_prompt_en") or "").strip() or "—"
         if prompt_en and prompt_en != "—":
@@ -1788,7 +1809,7 @@ def _build_visual_scene_items_from_parsed(
                 scenes.append(
                     VisualSceneItem(
                         timestamp_estimated=item.get(
-                            "timestamp_estimated", _fallback_timestamp_estimated(idx)
+                            "timestamp_estimated", format_jittered_fallback_timestamp(idx)
                         ),
                         audio_segment=item.get("audio_segment", "—"),
                         scene_prompt_en=item.get("scene_prompt_en", "—"),
@@ -1822,20 +1843,18 @@ def _visual_scenes_degenerate(scenes: List[VisualSceneItem], target_scenes: int)
     return False
 
 
-def _pick_better_visual_scenes(
-    a: List[VisualSceneItem],
-    b: List[VisualSceneItem],
-    target_scenes: int,
-) -> List[VisualSceneItem]:
-    if not b:
-        return a
+def _visual_script_chunk_accept_factory(target_scenes_chunk: int) -> Callable[[Dict[str, Any]], bool]:
+    """Rejeita truncamento: exige pelo menos (meta do segmento − 2) cenas, alinhado ao ±2 do system prompt."""
 
-    def score(xs: List[VisualSceneItem]) -> tuple[int, int, int]:
-        uf = len({_normalize_scene_prompt_fingerprint(s.scene_prompt_en) for s in xs})
-        ok = 0 if _visual_scenes_degenerate(xs, target_scenes) else 1
-        return (ok, len(xs), uf)
+    def accept(cand: Dict[str, Any]) -> bool:
+        raw = (cand.get("content") or "").strip()
+        if not raw:
+            return False
+        n = len([x for x in _parse_visual_scenes_from_llm(raw) if isinstance(x, dict)])
+        need = max(1, target_scenes_chunk - 2)
+        return n >= need
 
-    return b if score(b) > score(a) else a
+    return accept
 
 
 def _run_visual_script_llm_chunk(
@@ -1848,17 +1867,34 @@ def _run_visual_script_llm_chunk(
     est_sec_c: float,
     scene_index_offset: int,
     *,
+    segment_index: int = 0,
+    n_segments: int = 1,
+    voice_time_start_sec: float = 0.0,
     prompt_suffix: str = "",
     temperature: float = 0.35,
+    accept_llm_result: Optional[Callable[[Dict[str, Any]], bool]] = None,
 ) -> tuple[List[VisualSceneItem], str]:
     max_out = _visual_script_max_tokens(target_scenes)
     suffix = f"\n{prompt_suffix.strip()}\n" if prompt_suffix.strip() else ""
+    if n_segments <= 1 or segment_index == 0:
+        timeline_rule = (
+            "TIMELINE: This is the **first** part of the full script. The **first** scene's "
+            "timestamp_estimated must **start** at 0:00 (full video start)."
+        )
+    else:
+        t0 = _voice_time_mmss(voice_time_start_sec)
+        timeline_rule = (
+            f"TIMELINE: This is **segment {segment_index + 1} of {n_segments}** of the SAME full video. "
+            f"Do **NOT** reset the clock to 0:00. The first row's timestamp_estimated must **start** "
+            f"around **{t0}** (contiguous voice timeline after the previous segment; no gap, no overlap)."
+        )
     prompt = f"""{VISUAL_SCRIPT_SYSTEM}
 
 SCRIPT_METRICS (use these numbers; do not invent a different scene count):
 - Word count (approx): {wc_chunk}
 - Estimated voice duration at ~155 wpm: {est_min_c:.2f} minutes ({est_sec_c:.0f} seconds)
-- TARGET_SCENE_COUNT: {target_scenes} scenes — output EXACTLY this many (±2 only if word boundaries force it). Matches Kit Viral guide rows (~7s beats).
+- TARGET_SCENE_COUNT: {target_scenes} scenes — output EXACTLY this many (±2 only if word boundaries force it). Matches Kit Viral guide rows (variable ~4–9s beats, not fixed).
+- {timeline_rule}
 
 AUDIO SCRIPT (this segment only — cover it fully in order):
 ---
@@ -1870,9 +1906,10 @@ Output valid JSON now (array or object with "scenes"), about {target_scenes} sce
     result = llm_service.generate_content(
         user_id=user_id,
         prompt=prompt,
-        request_type="script_generation",
+        request_type="visual_script_generation",
         max_tokens=max_out,
         temperature=temperature,
+        accept_llm_result=accept_llm_result,
     )
     raw = result.get("content") or ""
     parsed = _parse_visual_scenes_from_llm(raw)
@@ -1894,75 +1931,60 @@ def generate_visual_script(
     """
     try:
         llm_service = get_llm_service(db)
-        script_body = (request_data.script or "")[:12000].strip()
+        script_body = (request_data.script or "")[:_VISUAL_SCRIPT_MAX_INPUT_CHARS].strip()
         words = script_body.split()
         wc = len(words)
         if wc == 0:
             return VisualScriptResponse(scenes=[])
 
         target_scenes, est_min, est_sec = _visual_script_targets(wc)
+        n_chunks = max(1, math.ceil(target_scenes / float(_VISUAL_SCRIPT_SCENES_PER_LLM_CALL)))
+        word_counts = _distribute_int_across_chunks(wc, n_chunks)
+        scene_targets = _distribute_int_across_chunks(target_scenes, n_chunks)
+
         scenes: List[VisualSceneItem] = []
         last_raw = ""
         base_idx = 0
-
-        if target_scenes <= _VISUAL_SCRIPT_CHUNK_TARGET_MAX:
+        w_offset = 0
+        for ci in range(n_chunks):
+            wc_c = word_counts[ci] if ci < len(word_counts) else 0
+            t_c = scene_targets[ci] if ci < len(scene_targets) else 0
+            if wc_c < 1 or t_c < 1:
+                w_offset += wc_c
+                continue
+            chunk_words = words[w_offset : w_offset + wc_c]
+            w_offset += wc_c
+            script_chunk = " ".join(chunk_words)
+            est_min_c = wc_c / _VISUAL_SCRIPT_WPM
+            est_sec_c = est_min_c * 60.0
+            cum_words_before = w_offset - wc_c
+            voice_time_start_sec = (cum_words_before / _VISUAL_SCRIPT_WPM) * 60.0
+            accept = _visual_script_chunk_accept_factory(t_c)
             part, last_raw = _run_visual_script_llm_chunk(
                 llm_service,
                 str(current_user.id),
-                script_body,
-                target_scenes,
-                wc,
-                est_min,
-                est_sec,
+                script_chunk,
+                t_c,
+                wc_c,
+                est_min_c,
+                est_sec_c,
                 base_idx,
+                segment_index=ci,
+                n_segments=n_chunks,
+                voice_time_start_sec=voice_time_start_sec,
+                accept_llm_result=accept,
             )
             scenes.extend(part)
-            if _visual_scenes_degenerate(scenes, target_scenes):
-                retry_suffix = (
-                    f"CRITICAL: Output EXACTLY {target_scenes} scenes. Each row MUST have a DISTINCT "
-                    "scene_prompt_en, a DISTINCT video_prompt_en (motion/camera, not a copy of the image line), "
-                    "and a DISTINCT stock_video_query. Do NOT copy scene 1's prompts or stock phrase into scenes 2, 3, …"
-                )
-                part2, last_raw = _run_visual_script_llm_chunk(
-                    llm_service,
-                    str(current_user.id),
-                    script_body,
-                    target_scenes,
-                    wc,
-                    est_min,
-                    est_sec,
-                    base_idx,
-                    prompt_suffix=retry_suffix,
-                    temperature=0.55,
-                )
-                scenes = _pick_better_visual_scenes(scenes, part2, target_scenes)
-        else:
-            n_chunks = math.ceil(target_scenes / _VISUAL_SCRIPT_CHUNK_TARGET_MAX)
-            for ci in range(n_chunks):
-                w_start = (ci * wc) // n_chunks
-                w_end = wc if ci == n_chunks - 1 else ((ci + 1) * wc) // n_chunks
-                chunk_text = " ".join(words[w_start:w_end])
-                wc_c = w_end - w_start
-                if wc_c < 1:
-                    continue
-                est_min_c = wc_c / 155.0
-                est_sec_c = est_min_c * 60.0
-                base_t = target_scenes // n_chunks
-                rem = target_scenes % n_chunks
-                t_c = base_t + (1 if ci < rem else 0)
-                t_c = max(12, min(_VISUAL_SCRIPT_CHUNK_TARGET_MAX, t_c))
-                part, last_raw = _run_visual_script_llm_chunk(
-                    llm_service,
-                    str(current_user.id),
-                    chunk_text,
-                    t_c,
-                    wc_c,
-                    est_min_c,
-                    est_sec_c,
-                    base_idx,
-                )
-                scenes.extend(part)
-                base_idx += len(part)
+            base_idx += len(part)
+
+        if _visual_scenes_degenerate(scenes, target_scenes):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "Não foi possível gerar um guia visual completo com variedade suficiente entre cenas. "
+                    "Tente novamente em instantes ou ajuste o roteiro."
+                ),
+            )
 
         if not scenes and last_raw.strip():
             import logging
@@ -2134,11 +2156,16 @@ def get_generated_image(
     )
 
 
-def _execute_generate_image(user_id: str, request_data: GenerateImageRequest) -> GenerateImageResponse:
+def _execute_generate_image(db: Session, user_id: str, request_data: GenerateImageRequest) -> GenerateImageResponse:
     """
     Lógica de geração de imagem via Cloudflare. Usada pelo endpoint síncrono e pelo worker assíncrono.
     Levanta HTTPException em falha.
     """
+    if not get_effective_image_provider_cloudflare_enabled(db):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Geração de imagens (TubeQuant AI) está desativada pelo Admin.",
+        )
     if not (settings.cloudflare_image_worker_url or "").strip() or not (settings.cloudflare_image_worker_api_key or "").strip():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -2194,12 +2221,13 @@ def _execute_generate_image(user_id: str, request_data: GenerateImageRequest) ->
 def generate_image(
     request_data: GenerateImageRequest,
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
     Gera imagem a partir de um prompt usando o Cloudflare Image Worker (Workers AI).
     Se GENERATED_IMAGES_STORAGE_PATH estiver configurado, salva a imagem e retorna download_url.
     """
-    return _execute_generate_image(str(current_user.id), request_data)
+    return _execute_generate_image(db, str(current_user.id), request_data)
 
 
 def _thumbnail_visual_context_and_text(
@@ -2270,6 +2298,11 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
 
     # Etapa 2: gerar imagem
     if use_cloudflare:
+        if not get_effective_image_provider_cloudflare_enabled(db):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Geração de imagens (TubeQuant AI) está desativada pelo Admin.",
+            )
         if not (settings.cloudflare_image_worker_url or "").strip() or not (settings.cloudflare_image_worker_api_key or "").strip():
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -2305,7 +2338,9 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
             )
         except Exception:
             try:
-                image_url = apply_text_overlay_safe_zone(data_url, thumbnail_text, position_mode="top_left")
+                image_url = apply_text_overlay_safe_zone(
+                    data_url, thumbnail_text, position_mode="bottom_center"
+                )
             except ImageGenerationError:
                 image_url = data_url
             thumbnail_audit = None
@@ -2354,6 +2389,11 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"model_tier inválido: {raw_tier!r}. Use pro, cloudflare ou meta_ai.",
+        )
+    if not get_effective_image_provider_gemini_enabled(db):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Geração de imagens (Gemini Pro) está desativada pelo Admin.",
         )
     gemini_key = llm_service.get_user_gemini_api_key(user_id_str)
     if not gemini_key:
@@ -2415,7 +2455,7 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
         except Exception:
             try:
                 image_url = apply_text_overlay_safe_zone(
-                    raw_data_url, thumbnail_text, position_mode="top_left"
+                    raw_data_url, thumbnail_text, position_mode="bottom_center"
                 )
             except ImageGenerationError:
                 pass
@@ -2843,7 +2883,7 @@ def _run_thumbnail_background(task_id: str, user_id: str, request_data_dict: Dic
                     "thumbnail_concept_used": visual_context.strip(),
                     "model_used": "Meta AI",
                     "tier_at_generation": "meta_ai",
-                    "thumbnail_audit": None,
+                    "niche": (request_data.niche or "").strip() or None,
                 },
             }
             db.commit()
@@ -2979,7 +3019,7 @@ def _run_image_background(task_id: str, user_id: str, request_data_dict: Dict[st
         db.commit()
 
         request_data = GenerateImageRequest(**request_data_dict)
-        result = _execute_generate_image(user_id, request_data)
+        result = _execute_generate_image(db, user_id, request_data)
 
         task.status = "completed"
         task.progress = 100
@@ -3049,14 +3089,38 @@ def get_thumbnail_quota(
     can_use_pro = plan in THUMBNAIL_PRO_PLANS
     llm_service = get_llm_service(db)
     has_gemini_key = bool(llm_service.get_user_gemini_api_key(user_id_str))
+    gemini_enabled = get_effective_image_provider_gemini_enabled(db)
     return {
         "free": {"used": 0, "limit": 0, "remaining": 0},
         "pro": {
             "used": pro_used,
             "limit": THUMBNAIL_QUOTA_PRO_PER_DAY,
             "remaining": THUMBNAIL_QUOTA_PRO_PER_DAY - pro_used,
-            "available": can_use_pro and has_gemini_key,
+            "available": gemini_enabled and can_use_pro and has_gemini_key,
         },
+    }
+
+
+@router.get("/image-providers")
+def get_image_providers(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Disponibilidade de provedores de imagem para UI (Kit Viral)."""
+    from app.api.meta_ai_kit import _meta_ai_kit_availability_payload
+
+    user_id_str = str(current_user.id)
+    llm_service = get_llm_service(db)
+    has_gemini_key = bool(llm_service.get_user_gemini_api_key(user_id_str))
+    plan = (current_user.subscription_plan or SubscriptionPlan.STARTER.value).lower()
+    can_use_pro = plan in THUMBNAIL_PRO_PLANS
+    gemini_enabled = get_effective_image_provider_gemini_enabled(db)
+    cloudflare_enabled = get_effective_image_provider_cloudflare_enabled(db)
+    meta = _meta_ai_kit_availability_payload(db)
+    return {
+        "cloudflare": {"enabled": cloudflare_enabled},
+        "pro": {"enabled": gemini_enabled, "available": gemini_enabled and can_use_pro and has_gemini_key},
+        "meta_ai": {"enabled": bool(meta.feature_enabled), "available": bool(meta.available), "erro_codigo": meta.erro_codigo},
     }
 
 

@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.shared.exceptions import (
+    ServiceUnavailableError,
     DomainException,
     ResourceNotFoundError,
     AccessDeniedError,
@@ -45,6 +46,7 @@ from app.api import (
     video,
 )
 from app.api.webhooks import runpod_video as webhook_runpod_video
+from app.api.webhooks import billing_payments as webhook_billing_payments
 from app.services.generated_image_storage import log_generated_images_backend_on_startup
 from app.api.v1 import scripts as scripts_v1, seo_extractor
 from app.services.hybrid_llm_service import AllLLMProvidersFailedError
@@ -82,6 +84,8 @@ def _domain_exception_handler(request, exc: DomainException) -> JSONResponse:
         status_code = 404
     elif isinstance(exc, AccessDeniedError):
         status_code = 403
+    elif isinstance(exc, ServiceUnavailableError):
+        status_code = 503
     elif isinstance(exc, (ValidationError, NotEligibleError)):
         status_code = 400
     else:
@@ -94,6 +98,7 @@ def _domain_exception_handler(request, exc: DomainException) -> JSONResponse:
 
 app.add_exception_handler(ResourceNotFoundError, _domain_exception_handler)
 app.add_exception_handler(AccessDeniedError, _domain_exception_handler)
+app.add_exception_handler(ServiceUnavailableError, _domain_exception_handler)
 app.add_exception_handler(ValidationError, _domain_exception_handler)
 app.add_exception_handler(NotEligibleError, _domain_exception_handler)
 app.add_exception_handler(DomainException, _domain_exception_handler)
@@ -187,6 +192,7 @@ app.include_router(thumbnail.router)
 app.include_router(video.router)
 app.include_router(meta_ai_kit.router)
 app.include_router(webhook_runpod_video.router, prefix="/api/webhooks")
+app.include_router(webhook_billing_payments.router, prefix="/api/webhooks")
 app.include_router(script_modeling.router)
 app.include_router(scripts_v1.router)
 app.include_router(seo_extractor.router)

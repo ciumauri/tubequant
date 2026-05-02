@@ -5,7 +5,11 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml ./
 COPY apps/web/package.json ./apps/web/
 COPY tsconfig.json ./
-RUN pnpm install --frozen-lockfile
+# Rede intermitente (EAI_AGAIN/ETIMEDOUT/ECONNRESET) no registry: mais retries + nova tentativa do RUN
+RUN pnpm config set fetch-retries 10 && \
+    pnpm config set fetch-retry-mintimeout 20000 && \
+    pnpm config set network-timeout 600000
+RUN pnpm install --frozen-lockfile || (sleep 30 && pnpm install --frozen-lockfile) || (sleep 60 && pnpm install --frozen-lockfile)
 COPY apps/web ./apps/web
 EXPOSE 3000
 CMD ["sh", "-c", "pnpm --filter web dev"]

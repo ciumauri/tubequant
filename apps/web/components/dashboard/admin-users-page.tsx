@@ -1,11 +1,10 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { Shield, Search, Loader2, Trash2, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Search, Loader2, Trash2, ChevronLeft, ChevronRight, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Badge } from '@/components/ui/badge'
 import {
   Dialog,
   DialogContent,
@@ -20,9 +19,27 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { toast } from '@/lib/utils/toast'
-import { adminListUsers, adminDeleteUser, type AdminUser, type AdminUserRole } from '@/lib/api/admin-users'
+import { cn } from '@/lib/utils'
+import {
+  adminListUsers,
+  adminDeleteUser,
+  adminUpdateUserPlan,
+  type AdminUser,
+  type AdminUserRole,
+  type SubscriptionPlan,
+  PLAN_LABELS,
+} from '@/lib/api/admin-users'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
+
+const PLANS: SubscriptionPlan[] = ['starter', 'creator', 'pro', 'enterprise']
+
+const PLAN_COLORS: Record<SubscriptionPlan, string> = {
+  starter: 'bg-muted text-muted-foreground',
+  creator: 'bg-blue-500/15 text-blue-600 dark:text-blue-400',
+  pro: 'bg-purple-500/15 text-purple-600 dark:text-purple-400',
+  enterprise: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
+}
 
 const getRoleLabels = (tFn: (key: string, fallback: string) => string): Record<AdminUserRole, string> => ({
   USER: tFn('adminExt.user', 'Usuário'),
@@ -51,6 +68,10 @@ export function AdminUsersPage() {
   const [actionLoading, setActionLoading] = useState<string | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<AdminUser | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [planTarget, setPlanTarget] = useState<AdminUser | null>(null)
+  const [planModalOpen, setPlanModalOpen] = useState(false)
+  const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlan>('starter')
+  const [updatingPlan, setUpdatingPlan] = useState(false)
 
   const loadUsers = useCallback(async () => {
     setLoading(true)
@@ -102,6 +123,35 @@ export function AdminUsersPage() {
   const totalPages = Math.max(1, Math.ceil(total / limit))
   const currentPage = Math.floor(skip / limit) + 1
 
+  const openPlanModal = (u: AdminUser) => {
+    setPlanTarget(u)
+    setSelectedPlan((u.subscription_plan as SubscriptionPlan) || 'starter')
+    setPlanModalOpen(true)
+  }
+
+  const handleConfirmPlan = async () => {
+    if (!planTarget) return
+    setUpdatingPlan(true)
+    try {
+      const updated = await adminUpdateUserPlan(planTarget.id, selectedPlan)
+      setUsers((prev) => prev.map((x) => (x.id === updated.id ? { ...x, ...updated } : x)))
+      toast.success(
+        t('adminExt.planUpdated', 'Plano atualizado para {{plan}}.').replace(
+          '{{plan}}',
+          PLAN_LABELS[selectedPlan]
+        )
+      )
+      setPlanModalOpen(false)
+      setPlanTarget(null)
+    } catch (err) {
+      toast.error(t('adminExt.planUpdateError', 'Erro ao alterar plano'), {
+        description: err instanceof Error ? err.message : t('adminExt.tryAgain', 'Tente novamente.'),
+      })
+    } finally {
+      setUpdatingPlan(false)
+    }
+  }
+
   return (
     <div data-slot="admin-users-page" className="flex flex-col gap-6">
       <div className="flex flex-col gap-4 rounded-xl border border-border bg-surface-raised p-6">
@@ -149,12 +199,15 @@ export function AdminUsersPage() {
         ) : (
           <>
             <div className="overflow-x-auto rounded-lg border border-border">
-              <table className="w-full min-w-[600px] text-sm">
+              <table className="w-full min-w-[960px] text-sm">
                 <thead>
                   <tr className="border-b border-border bg-surface/50">
                     <th className="px-4 py-2 text-left font-medium text-foreground">{t('adminExt.email', 'Email')}</th>
                     <th className="px-4 py-2 text-left font-medium text-foreground">{t('adminExt.role', 'Papel')}</th>
                     <th className="px-4 py-2 text-left font-medium text-foreground">{t('adminExt.plan', 'Plano')}</th>
+                    <th className="px-4 py-2 text-left font-medium text-foreground">{t('adminExt.trialCol', 'Trial')}</th>
+                    <th className="px-4 py-2 text-left font-medium text-foreground">{t('adminExt.paymentsCol', 'Pagamentos')}</th>
+                    <th className="px-4 py-2 text-left font-medium text-foreground">{t('adminExt.lastPaidCol', 'Último pago')}</th>
                     <th className="px-4 py-2 text-left font-medium text-foreground">{t('adminExt.registration', 'Cadastro')}</th>
                     <th className="px-4 py-2 text-right font-medium text-foreground">{t('adminExt.actions', 'Ações')}</th>
                   </tr>
@@ -162,23 +215,71 @@ export function AdminUsersPage() {
                 <tbody>
                   {users.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-4 py-8 text-center text-foreground-subtle">
+                      <td colSpan={8} className="px-4 py-8 text-center text-foreground-subtle">
                         {t('adminExt.noUsersFound', 'Nenhum usuário encontrado.')}
                       </td>
                     </tr>
                   ) : (
-                    users.map((user) => (
+                    users.map((user) => {
+                      const plan = user.subscription_plan as SubscriptionPlan
+                      const trialLabel =
+                        user.trial_active && user.trial_ends_at
+                          ? `${t('adminExt.trialUntilShort', 'Até')} ${formatDate(user.trial_ends_at)}`
+                          : '—'
+                      const paymentsLabel = `${user.billing_fulfilled_count ?? 0} ok · ${user.billing_sessions_total ?? 0} ${t('adminExt.sessionsShort', 'sessões')}`
+                      const lastPaid =
+                        user.last_fulfilled_payment_at != null
+                          ? new Date(user.last_fulfilled_payment_at).toLocaleString('pt-BR', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
+                          : '—'
+                      return (
                       <tr key={user.id} className="border-b border-border last:border-0">
                         <td className="max-w-[180px] truncate px-4 py-2 font-medium" title={user.email}>
                           {user.email}
                         </td>
                         <td className="px-4 py-2">
-                          <Badge variant={user.role === 'ADMIN' ? 'default' : 'secondary'} className="text-xs">
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
+                              user.role === 'ADMIN'
+                                ? 'bg-red-500/15 text-red-600 dark:text-red-400'
+                                : 'bg-muted text-muted-foreground'
+                            )}
+                          >
+                            {user.role === 'ADMIN' && <ShieldCheck className="size-3" />}
                             {getRoleLabels(t)[user.role]}
-                          </Badge>
+                          </span>
                         </td>
-                        <td className="px-4 py-2 text-foreground-subtle">{user.subscription_plan}</td>
-                        <td className="px-4 py-2 text-foreground-subtle whitespace-nowrap">
+                        <td className="px-4 py-2">
+                          <button
+                            type="button"
+                            onClick={() => openPlanModal(user)}
+                            className={cn(
+                              'rounded-full px-2 py-0.5 text-xs font-medium transition-opacity hover:opacity-70',
+                              PLAN_COLORS[plan] ?? 'bg-muted text-muted-foreground'
+                            )}
+                            title={t('adminExt.changePlanHint', 'Clique para alterar o plano')}
+                          >
+                            {PLAN_LABELS[plan] ?? user.subscription_plan}
+                          </button>
+                        </td>
+                        <td className="max-w-[130px] px-4 py-2 text-xs text-foreground-subtle" title={user.trial_ends_at ?? undefined}>
+                          {user.trial_active ? (
+                            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-700 dark:text-emerald-400">
+                              {trialLabel}
+                            </span>
+                          ) : (
+                            trialLabel
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-2 text-xs text-foreground-subtle">{paymentsLabel}</td>
+                        <td className="whitespace-nowrap px-4 py-2 text-xs text-foreground-subtle">{lastPaid}</td>
+                        <td className="whitespace-nowrap px-4 py-2 text-foreground-subtle">
                           {user.created_at ? formatDate(user.created_at) : '—'}
                         </td>
                         <td className="px-4 py-2 text-right">
@@ -203,7 +304,8 @@ export function AdminUsersPage() {
                           )}
                         </td>
                       </tr>
-                    ))
+                      )
+                    })
                   )}
                 </tbody>
               </table>
@@ -268,6 +370,58 @@ export function AdminUsersPage() {
           >
             {deleting ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
             {t('llmGen.delete', 'Excluir')}
+          </Button>
+        </DialogFooter>
+      </Dialog>
+
+      <Dialog
+        open={planModalOpen}
+        onOpenChange={(open) => {
+          setPlanModalOpen(open)
+          if (!open) setPlanTarget(null)
+        }}
+        title={t('adminExt.changePlanTitle', 'Alterar plano')}
+        description={
+          planTarget
+            ? t('adminExt.changePlanDesc', 'Novo plano para {{email}}.').replace('{{email}}', planTarget.email)
+            : ''
+        }
+        preventCloseOnLoading={true}
+        loading={updatingPlan}
+      >
+        <DialogContent>
+          <div className="grid grid-cols-2 gap-2">
+            {PLANS.map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setSelectedPlan(p)}
+                className={cn(
+                  'rounded-lg border px-4 py-3 text-left text-sm font-medium transition-all',
+                  selectedPlan === p
+                    ? 'border-brand bg-brand/10 text-foreground'
+                    : 'border-border text-muted-foreground hover:border-brand/50 hover:text-foreground'
+                )}
+              >
+                <span className={cn('inline-block rounded-full px-2 py-0.5 text-xs font-medium', PLAN_COLORS[p])}>
+                  {PLAN_LABELS[p]}
+                </span>
+              </button>
+            ))}
+          </div>
+        </DialogContent>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => setPlanModalOpen(false)} disabled={updatingPlan}>
+            {t('common.cancel', 'Cancelar')}
+          </Button>
+          <Button
+            type="button"
+            onClick={() => void handleConfirmPlan()}
+            disabled={updatingPlan || (planTarget !== null && selectedPlan === (planTarget.subscription_plan as SubscriptionPlan))}
+            className="gap-2"
+          >
+            {updatingPlan ? <Loader2 className="size-4 animate-spin" /> : null}
+            {t('common.save', 'Guardar')}
           </Button>
         </DialogFooter>
       </Dialog>

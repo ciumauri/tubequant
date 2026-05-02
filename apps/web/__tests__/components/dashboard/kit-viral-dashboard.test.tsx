@@ -525,9 +525,9 @@ describe('KitViralDashboard', () => {
       expect(brollCell).toBeInTheDocument();
       const row = brollCell.closest('tr');
       expect(row).toBeInTheDocument();
-      const copyBtn = row?.querySelector('button');
+      const copyBtn = within(row as HTMLElement).getByRole('button', { name: /Prompt imagem/i });
       expect(copyBtn).toBeInTheDocument();
-      fireEvent.click(copyBtn!);
+      fireEvent.click(copyBtn);
       await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalled());
     });
 

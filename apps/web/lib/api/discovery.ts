@@ -4,6 +4,32 @@
 import { getApiBaseUrl } from './config';
 import { getStoredToken } from './auth';
 
+/** FastAPI pode devolver `detail` como string, lista de erros de validação ou objeto. */
+function stringifyApiDetail(detail: unknown): string {
+  if (detail == null) return '';
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item === 'object' && 'msg' in item) {
+          return String((item as { msg?: unknown }).msg ?? '');
+        }
+        try {
+          return JSON.stringify(item);
+        } catch {
+          return '';
+        }
+      })
+      .filter((s) => s.length > 0)
+      .join('; ');
+  }
+  if (typeof detail === 'object' && detail !== null && 'msg' in detail) {
+    return String((detail as { msg?: unknown }).msg ?? '');
+  }
+  return '';
+}
+
 export interface ChannelResult {
   channel_id: string;
   title: string;
@@ -25,6 +51,7 @@ export interface NicheResult {
 export async function searchChannels(params: {
   q: string;
   min_subscribers?: number;
+  max_subscribers?: number;
   country?: string;
   max_results?: number;
 }): Promise<ChannelResult[]> {
@@ -36,6 +63,9 @@ export async function searchChannels(params: {
   if (params.min_subscribers) searchParams.set('min_subscribers', params.min_subscribers.toString());
   if (params.country) searchParams.set('country', params.country);
   if (params.max_results) searchParams.set('max_results', params.max_results.toString());
+  if (typeof params.max_subscribers === 'number' && !Number.isNaN(params.max_subscribers)) {
+    searchParams.set('max_subscribers', String(params.max_subscribers));
+  }
 
   const response = await fetch(`${getApiBaseUrl()}/api/discovery/search?${searchParams}`, {
     headers: { Authorization: `Bearer ${token}` },
@@ -45,22 +75,30 @@ export async function searchChannels(params: {
     let errorMessage = 'Erro na busca de canais';
     try {
       const error = await response.json();
-      const errorDetail = error.detail || error.message || errorMessage;
-      
+      const fromDetail = stringifyApiDetail(error.detail);
+      const fromMessage = typeof error.message === 'string' ? error.message : '';
+      const errorDetail = (fromDetail || fromMessage || errorMessage).trim() || errorMessage;
+      const lower = errorDetail.toLowerCase();
+
+      if (response.status === 401) {
+        throw new Error('Sessão expirada ou não autorizado. Faça login novamente.');
+      }
+
       // Tratar especificamente erro de API key não configurada
-      if (errorDetail.includes('API key do YouTube não configurada')) {
+      if (lower.includes('api key do youtube não configurada')) {
         return []; // Retornar array vazio em vez de lançar erro
       }
-      
+
       // Tratar especificamente erro de quota do YouTube
-      if (errorDetail.includes('quota') || errorDetail.includes('exceeded')) {
+      if (lower.includes('quota') || lower.includes('exceeded')) {
         errorMessage = 'Limite diário da API do YouTube atingido. Tente novamente amanhã ou use termos de busca mais específicos.';
         // Para erros de quota, retornar array vazio em vez de lançar erro
         return [];
       } else {
         errorMessage = errorDetail;
       }
-    } catch {
+    } catch (e) {
+      if (e instanceof Error && e.message.startsWith('Sessão expirada')) throw e;
       errorMessage = `Erro ${response.status}: ${response.statusText}`;
     }
     throw new Error(errorMessage);
@@ -81,22 +119,27 @@ export async function getNiches(): Promise<NicheResult[]> {
     let errorMessage = 'Erro ao buscar nichos';
     try {
       const error = await response.json();
-      const errorDetail = error.detail || error.message || errorMessage;
-      
-      // Tratar especificamente erro de API key não configurada
-      if (errorDetail.includes('API key do YouTube não configurada')) {
-        return []; // Retornar array vazio em vez de lançar erro
+      const fromDetail = stringifyApiDetail(error.detail);
+      const fromMessage = typeof error.message === 'string' ? error.message : '';
+      const errorDetail = (fromDetail || fromMessage || errorMessage).trim() || errorMessage;
+      const lower = errorDetail.toLowerCase();
+
+      if (response.status === 401) {
+        throw new Error('Sessão expirada ou não autorizado. Faça login novamente.');
       }
-      
-      // Tratar especificamente erro de quota do YouTube
-      if (errorDetail.includes('quota') || errorDetail.includes('exceeded')) {
+
+      if (lower.includes('api key do youtube não configurada')) {
+        return [];
+      }
+
+      if (lower.includes('quota') || lower.includes('exceeded')) {
         errorMessage = 'Limite diário da API do YouTube atingido. Tente novamente amanhã.';
-        // Para erros de quota, retornar array vazio em vez de lançar erro
         return [];
       } else {
         errorMessage = errorDetail;
       }
-    } catch {
+    } catch (e) {
+      if (e instanceof Error && e.message.startsWith('Sessão expirada')) throw e;
       errorMessage = `Erro ${response.status}: ${response.statusText}`;
     }
     throw new Error(errorMessage);
@@ -124,18 +167,24 @@ export async function getRecommendations(params: {
     let errorMessage = 'Erro ao buscar recomendações';
     try {
       const error = await response.json();
-      const errorDetail = error.detail || error.message || errorMessage;
+      const fromDetail = stringifyApiDetail(error.detail);
+      const fromMessage = typeof error.message === 'string' ? error.message : '';
+      const errorDetail = (fromDetail || fromMessage || errorMessage).trim() || errorMessage;
+      const lower = errorDetail.toLowerCase();
 
-      // API key não configurada: retornar array vazio para exibir estado vazio na UI
-      if (typeof errorDetail === 'string' && errorDetail.includes('API key do YouTube não configurada')) {
+      if (response.status === 401) {
+        throw new Error('Sessão expirada ou não autorizado. Faça login novamente.');
+      }
+
+      if (lower.includes('api key do youtube não configurada')) {
         return [];
       }
-      // Tratar especificamente erro de quota do YouTube
-      if (errorDetail.includes('quota') || errorDetail.includes('exceeded')) {
+      if (lower.includes('quota') || lower.includes('exceeded')) {
         return [];
       }
       errorMessage = errorDetail;
-    } catch {
+    } catch (e) {
+      if (e instanceof Error && e.message.startsWith('Sessão expirada')) throw e;
       errorMessage = `Erro ${response.status}: ${response.statusText}`;
     }
     throw new Error(errorMessage);

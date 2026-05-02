@@ -7,7 +7,11 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml ./
 COPY apps/web/package.json ./apps/web/
 COPY tsconfig.json ./
-RUN pnpm install --frozen-lockfile
+# Mitiga falhas de rede/DNS no download do registry durante o build
+RUN pnpm config set fetch-retries 10 && \
+    pnpm config set fetch-retry-mintimeout 20000 && \
+    pnpm config set network-timeout 600000
+RUN pnpm install --frozen-lockfile || (sleep 30 && pnpm install --frozen-lockfile) || (sleep 60 && pnpm install --frozen-lockfile)
 
 FROM base AS builder
 WORKDIR /app

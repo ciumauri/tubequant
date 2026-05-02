@@ -30,6 +30,8 @@ import {
   Wrench,
   Film,
   LayoutList,
+  Wallet,
+  Receipt,
 } from 'lucide-react';
 import { Link } from '@/components/link';
 import { usePathname } from 'next/navigation';
@@ -48,10 +50,10 @@ const navGroupsBase: NavGroupBase[] = [
   {
     groupKey: 'creator',
     items: [
+      { icon: LayoutDashboard, page: 'dashboard' },
       { icon: Rocket, page: 'my-launches' },
       { icon: BarChart2, page: 'keyword-analyzer' },
       { icon: Compass, page: 'niches' },
-      { icon: LayoutDashboard, page: 'dashboard' },
       { icon: Compass, page: 'explore-niches' },
       { icon: TrendingUp, page: 'channel-stats' },
       { icon: BarChart3, page: 'insights' },
@@ -87,8 +89,10 @@ const adminNavGroupBase: NavGroupBase = {
   groupKey: 'admin',
   items: [
     { icon: Shield, page: 'admin-users' },
+    { icon: Receipt, page: 'admin-payments' },
     { icon: LayoutList, page: 'admin-modules' },
-    { icon: Film, page: 'admin-video' },
+    { icon: Film, page: 'admin-config' },
+    { icon: Wallet, page: 'admin-gateways' },
   ],
 };
 
@@ -116,8 +120,10 @@ const PAGE_ROUTES: Record<PageId, string> = {
   help: '/dashboard/help',
   'admin-scrapers': '/dashboard/admin-scrapers',
   'admin-users': '/dashboard/admin-users',
+  'admin-payments': '/dashboard/admin-payments',
   'admin-modules': '/dashboard/admin-modules',
-  'admin-video': '/dashboard/admin-video',
+  'admin-config': '/dashboard/admin-config',
+  'admin-gateways': '/dashboard/admin-gateways',
   settings: '/dashboard/settings',
   'llm-configs': '/dashboard/settings',
   billing: '/dashboard/billing',

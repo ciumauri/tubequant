@@ -289,6 +289,7 @@ export default function DiscoveryPage() {
                   <img
                     src={channel.thumbnail_url}
                     alt={channel.title}
+                    referrerPolicy="no-referrer"
                     className="h-16 w-16 rounded-lg object-cover"
                     onError={(e) => {
                       e.currentTarget.src = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="64" height="64"%3E%3Crect width="64" height="64" fill="%23ddd"/%3E%3Ctext x="50%25" y="50%25" text-anchor="middle" dy=".3em"%3ENo Img%3C/text%3E%3C/svg%3E'

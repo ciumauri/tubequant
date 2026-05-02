@@ -42,6 +42,8 @@ import {
   type ScriptEngineByokOption,
   type ScriptEngineOptionsResponse,
 } from '@/lib/api/starter';
+import { createLaunchFromChannelUrlLikeDiscovery } from '@/lib/utils/bootstrap-launch-from-channel-model';
+import { DAY1_OUTLIER_FAVORITES_REQUIRED } from '@/lib/utils/niche-video-modeling';
 
 /** Frase para overlay: sempre máx. 4 palavras (fonte única Meu Lançamento → Kit Viral). Nunca usar título longo. */
 function toShortOverlay(text: string | undefined, maxWords = 4): string {
@@ -531,7 +533,7 @@ function Day1ValidationStepper({
 }) {
   const alertViewed = validationProgress?.alert_viewed ?? false;
   const searchesOk = (validationProgress?.keyword_favorites_count ?? 0) >= 3;
-  const favoritesOk = (validationProgress?.favorites_count ?? 0) >= 3;
+  const favoritesOk = (validationProgress?.favorites_count ?? 0) >= DAY1_OUTLIER_FAVORITES_REQUIRED;
 
   return (
     <div className="mt-4 space-y-4 rounded-lg border border-border bg-muted/20 p-4">
@@ -607,8 +609,12 @@ function Day1ValidationStepper({
             {t('myLaunchExt.day1Task3Title', '1.3 Salvar Outliers')}
           </p>
           <p className="mt-0.5 text-sm text-foreground-subtle">
-            {t('myLaunchExt.day1Task3Desc', 'Favorite pelo menos 3 vídeos com selo 🔥 OUTLIER.')} (
-            {validationProgress?.favorites_count ?? 0}/3).{' '}
+            {t(
+              'myLaunchExt.day1Task3Desc',
+              `Favorite pelo menos ${DAY1_OUTLIER_FAVORITES_REQUIRED} vídeos com selo 🔥 OUTLIER.`
+            )}{' '}
+            (
+            {validationProgress?.favorites_count ?? 0}/{DAY1_OUTLIER_FAVORITES_REQUIRED}).{' '}
             <button type="button" onClick={onProgressChange} className="text-brand hover:underline">
               {t('myLaunchExt.refreshProgress', 'Atualizar')}
             </button>
@@ -655,6 +661,7 @@ function MyLaunchPageContent() {
   const [isResettingLaunch, setIsResettingLaunch] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [newLaunchName, setNewLaunchName] = useState('');
+  const [newLaunchChannel, setNewLaunchChannel] = useState('');
   const [newLaunchTargetMarket, setNewLaunchTargetMarket] = useState<'BR' | 'GLOBAL'>('BR');
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -1014,6 +1021,7 @@ function MyLaunchPageContent() {
 
   const handleCreateNewLaunch = () => {
     setNewLaunchName('');
+    setNewLaunchChannel('');
     setCreateModalOpen(true);
   };
 
@@ -1049,14 +1057,24 @@ function MyLaunchPageContent() {
   const handleConfirmCreateNewLaunch = async () => {
     setIsResettingLaunch(true);
     try {
-      const newLaunch = await createLaunch({
-        name: newLaunchName.trim() || undefined,
-        target_market: newLaunchTargetMarket,
-        script_locale: newLaunchTargetMarket === 'GLOBAL' ? 'en-US' : 'pt-BR',
-      });
+      const channel = newLaunchChannel.trim();
+      let launchId: string;
+      if (channel) {
+        const r = await createLaunchFromChannelUrlLikeDiscovery(channel, {
+          name: newLaunchName.trim() || undefined,
+          target_market: newLaunchTargetMarket,
+        });
+        launchId = r.launchId;
+      } else {
+        const newLaunch = await createLaunch({
+          name: newLaunchName.trim() || undefined,
+          target_market: newLaunchTargetMarket,
+        });
+        launchId = newLaunch.id;
+      }
       toast.success(t('myLaunchExt.launchCreated', 'Lançamento criado!'));
       setCreateModalOpen(false);
-      router.push(`/dashboard/my-launch?launch_id=${newLaunch.id}`);
+      router.push(`/dashboard/my-launch?launch_id=${launchId}`);
     } catch (e) {
       if (e instanceof LaunchLimitError) {
         setCreateModalOpen(false);
@@ -1954,7 +1972,7 @@ function MyLaunchPageContent() {
                       isDay1Niche &&
                       (vp?.alert_viewed ?? false) &&
                       (vp?.keyword_favorites_count ?? 0) >= 3 &&
-                      (vp?.favorites_count ?? 0) >= 3;
+                      (vp?.favorites_count ?? 0) >= DAY1_OUTLIER_FAVORITES_REQUIRED;
                     const canCompleteDay2Choice = isDay2Niche && hasNicheChosen;
                     return (
                       <div
@@ -3701,12 +3719,29 @@ function MyLaunchPageContent() {
         title={t('myLaunchExt.createNewLaunch', 'Criar novo lançamento')}
         description={t(
           'myLaunchExt.createNewLaunchDesc',
-          'Dê um nome ao seu lançamento para identificá-lo depois.'
+          'Crie um lançamento vazio ou informe um canal para importar nicho e otimizador automaticamente.'
         )}
         loading={isResettingLaunch}
         preventCloseOnLoading
       >
         <div className="space-y-4">
+          <div>
+            <label
+              htmlFor="launch-channel-my"
+              className="block text-sm font-medium text-foreground mb-1"
+            >
+              {t('myLaunchExt.launchChannelOptional', 'Canal do YouTube (opcional)')}
+            </label>
+            <Input
+              id="launch-channel-my"
+              type="text"
+              placeholder={t('myLaunchExt.launchChannelPlaceholder', 'Ex: https://www.youtube.com/@CazeTV')}
+              value={newLaunchChannel}
+              onChange={(e) => setNewLaunchChannel(e.target.value)}
+              disabled={isResettingLaunch}
+              className="w-full"
+            />
+          </div>
           <div>
             <label
               htmlFor="launch-name-my"

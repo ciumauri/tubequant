@@ -110,6 +110,32 @@ describe('discovery API', () => {
       await expect(searchChannels({ q: 'test' })).rejects.toThrow('Invalid search')
     })
 
+    it('formata detail de validação FastAPI (array) sem estourar', async () => {
+      ;(fetch as jest.Mock).mockResolvedValueOnce({
+        ok: false,
+        status: 422,
+        statusText: 'Unprocessable Entity',
+        json: () =>
+          Promise.resolve({
+            detail: [{ type: 'missing', loc: ['query', 'q'], msg: 'Field required' }],
+          }),
+      })
+
+      await expect(searchChannels({ q: 'test' })).rejects.toThrow(/Field required/)
+    })
+
+    it('inclui max_subscribers na query quando informado', async () => {
+      ;(fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve([mockChannel]),
+      })
+
+      await searchChannels({ q: 'x', max_subscribers: 500000 })
+
+      const url = (fetch as jest.Mock).mock.calls[0][0] as string
+      expect(url).toContain('max_subscribers=500000')
+    })
+
     it('lança erro genérico quando response.json falha', async () => {
       ;(fetch as jest.Mock).mockResolvedValueOnce({
         ok: false,

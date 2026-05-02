@@ -275,6 +275,20 @@ def build_production_guide_pdf(
     story.append(Paragraph(_escape_para(title), ps.heading1))
     story.append(Paragraph(_escape_para(subtitle), ps.body))
     story.append(Spacer(1, 0.8 * cm))
+    story.append(
+        Paragraph(
+            _escape_para(
+                "Ritmo de edição (recomendado): evite cadência idêntica em todas as cenas (ex.: sempre "
+                "5s ou sempre 7s entre cortes), que tende a soar repetitiva. Prefira cortes em pausas "
+                "naturais ou após pontuação forte (. ! ?), variando a duração entre takes. No plano "
+                "visual, alterne tipo de movimento (corte seco, zoom lento, pan). O YouTube recompensa "
+                "retenção e satisfação do espectador — ritmo orgânico costuma funcionar melhor do que "
+                "um metrônomo visual constante."
+            ),
+            ps.body,
+        )
+    )
+    story.append(Spacer(1, 0.5 * cm))
 
     if sync_guide:
         col_widths = [w * cm for w in _COL_WIDTHS_CM]

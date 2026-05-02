@@ -17,6 +17,7 @@
     "unreadNotifications": "{{count}} unread notifications",
     "markAllRead": "Mark all as read",
     "clearAll": "Clear all",
+    "viewAll": "View all",
     "markAsRead": "Mark as read",
     "languageLabel": "Language",
     "language": {
@@ -484,6 +485,7 @@
     "tabHybridData": "Hybrid Data",
     "tabLLM": "LLM Settings",
     "tabAudio": "Audio (TTS)",
+    "cloneConfigSuffix": " (copy)",
     "saveChanges": "Save Changes",
     "emailNotifications": "Email Notifications",
     "emailNotificationsDesc": "Choose which emails you want to receive",
@@ -556,6 +558,10 @@
     "passwordCurrentPlaceholder": "Enter your current password",
     "passwordNewPlaceholder": "Enter the new password",
     "passwordChangedSuccess": "Password changed successfully."
+  },
+  "audioConfigs": {
+    "cloneConfig": "Duplicate configuration",
+    "cloneHint": "Copy loaded: adjust the name or model and save as a new configuration."
   },
   "pages": {
     "videos": {
@@ -831,7 +837,7 @@
       "exportCsv": "Export CSV",
       "noTitlesFound": "No titles found",
       "noTitlesWithFilters": "No titles found with the current filters",
-      "noTitlesHint": "Titles come from channels you added in Channel Tracker (viral videos). Use \"Refresh data\" on the Dashboard or wait for the next processing run.",
+      "noTitlesHint": "Titles come from channels you added in Channel Tracker (viral videos). Data updates automatically; if this is empty, wait for the next processing run.",
       "addChannelsHint": "Add channels in Channel Tracker to start seeing titles here.",
       "copyError": "Error copying",
       "copyTitle": "Copy title"
@@ -912,7 +918,20 @@
       "strategyGenerating": "Generating...",
       "strategyIdeas": "3 ideas mixing the topics",
       "strategySuccess": "3 strategy ideas generated!",
-      "badge2xAvg": "2x or more than list average"
+      "badge2xAvg": "2x or more than list average",
+      "createLaunchTitle": "Create a launch from this channel",
+      "createLaunchDesc": "Creates a launch under My Launches, adds the channel to the optimizer, suggests niche/subniche from the X-ray, and pre-fills Day 1 validation (without opening the standalone Script Generator). Scripts stay inside My Launch.",
+      "createLaunchCta": "Create launch",
+      "createLaunchWorking": "Creating…",
+      "createLaunchSuccess": "Launch created. Opening My Launch…",
+      "createLaunchNicheMatched": "Suggested niche: {{label}}.",
+      "createLaunchNicheMatchedShort": "Catalog niche applied to the launch.",
+      "createLaunchNicheManual": "Pick your niche in My Launch if no automatic match was found.",
+      "createLaunchNicheOpportunity": "Low text overlap with the catalog; we applied the top market-score niche: {{label}}. Adjust in My Launch if you prefer.",
+      "createLaunchLimit": "Your plan’s launch limit was reached.",
+      "createLaunchLimitDesc": "Archive an old launch or upgrade to unlock another slot.",
+      "createLaunchFromVideoCta": "Launch with this video",
+      "titleUseInLaunch": "Use in My Launch (Days 9–18), not the standalone generator."
     },
     "llm": {
       "noConfigTitle": "No LLM configuration",
@@ -1078,13 +1097,17 @@
         "subtitle": "Choose your plan and unlock more slots"
       },
       "admin-scrapers": {
-        "title": "Admin – Scrapers",
+        "title": "Scrapers",
         "subtitle": "Status and manual execution of scrapers"
       },
-      "admin-users": { "title": "Admin – Users", "subtitle": "System user management" },
-      "admin-video": {
-        "title": "Admin – Video",
-        "subtitle": "Where to render videos (local, RunPod Serverless, or Pod)"
+      "admin-users": { "title": "Users", "subtitle": "System user management" },
+      "admin-modules": {
+        "title": "Menu modules",
+        "subtitle": "Show or hide sidebar items (test mode or active)"
+      },
+      "admin-config": {
+        "title": "General settings",
+        "subtitle": "Render, stock, RunPod, and image generators"
       },
       "ajuda": { "title": "Help Center", "subtitle": "Everything you need to use TubeQuant" },
       "configuracoes": { "title": "Settings", "subtitle": "Customize your TubeQuant experience" },
@@ -1233,11 +1256,6 @@
       "wordLimitReferenceLine3": "~800 words ≈ ~5 min narration",
       "wordLimitReferenceNote": "Approximate values; speaking pace and editing change the final video length."
     },
-    "refreshSuccess": "Data updated",
-    "refreshSuccessDescription": "{{channels}} channel(s), {{videos}} video(s), {{outliers}} outlier(s) detected.",
-    "refreshError": "Error updating data",
-    "refreshing": "Updating…",
-    "refreshButton": "Refresh data",
     "scriptGenerated": "Script generated successfully!",
     "titlesGenerated": "Titles generated successfully!",
     "ideasGenerated": "Ideas generated successfully!",
@@ -1342,6 +1360,35 @@
     "searchByEmail": "Search by email",
     "allOption": "All",
     "deleteUserTitle": "Delete user"
+  },
+  "adminVideoPage": {
+    "pageTitle": "General settings (admin)",
+    "pageIntro": "Configure video automation, stock pipeline, RunPod, and image generation (e.g., Meta.ai).",
+    "tabsGroupLabel": "Video configuration sections",
+    "tabRender": "Video automation",
+    "tabStock": "Stock (B-roll)",
+    "tabMeta": "Image generation",
+    "tabRunpod": "Runpod"
+  },
+  "adminImagesTab": {
+    "saveButton": "Save to database",
+    "saving": "Saving…",
+    "saveSuccess": "Image settings saved."
+  },
+  "adminImageProviders": {
+    "title": "Image providers (Kit Viral)",
+    "description": "Enable/disable image generation providers. If disabled, the engine disappears from Kit Viral for all users.",
+    "loadError": "Failed to load image providers",
+    "saveSuccess": "Image providers settings saved.",
+    "saveError": "Failed to save image providers",
+    "cloudflareSource": "TubeQuant AI: ",
+    "geminiSource": "Gemini Pro: ",
+    "sourceDb": "database",
+    "sourceEnv": "environment",
+    "cloudflareLabel": "TubeQuant AI (Cloudflare Worker)",
+    "cloudflareHint": "Default (free) engine — requires CLOUDFLARE_IMAGE_WORKER_URL and CLOUDFLARE_IMAGE_WORKER_API_KEY.",
+    "geminiLabel": "Gemini Pro",
+    "geminiHint": "Requires eligible plan + user's Gemini API key (LLM Settings)."
   },
   "adminVideoRender": {
     "title": "Video rendering (JSON → MP4)",
@@ -1613,6 +1660,8 @@
     "updateConfig": "Update configuration",
     "addConfig": "Add configuration",
     "edit": "Edit",
+    "cloneConfig": "Duplicate configuration",
+    "cloneHint": "Copy loaded: adjust the name or model and save as a new configuration.",
     "delete": "Delete",
     "successRate": "Success rate",
     "withSuccess": "successful",
@@ -1782,6 +1831,7 @@
     "autoScoreLow": "Needs work (readability/contrast)",
     "autoScoreViral": "Viral Ready",
     "autoScorePotencial": "Potential (good performance)",
+    "autoScoreHintGroq": "Thumbnail analysis (Auto-Score: score, readability, critique) only appears if you add a Groq API key (BYOK) under LLM settings. All engines (including Meta AI) use Groq to audit the image after the text overlay; without a key, generation still works but this block stays hidden.",
     "strongPoints": "Strong points",
     "ctrValidatedByAI": "CTR validated by AI",
     "textFromCtrAdvisor": "Text for overlay (CTR Advisor)",
@@ -2178,12 +2228,28 @@
     "editLaunchDesc": "Change the name or other launch data.",
     "launchName": "Launch name",
     "launchNamePlaceholder": "E.g. Tech Channel",
+    "launchChannel": "YouTube channel (URL or @handle)",
+    "launchChannelOptional": "YouTube channel (optional)",
+    "launchChannelPlaceholder": "e.g. https://www.youtube.com/@CazeTV",
     "launchCreated": "Launch created!",
     "launchUpdated": "Launch updated!",
     "createError": "Error creating",
     "updateError": "Error updating",
-    "createNewLaunchDesc": "Give your launch a name to identify it later.",
+    "createNewLaunchDesc": "Create an empty launch (name and market) or add a channel to auto-import niche and optimizer data.",
     "createAndContinue": "Create and continue",
+    "day1StepperTitle": "Niche validation — 4 steps",
+    "day1Task1Title": "1.1 Prohibited niches guide",
+    "day1Task1Desc": "Avoid low-CPM niches:",
+    "markAlertViewed": "I read and understood",
+    "day1Task2Title": "1.2 Keyword research",
+    "day1Task2Desc": "Search for at least 3 terms in the Explorer.",
+    "day1Task3Title": "1.3 Save outliers",
+    "day1Task3Desc": "Favorite at least 6 videos with the 🔥 OUTLIER badge.",
+    "day1Task4Title": "1.4 Final decision",
+    "day1Task4Desc": "Choose a niche to generate the content plans.",
+    "goToExplorer": "Go to Explorer",
+    "selectNiche": "Select a niche",
+    "refreshProgress": "Refresh",
     "tooltipKeyword": "Enable to search trends directly in the American market and find high-CPM niches.",
     "tooltipScript": "Select 'English (US)' so the AI generates a script with native US slang and hooks."
   },
