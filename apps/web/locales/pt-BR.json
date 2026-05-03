@@ -125,8 +125,8 @@
       "subtitle": "Escolha o plano perfeito para sua jornada no YouTube",
       "mostPopular": "MAIS POPULAR",
       "starter": {
-        "name": "TubeQuant Starter",
-        "description": "Iniciantes: nichos, planos de conteúdo, vídeos em alta",
+        "name": "TubeQuant\nStarter",
+        "description": "1 Canal: iniciantes, nichos, planos de conteúdo, vídeos em alta",
         "price": "R$ 97",
         "period": "/mês",
         "trial": "7 dias grátis",
@@ -142,7 +142,7 @@
       },
       "periodMonthShort": " / mês",
       "creator": {
-        "name": "TubeQuant Creator",
+        "name": "TubeQuant\nCreator",
         "description": "3 canais: Brasil + internacional — o mais vendido para escalar receita",
         "price": "R$ 97",
         "period": "/mês",
@@ -157,7 +157,7 @@
         "cta": "Começar Agora"
       },
       "pro": {
-        "name": "TubeQuant \n Pro",
+        "name": "TubeQuant\nPro",
         "description": "CPM granular, comparação, projeções, perfeito para equipes e agências",
         "price": "R$ 147",
         "period": "/mês",

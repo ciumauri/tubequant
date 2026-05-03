@@ -28,10 +28,10 @@ export function ComparisonSection() {
   /** Matriz Starter / Creator / Pro vs concorrentes; preços via `payment-config`. */
   const plans = [
     {
-      name: t('landing.pricing.starter.name', 'TubeQuant Starter'),
+      name: t('landing.pricing.starter.name', 'TubeQuant\nStarter'),
       description: t(
         'landing.pricing.starter.description',
-        'Iniciantes: nichos, planos de conteúdo, vídeos em alta'
+        '1 Canal: iniciantes, nichos, planos de conteúdo, vídeos em alta'
       ),
       price: `${format('starter')}/mês`,
       priceNote: t('landing.pricing.starter.trial', '7 dias grátis'),
@@ -52,7 +52,7 @@ export function ComparisonSection() {
       ],
     },
     {
-      name: t('landing.pricing.creator.name', 'TubeQuant Creator'),
+      name: t('landing.pricing.creator.name', 'TubeQuant\nCreator'),
       description: t(
         'landing.pricing.creator.description',
         '3 canais: Brasil + gringa — escalar receita'
@@ -76,7 +76,7 @@ export function ComparisonSection() {
       ],
     },
     {
-      name: t('landing.pricing.pro.name', 'TubeQuant Pro'),
+      name: t('landing.pricing.pro.name', 'TubeQuant\nPro'),
       description: t(
         'landing.pricing.pro.description',
         'Avançado: CPM granular, comparação, projeções'
@@ -202,7 +202,7 @@ export function ComparisonSection() {
                       {t('landing.comparison.mostPopular', 'MAIS POPULAR')}
                     </div>
                   )}
-                  <h3 className="font-bold text-lg">{plan.name}</h3>
+                  <h3 className="whitespace-pre-line font-bold text-lg">{plan.name}</h3>
                   <p className="text-sm text-muted-foreground mb-2">{plan.description}</p>
                   <div className="text-2xl font-bold">{plan.price}</div>
                   {'priceNote' in plan && plan.priceNote && (

@@ -132,8 +132,8 @@
       "subtitle": "Elige el plan perfecto para tu viaje en YouTube",
       "mostPopular": "MÁS POPULAR",
       "starter": {
-        "name": "TubeQuant Starter",
-        "description": "Principiantes: nichos, planes de contenido, videos en tendencia",
+        "name": "TubeQuant\nStarter",
+        "description": "1 Canal: principiantes, nichos, planes de contenido, videos en tendencia",
         "price": "$47",
         "period": "/mes",
         "trial": "7 días gratis",
@@ -149,7 +149,7 @@
       },
       "periodMonthShort": " / mes",
       "creator": {
-        "name": "TubeQuant Creator",
+        "name": "TubeQuant\nCreator",
         "description": "3 canales: Brasil + internacional — el más vendido para escalar ingresos",
         "price": "$97",
         "period": "/mes",
@@ -164,7 +164,7 @@
         "cta": "Comenzar Ahora"
       },
       "pro": {
-        "name": "TubeQuant Pro",
+        "name": "TubeQuant\nPro",
         "description": "CPM granular, comparación, proyecciones, perfecto para equipos y agencias",
         "price": "$97",
         "period": "/mes",

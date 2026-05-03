@@ -42,10 +42,10 @@ export function PricingSection() {
   }[] = [
     {
       planId: 'starter',
-      name: t('landing.pricing.starter.name', 'TubeQuant Starter'),
+      name: t('landing.pricing.starter.name', 'TubeQuant\nStarter'),
       description: t(
         'landing.pricing.starter.description',
-        'Iniciantes: nichos, planos de conteúdo, vídeos em alta'
+        '1 Canal: iniciantes, nichos, planos de conteúdo, vídeos em alta'
       ),
       periodLabel: t('landing.pricing.periodMonthShort', '/ mês'),
       trial: t('landing.pricing.starter.trial', '7 dias grátis'),
@@ -63,7 +63,7 @@ export function PricingSection() {
     },
     {
       planId: 'creator',
-      name: t('landing.pricing.creator.name', 'TubeQuant Creator'),
+      name: t('landing.pricing.creator.name', 'TubeQuant\nCreator'),
       description: t(
         'landing.pricing.creator.description',
         '3 canais: Brasil + gringa, ideal para escalar receita'
@@ -84,7 +84,7 @@ export function PricingSection() {
     },
     {
       planId: 'pro',
-      name: t('landing.pricing.pro.name', 'TubeQuant Pro'),
+      name: t('landing.pricing.pro.name', 'TubeQuant\nPro'),
       description: t(
         'landing.pricing.pro.description',
         'Avançado: CPM granular, comparação, projeções'
@@ -243,7 +243,9 @@ export function PricingSection() {
                 ) : null}
 
                 <div className="mb-6 shrink-0 text-center">
-                  <h3 className="mb-2 text-2xl font-bold text-foreground">{plan.name}</h3>
+                  <h3 className="mb-2 whitespace-pre-line text-2xl font-bold text-foreground">
+                    {plan.name}
+                  </h3>
                   <p className="mb-4 text-muted-foreground">{plan.description}</p>
                   <Link
                     href="/login"
@@ -254,12 +256,6 @@ export function PricingSection() {
                   >
                     {plan.cta}
                   </Link>
-
-                  {'trial' in plan && plan.trial ? (
-                    <span className="mb-4 block text-sm font-medium text-primary">
-                      {plan.trial}
-                    </span>
-                  ) : null}
 
                   <div className="flex flex-col items-center">
                     {showAnnualUi ? (
@@ -287,6 +283,9 @@ export function PricingSection() {
                   </div>
                 </div>
 
+                {/*{'trial' in plan && plan.trial ? (
+                  <span className="mb-4 block text-sm font-medium text-primary">{plan.trial}</span>
+                {/*) : null}*/}
                 <div className="mb-8 min-h-0 flex-1 space-y-3">
                   {plan.features.map((feature, featureIndex) => (
                     <div key={featureIndex} className="flex items-start">
@@ -318,7 +317,7 @@ export function PricingSection() {
                 {competitorsPlan.cta}
               </div>
               <div className="flex items-baseline justify-center">
-                <span className="text-4xl font-bold text-foreground">{competitorsPlan.price}</span>
+                <span className="text-3xl font-bold text-foreground">{competitorsPlan.price}</span>
                 <span className="ml-1 text-muted-foreground">{competitorsPlan.period}</span>
               </div>
             </div>
