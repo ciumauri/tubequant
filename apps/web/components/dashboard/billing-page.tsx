@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { CreditCard, Loader2, Zap, Shield, Check } from 'lucide-react';
+import { CreditCard, Loader2, Zap, Shield, Check, Building2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import {
@@ -13,7 +13,10 @@ import {
   type PlanName,
   type BillingPaymentConfigDto,
 } from '@/lib/api/billing';
-import { formatAnnualFromMonthlyDot } from '@/lib/utils/plan-pricing-display';
+import {
+  formatAnnualFromMonthlyDot,
+  monthlyEquivalentFromAnnualTotalDot,
+} from '@/lib/utils/plan-pricing-display';
 import { BillingCheckoutMethodDialog } from '@/components/dashboard/billing-checkout-method-dialog';
 import { BillingMpPixFlow } from '@/components/dashboard/billing-mp-pix-flow';
 import { Link } from '@/components/link';
@@ -87,6 +90,13 @@ function normalizeSelfServePlanId(subscriptionPlan: string | undefined | null): 
   return p;
 }
 
+const ENTERPRISE_FEATURES = [
+  'billing.enterpriseFeatAlloc',
+  'billing.enterpriseFeatSecure',
+  'billing.enterpriseFeatSla',
+  'billing.enterpriseFeatIntegrations',
+] as const;
+
 export function BillingPage() {
   useLocale();
   const { user, refreshUser } = useAuth();
@@ -96,7 +106,7 @@ export function BillingPage() {
     useState<Record<PlanName, string>>(DEFAULT_PLAN_PRICES_BRL);
   const [pixFlow, setPixFlow] = useState<{ plan: PlanName; title: string } | null>(null);
   const [checkoutPlan, setCheckoutPlan] = useState<PlanRow | null>(null);
-  const [billingPeriod, setBillingPeriod] = useState<BillingInterval>('month');
+  const [billingPeriod, setBillingPeriod] = useState<BillingInterval>('year');
 
   const pixMpAvailable =
     !!paymentConfig?.pix?.enabled && paymentConfig.pix.provider === 'mercado_pago';
@@ -218,6 +228,24 @@ export function BillingPage() {
           <button
             type="button"
             className={cn(
+              'relative rounded-md px-4 py-1.5 pl-5 pr-4 text-sm font-medium transition-all',
+              billingPeriod === 'year'
+                ? 'bg-background text-foreground shadow-sm ring-1 ring-primary/35'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
+            onClick={() => setBillingPeriod('year')}
+          >
+            <span
+              className="pointer-events-none absolute -left-0.5 -top-2 z-10 -rotate-12 select-none rounded-md bg-primary px-1.5 py-0.5 text-[10px] font-bold leading-none text-primary-foreground shadow-md"
+              aria-hidden
+            >
+              {t('billing.yearlyDiscountBadge', '−20%')}
+            </span>
+            {t('billing.billingYearly', 'Anual')}
+          </button>
+          <button
+            type="button"
+            className={cn(
               'rounded-md px-4 py-1.5 text-sm font-medium transition-all',
               billingPeriod === 'month'
                 ? 'bg-background text-foreground shadow-sm'
@@ -226,18 +254,6 @@ export function BillingPage() {
             onClick={() => setBillingPeriod('month')}
           >
             {t('billing.billingMonthly', 'Mensal')}
-          </button>
-          <button
-            type="button"
-            className={cn(
-              'rounded-md px-4 py-1.5 text-sm font-medium transition-all',
-              billingPeriod === 'year'
-                ? 'bg-background text-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground'
-            )}
-            onClick={() => setBillingPeriod('year')}
-          >
-            {t('billing.billingYearly', 'Anual')}
           </button>
         </div>
       </div>
@@ -271,11 +287,15 @@ export function BillingPage() {
         {PLANS.map((plan) => {
           const monthlyDot = planPricesDot[plan.id];
           const annual = formatAnnualFromMonthlyDot(monthlyDot, 10);
-          const displayDot = billingPeriod === 'month' ? monthlyDot : (annual?.annualDot ?? monthlyDot);
-          const periodLabel =
-            billingPeriod === 'year'
-              ? t('billing.perYearShort', '/ ano')
-              : plan.period;
+          const equivMonthDot =
+            annual?.annualDot != null
+              ? monthlyEquivalentFromAnnualTotalDot(annual.annualDot)
+              : null;
+          const displayDot =
+            billingPeriod === 'month'
+              ? monthlyDot
+              : (equivMonthDot ?? annual?.annualDot ?? monthlyDot);
+          const periodLabel = plan.period;
           return (
             <div
               key={plan.id}
@@ -304,42 +324,6 @@ export function BillingPage() {
                 <h2 className="text-lg font-semibold text-foreground">{plan.name}</h2>
               </div>
 
-              <p className="mt-3 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                {formatPlanPriceBrl(displayDot)}
-                <span className="text-sm font-normal text-muted-foreground">{periodLabel}</span>
-              </p>
-              {billingPeriod === 'month' && annual ? (
-                <p className="mt-1 text-xs font-medium leading-snug text-emerald-600 dark:text-emerald-400">
-                  {t('billing.yearlyAnchor', 'ou {{annual}}/ano — ganhe 2 meses grátis')
-                    .replace('{{annual}}', annual.formatted)}
-                </p>
-              ) : null}
-              {billingPeriod === 'year' && annual ? (
-                <p className="mt-1 text-xs leading-snug text-muted-foreground">
-                  {t(
-                    'billing.yearlyEquivMonthly',
-                    'Equivale a {{monthly}}/mês — cobrança única anual.'
-                  ).replace('{{monthly}}', formatPlanPriceBrl(monthlyDot))}
-                </p>
-              ) : null}
-              <p className="mt-2 text-xs font-medium text-brand">{plan.slots}</p>
-              <p className="mt-2 line-clamp-4 text-xs leading-snug text-muted-foreground sm:text-sm">
-                {plan.copy}
-              </p>
-
-              {plan.features && plan.features.length > 0 ? (
-                <ul className="mt-3 flex-1 space-y-1.5">
-                  {plan.features.map((f, i) => (
-                    <li key={i} className="flex items-start gap-2 text-xs text-foreground sm:text-sm">
-                      <Check className="mt-0.5 size-3.5 shrink-0 text-brand sm:size-4" />
-                      <span className="leading-tight">{f}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <div className="flex-1" />
-              )}
-
               {(() => {
                 const cardTier = BILLING_CARD_TIER[plan.id];
                 const isCurrent = normalizedPlanId === plan.id;
@@ -367,9 +351,115 @@ export function BillingPage() {
                   </Button>
                 );
               })()}
+
+              <div className="mt-4">
+                {billingPeriod === 'year' ? (
+                  <p className="text-sm text-muted-foreground line-through decoration-muted-foreground/80">
+                    {formatPlanPriceBrl(monthlyDot)}
+                    <span className="font-normal">{plan.period}</span>
+                  </p>
+                ) : null}
+                <p className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+                  {formatPlanPriceBrl(displayDot)}
+                  <span className="text-sm font-normal text-muted-foreground">{periodLabel}</span>
+                </p>
+              </div>
+              {billingPeriod === 'year' && annual ? (
+                <p className="mt-1 text-xs leading-snug text-muted-foreground">
+                  {t(
+                    'billing.yearlyOneTimeCharge',
+                    'Total no pagamento: {{total}} (cobrança única anual).'
+                  ).replace('{{total}}', annual.formatted)}
+                </p>
+              ) : null}
+              <p className="mt-2 text-xs font-medium text-brand">{plan.slots}</p>
+              <p className="mt-2 line-clamp-4 text-xs leading-snug text-muted-foreground sm:text-sm">
+                {plan.copy}
+              </p>
+
+              {plan.features && plan.features.length > 0 ? (
+                <ul className="mt-3 flex-1 space-y-1.5">
+                  {plan.features.map((f, i) => (
+                    <li
+                      key={i}
+                      className="flex items-start gap-2 text-xs text-foreground sm:text-sm"
+                    >
+                      <Check className="mt-0.5 size-3.5 shrink-0 text-brand sm:size-4" />
+                      <span className="leading-tight">{f}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="flex-1" />
+              )}
             </div>
           );
         })}
+      </section>
+
+      <section
+        className="rounded-2xl border border-primary/30 bg-card bg-[radial-gradient(ellipse_at_top,rgba(59,130,246,0.14),transparent_55%)] p-6 shadow-[0_0_48px_-16px_rgba(59,130,246,0.2)] sm:p-8"
+        aria-labelledby="billing-enterprise-heading"
+      >
+        <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+            <div className="flex min-w-0 flex-1 items-start gap-3">
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-brand">
+                <Building2 className="size-6" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <h2
+                  id="billing-enterprise-heading"
+                  className="text-xl font-bold tracking-tight text-foreground sm:text-2xl"
+                >
+                  {t('billing.enterpriseTitle', 'Enterprise')}
+                </h2>
+                <p className="text-base font-semibold text-muted-foreground">
+                  {t('billing.enterpriseCustom', 'Sob consulta')}
+                </p>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  {t(
+                    'billing.enterpriseSubtitle',
+                    'Para agências, equipes e operações que precisam de slots, API e suporte alinhados ao seu volume.'
+                  )}
+                </p>
+              </div>
+            </div>
+            <Button
+              asChild
+              variant="outline"
+              size="lg"
+              className="w-full shrink-0 border-border/80 bg-background/60 px-6 font-semibold sm:w-auto sm:self-start"
+            >
+              <Link href="/contact">{t('billing.enterpriseContactBtn', 'Falar com vendas')}</Link>
+            </Button>
+          </div>
+
+          <div>
+            <p className="mb-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              {t('billing.enterpriseIncludes', 'Tudo no Pro, e mais:')}
+            </p>
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {ENTERPRISE_FEATURES.map((key) => (
+                <li key={key} className="flex items-start gap-2.5 text-sm text-foreground">
+                  <Check className="mt-0.5 size-4 shrink-0 text-brand" />
+                  <span className="leading-snug">
+                    {t(
+                      key,
+                      key === 'billing.enterpriseFeatAlloc'
+                        ? 'Créditos e slots sob medida'
+                        : key === 'billing.enterpriseFeatSecure'
+                          ? 'Modelos e dados com governança reforçada'
+                          : key === 'billing.enterpriseFeatSla'
+                            ? 'Suporte com SLA acordado'
+                            : 'Integrações e dados híbridos personalizados'
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
       </section>
 
       <footer className="rounded-xl border border-border/80 bg-muted/15 px-4 py-4 text-center card-neon">
