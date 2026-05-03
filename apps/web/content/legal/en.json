@@ -1,0 +1,235 @@
+{
+  "common": {
+    "backToHome": "Back to home"
+  },
+  "terms": {
+    "metaTitle": "Terms of Use | TubeQuant",
+    "metaDescription": "Terms and conditions for using the TubeQuant platform for YouTube analytics.",
+    "title": "Terms of Use",
+    "updated": "Last updated: May 3, 2026",
+    "sections": [
+      {
+        "heading": "1. Acceptance",
+        "paragraphs": [
+          "By accessing or using the TubeQuant website, apps, or services (“Services”), you acknowledge that you have read, understood, and agree to these Terms of Use and the Privacy Policy.",
+          "If you do not agree, you must not use the Services. Continued use after posted changes constitutes acceptance of the updated terms, as permitted by applicable law."
+        ]
+      },
+      {
+        "heading": "2. Description of the Services",
+        "paragraphs": [
+          "TubeQuant provides analytics tools, metrics, and related features for video platform content and performance (including, where applicable, public data or data you authorize). Features may vary by plan, region, or product updates.",
+          "The Services are provided “as is.” We make reasonable efforts toward availability but do not guarantee uninterrupted or error-free operation."
+        ]
+      },
+      {
+        "heading": "3. Account and eligibility",
+        "paragraphs": [
+          "Certain features may require an account, accurate information, and safeguarding your credentials. You are responsible for all activity under your account.",
+          "You must have legal capacity to contract in your jurisdiction. Minors may use the Services only with parental or guardian consent and supervision where required by law."
+        ]
+      },
+      {
+        "heading": "4. Acceptable use",
+        "paragraphs": [
+          "You may not use the Services unlawfully, infringe third-party rights, circumvent technical limits, reverse engineer except as permitted, distribute malware or spam, or overload infrastructure.",
+          "You must comply with third-party terms (e.g., video platforms and APIs). You are responsible for complying with policies applicable to data obtained through TubeQuant."
+        ]
+      },
+      {
+        "heading": "5. Plans, billing, and cancellation",
+        "paragraphs": [
+          "Subscriptions and payments, where offered, follow the terms shown at purchase and may be processed by payment partners.",
+          "Unless required otherwise by law or a specific offer, fees do not guarantee specific audience or revenue outcomes. Cancellations and refunds follow applicable consumer law and the rules stated at checkout."
+        ]
+      },
+      {
+        "heading": "6. Intellectual property",
+        "paragraphs": [
+          "The TubeQuant name, brand, layout, software, and proprietary content are protected. We grant you a limited, non-exclusive, revocable license to use the Services under these Terms.",
+          "Feedback you provide may be used to improve the product without obligation to compensate you, unless otherwise agreed in writing."
+        ]
+      },
+      {
+        "heading": "7. Limitation of liability",
+        "paragraphs": [
+          "To the fullest extent permitted by law, TubeQuant and its representatives are not liable for lost profits, indirect data loss, or consequential damages arising from use or inability to use the Services.",
+          "Estimates, rankings, and analyses are informational and do not guarantee future performance. Business decisions based on the Services are solely your responsibility."
+        ]
+      },
+      {
+        "heading": "8. Suspension and termination",
+        "paragraphs": [
+          "We may suspend or terminate access for violations of these Terms, security risks, or legal requirements. You may stop using the Services at any time, subject to data handling described in the Privacy Policy."
+        ]
+      },
+      {
+        "heading": "9. Governing law and venue",
+        "paragraphs": [
+          "For users in Brazil, these Terms are governed by the laws of Brazil. Consumer-law forums at the consumer’s domicile or otherwise provided by statute may apply.",
+          "For disputes with businesses or outside specific consumer contexts, the courts of São Paulo, State of São Paulo, Brazil, shall have jurisdiction, unless mandatory law provides otherwise."
+        ]
+      },
+      {
+        "heading": "10. Contact",
+        "paragraphs": [
+          "Questions about these Terms may be sent through the contact channel or institutional email published on the website."
+        ]
+      }
+    ]
+  },
+  "privacy": {
+    "metaTitle": "Privacy Policy | TubeQuant",
+    "metaDescription": "How TubeQuant collects, uses, and protects personal data in line with LGPD.",
+    "title": "Privacy Policy",
+    "updated": "Last updated: May 3, 2026",
+    "sections": [
+      {
+        "heading": "1. Who we are",
+        "paragraphs": [
+          "This Policy describes how we process personal data in the context of TubeQuant Services. Processing follows Brazil’s General Data Protection Law (Law No. 13.709/2018 — LGPD) and other applicable laws.",
+          "By using the Services, you acknowledge this Policy. See also our Cookies page for cookie-specific details."
+        ]
+      },
+      {
+        "heading": "2. Data we may collect",
+        "paragraphs": [
+          "Registration and account data: name, email, login identifiers, and preferences.",
+          "Usage data: logs, device, browser, approximate IP, pages viewed, and product interactions.",
+          "Billing-related data: payment information handled by processors under their policies.",
+          "Content and queries you voluntarily submit to use features."
+        ]
+      },
+      {
+        "heading": "3. Purposes and legal bases (LGPD)",
+        "paragraphs": [
+          "Providing the Services and performing contracts; complying with legal or regulatory obligations; legitimate interests (security, product improvement, aggregated metrics) where compatible with your rights;",
+          "Consent where required for specific purposes (e.g., certain communications or non-essential cookies), as indicated at collection."
+        ]
+      },
+      {
+        "heading": "4. Sharing",
+        "paragraphs": [
+          "We may share data with infrastructure, payment, analytics, and support providers under contracts and appropriate safeguards.",
+          "We may also disclose information when required by competent authorities or to protect rights, safety, and legal compliance."
+        ]
+      },
+      {
+        "heading": "5. International transfers",
+        "paragraphs": [
+          "Some vendors may be located outside Brazil. We implement safeguards compatible with LGPD, such as contractual clauses and assessments of protection levels."
+        ]
+      },
+      {
+        "heading": "6. Security and retention",
+        "paragraphs": [
+          "We apply technical and organizational measures proportionate to risk. No system is perfectly secure; please protect your password and devices.",
+          "We retain data as long as necessary for the stated purposes, dispute resolution, and legal obligations, deleting or anonymizing when appropriate."
+        ]
+      },
+      {
+        "heading": "7. Your rights",
+        "paragraphs": [
+          "Under LGPD, you may request confirmation of processing, access, correction, anonymization, portability, deletion of unnecessary data, information on sharing, and withdrawal of consent where applicable.",
+          "Use the contact channel on the website to exercise rights. We may request information to verify your identity."
+        ]
+      },
+      {
+        "heading": "8. Changes",
+        "paragraphs": [
+          "We may update this Policy. The date at the top reflects the current version. Material changes will be communicated through reasonable means when required."
+        ]
+      },
+      {
+        "heading": "9. Data protection officer (DPO)",
+        "paragraphs": [
+          "The DPO can be reached via the email or form listed on the LGPD or Contact page. Use the same channel for questions about data processing."
+        ]
+      }
+    ]
+  },
+  "lgpd": {
+    "metaTitle": "LGPD | TubeQuant",
+    "metaDescription": "Information about Brazil’s General Data Protection Law and your rights as a data subject at TubeQuant.",
+    "title": "LGPD — General Data Protection Law (Brazil)",
+    "updated": "Last updated: May 3, 2026",
+    "sections": [
+      {
+        "heading": "Commitment to LGPD",
+        "paragraphs": [
+          "TubeQuant processes personal data in accordance with Law No. 13.709/2018 (LGPD), respecting principles of purpose, adequacy, necessity, transparency, security, and accountability."
+        ]
+      },
+      {
+        "heading": "Data subject rights",
+        "paragraphs": [
+          "LGPD grants data subjects, among others: confirmation of processing; access to data; correction of incomplete, inaccurate, or outdated data;",
+          "anonymization, blocking, or deletion of unnecessary data or data processed unlawfully; portability to another provider;",
+          "deletion of personal data processed with consent, where applicable; information about entities with whom we share data;",
+          "information about the possibility of withholding consent and consequences; withdrawal of consent."
+        ]
+      },
+      {
+        "heading": "How to exercise your rights",
+        "paragraphs": [
+          "Submit a request through the official privacy or contact channel listed on the website. Include your full name, account email, and a clear description of your request.",
+          "We will respond within LGPD timelines. We may ask for proof of identity to prevent fraud."
+        ]
+      },
+      {
+        "heading": "Data protection officer (DPO)",
+        "paragraphs": [
+          "The DPO is the liaison between TubeQuant, data subjects, and Brazil’s National Data Protection Authority (ANPD). Contact details are available in the Contact or Privacy section of the website."
+        ]
+      },
+      {
+        "heading": "Supervisory authority",
+        "paragraphs": [
+          "If issues are not resolved directly with us, you may contact the ANPD according to procedures published at https://www.gov.br/anpd."
+        ]
+      }
+    ]
+  },
+  "cookies": {
+    "metaTitle": "Cookie Policy | TubeQuant",
+    "metaDescription": "How TubeQuant uses cookies and similar technologies.",
+    "title": "Cookie Policy",
+    "updated": "Last updated: May 3, 2026",
+    "sections": [
+      {
+        "heading": "What cookies are",
+        "paragraphs": [
+          "Cookies are small files stored on your browser or device that help remember preferences, maintain secure sessions, and understand how the service is used."
+        ]
+      },
+      {
+        "heading": "Types we may use",
+        "paragraphs": [
+          "Essential: required for basic operation (e.g., security, authentication, load balancing).",
+          "Preferences: language, theme, or saved settings.",
+          "Analytics and performance: aggregated usage metrics (may involve third parties per their policies).",
+          "Marketing: only where applicable and on an appropriate legal basis (e.g., consent)."
+        ]
+      },
+      {
+        "heading": "Managing cookies",
+        "paragraphs": [
+          "You can block or delete cookies in your browser settings. This may affect parts of the site (e.g., staying logged in).",
+          "Where required, we display banners or controls for consent to non-essential cookies."
+        ]
+      },
+      {
+        "heading": "Third parties",
+        "paragraphs": [
+          "Analytics, hosting, or payment tools may set their own cookies. See those providers’ policies for details."
+        ]
+      },
+      {
+        "heading": "Updates",
+        "paragraphs": [
+          "This policy may be updated. Check the date above. For personal data processing in general, see also the Privacy Policy."
+        ]
+      }
+    ]
+  }
+}
