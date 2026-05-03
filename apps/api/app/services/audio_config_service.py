@@ -19,7 +19,16 @@ AUDIO_PROVIDERS = {
     "aws_polly": {
         "display_name": "AWS Polly",
         "credentials_fields": ["access_key", "secret_key", "region"],
-        "voice_settings_fields": ["voice_id", "engine"],
+        "voice_settings_fields": [
+            "voice_id",
+            "engine",
+            "use_ssml",
+            "speech_rate",
+            "sentence_pause_ms",
+            "semicolon_pause_ms",
+            "comma_pause_ms",
+            "paragraph_pause_ms",
+        ],
     },
     "noiz_ai": {
         "display_name": "Noiz.ai",

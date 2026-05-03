@@ -10,6 +10,7 @@ import pytest
 from app.audio.domain import AudioProviderError
 from app.audio.infrastructure.providers.elevenlabs_provider import ElevenLabsProvider
 from app.audio.infrastructure.providers.aws_polly_provider import AWSPollyProvider
+from app.audio.infrastructure.providers.aws_polly_ssml import plain_text_to_ssml
 from app.audio.infrastructure.providers.noiz_ai_provider import NoizAIProvider
 
 
@@ -68,8 +69,50 @@ class TestElevenLabsProvider:
             )
 
 
+class TestAWSPollySSML:
+    """SSML Polly: pausas e ritmo."""
+
+    def test_plain_text_to_ssml_breaks_and_prosody(self):
+        ssml = plain_text_to_ssml(
+            "Olá. Segunda frase! E terceira?",
+            {},
+        )
+        assert ssml.startswith("<speak>")
+        assert "</speak>" in ssml
+        assert '<break time="450ms"/>' in ssml
+        assert "prosody" in ssml
+        assert "98%" in ssml
+
+    def test_plain_text_escapes_xml(self):
+        ssml = plain_text_to_ssml("Tom & Jerry.", {})
+        assert "&amp;" in ssml
+        assert "<speak>" in ssml
+
+
 class TestAWSPollyProvider:
     """Testes do AWSPollyProvider."""
+
+    @patch("boto3.client")
+    def test_generate_audio_uses_ssml_by_default(self, mock_client_cls):
+        mock_polly = MagicMock()
+        mock_stream = MagicMock()
+        mock_stream.read.return_value = b"fake"
+        mock_polly.synthesize_speech.return_value = {"AudioStream": mock_stream}
+        mock_client_cls.return_value = mock_polly
+
+        provider = AWSPollyProvider()
+        with tempfile.TemporaryDirectory() as tmp:
+            output_path = str(Path(tmp) / "n.mp3")
+            provider.generate_audio(
+                "Frase um. Frase dois.",
+                credentials={"access_key": "a", "secret_key": "s"},
+                settings={"voice_id": "Camila"},
+                output_path=output_path,
+            )
+            assert Path(output_path).read_bytes() == b"fake"
+            kw = mock_polly.synthesize_speech.call_args.kwargs
+            assert kw.get("TextType") == "ssml"
+            assert "<break" in kw.get("Text", "")
 
     def test_generate_audio_raises_without_credentials(self):
         """Levanta AudioProviderError sem access_key ou secret_key."""

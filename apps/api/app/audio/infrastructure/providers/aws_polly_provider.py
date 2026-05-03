@@ -10,6 +10,7 @@ from typing import Any
 
 from app.audio.domain import IAudioProvider, AudioProviderError
 from app.audio.utils import ensure_audio_output_dir
+from app.audio.infrastructure.providers.aws_polly_ssml import plain_text_to_ssml
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,11 @@ class AWSPollyProvider(IAudioProvider):
         voice_id = settings.get("voice_id") or DEFAULT_VOICE
         engine = settings.get("engine") or DEFAULT_ENGINE
         region = (credentials.get("region") or DEFAULT_REGION).strip()
+        # SSML com pausas explícitas melhora muito o ritmo em PT-BR vs. texto plano (Polly).
+        # Desative com voice_settings: { "use_ssml": false }
+        use_ssml = settings.get("use_ssml", True)
+        if isinstance(use_ssml, str):
+            use_ssml = use_ssml.lower() in ("1", "true", "yes", "on")
 
         try:
             import boto3
@@ -61,12 +67,23 @@ class AWSPollyProvider(IAudioProvider):
                 aws_secret_access_key=secret_key,
                 region_name=region,
             )
-            response = polly.synthesize_speech(
-                Text=text,
-                OutputFormat="mp3",
-                VoiceId=voice_id,
-                Engine=engine,
-            )
+            if use_ssml:
+                speech_body = plain_text_to_ssml(text, settings)
+                synth_kw: dict = {
+                    "Text": speech_body,
+                    "TextType": "ssml",
+                    "OutputFormat": "mp3",
+                    "VoiceId": voice_id,
+                    "Engine": engine,
+                }
+            else:
+                synth_kw = {
+                    "Text": text,
+                    "OutputFormat": "mp3",
+                    "VoiceId": voice_id,
+                    "Engine": engine,
+                }
+            response = polly.synthesize_speech(**synth_kw)
         except (ClientError, BotoCoreError) as e:
             logger.exception("AWS Polly error")
             msg = str(e)
