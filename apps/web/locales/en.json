@@ -140,9 +140,25 @@
         ],
         "cta": "Start Now"
       },
+      "periodMonthShort": " / month",
+      "creator": {
+        "name": "TubeQuant Creator",
+        "description": "3 channels: Brazil + international — our best seller to scale revenue",
+        "price": "$97",
+        "period": "/month",
+        "features": [
+          "Everything from Starter",
+          "3 channels (Brazil + international)",
+          "Creator tools and Suno Master Studio",
+          "Priority support",
+          "Ideal to validate and grow multiple channels",
+          "International slot and USD monetization"
+        ],
+        "cta": "Start Now"
+      },
       "pro": {
         "name": "TubeQuant Pro",
-        "description": "Advanced: granular CPM, comparison, projections",
+        "description": "Granular CPM, comparison, projections, perfect for teams and agencies",
         "price": "$97",
         "period": "/month",
         "features": [
@@ -475,7 +491,14 @@
     "mostPopular": "MOST POPULAR",
     "choosePlan": "Subscribe",
     "securePayment": "Secure payment processed by Stripe.",
-    "checkoutError": "Error creating checkout"
+    "checkoutError": "Error creating checkout",
+    "billingPeriodIntro": "Pay monthly or upfront for the year with discount (10× the monthly price).",
+    "billingPeriodAria": "Billing period",
+    "billingMonthly": "Monthly",
+    "billingYearly": "Yearly",
+    "yearlyDiscountBadge": "−20%",
+    "billedYearlyShort": "Annual billing",
+    "yearlyOneTimeCharge": "Total charged at checkout: {{total}} (one-time annual payment)."
   },
   "settings": {
     "tabProfile": "Profile",

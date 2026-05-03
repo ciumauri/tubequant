@@ -66,7 +66,7 @@ export function PricingSection() {
       name: t('landing.pricing.creator.name', 'TubeQuant Creator'),
       description: t(
         'landing.pricing.creator.description',
-        '3 canais: Brasil + gringa — o mais vendido para escalar receita'
+        '3 canais: Brasil + gringa, ideal para escalar receita'
       ),
       periodLabel: t('landing.pricing.periodMonthShort', '/ mês'),
       color: 'border-primary',
@@ -245,10 +245,6 @@ export function PricingSection() {
                 <div className="mb-6 shrink-0 text-center">
                   <h3 className="mb-2 text-2xl font-bold text-foreground">{plan.name}</h3>
                   <p className="mb-4 text-muted-foreground">{plan.description}</p>
-                  {'trial' in plan && plan.trial ? (
-                    <span className="mb-4 block text-sm font-medium text-primary">{plan.trial}</span>
-                  ) : null}
-
                   <Link
                     href="/login"
                     className={cn(
@@ -259,13 +255,15 @@ export function PricingSection() {
                     {plan.cta}
                   </Link>
 
-                  <div className="flex flex-col items-center">
+                  {'trial' in plan && plan.trial ? (
+                    <span className="mb-4 block text-sm font-medium text-primary">
+                      {plan.trial}
+                    </span>
+                  ) : null}
 
+                  <div className="flex flex-col items-center">
                     {showAnnualUi ? (
                       <>
-                        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                          {t('billing.billedYearlyShort', 'Cobrança anual')}
-                        </p>
                         <p className="mt-1 text-sm text-muted-foreground line-through decoration-muted-foreground/80">
                           {format(plan.planId)}
                           <span className="font-normal">{plan.periodLabel}</span>

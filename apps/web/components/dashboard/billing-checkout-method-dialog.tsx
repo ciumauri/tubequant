@@ -30,9 +30,7 @@ export function BillingCheckoutMethodDialog({
 }: BillingCheckoutMethodDialogProps) {
   const priceLabel = formatPlanPriceBrl(amountDot);
   const periodLabel =
-    billingInterval === 'year'
-      ? t('billing.perYear', '/ ano')
-      : t('billing.perMonth', '/ mês');
+    billingInterval === 'year' ? t('billing.perYear', '/ ano') : t('billing.perMonth', '/ mês');
 
   return (
     <Dialog
