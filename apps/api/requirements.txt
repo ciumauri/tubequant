@@ -68,6 +68,12 @@ stripe>=8.0.0
 # Image processing (Motor E + MoviePy; igual video_editing_api para evitar ANTIALIAS)
 Pillow==9.5.0
 
+# Kokoro-82M TTS (local, CPU/GPU) — no Docker: apt install espeak-ng (ver Dockerfile)
+kokoro>=0.9.4
+soundfile>=0.12.0
+# Misaki (inglês, lang_code a/b): spaCy + modelo en_core_web_sm (ver Dockerfile)
+spacy>=3.7.0,<4.0.0
+
 # Áudio/Vídeo: concatenação e render (narração em chunks, Engine de Vídeo)
 imageio-ffmpeg>=0.4.9
 moviepy==1.0.3

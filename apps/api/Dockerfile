@@ -13,6 +13,7 @@ RUN apt-get update && apt-get install -y \
     curl \
     wget \
     gnupg \
+    espeak-ng \
     ffmpeg \
     pkg-config \
     libavformat-dev \
@@ -37,7 +38,9 @@ RUN mkdir -p /opt/ms-playwright \
     && python -m playwright install --with-deps chromium
 
 # NLTK punkt (sentence splitting) — evita download em runtime
-RUN python -c "import nltk; nltk.download('punkt', quiet=True); nltk.download('punkt_tab', quiet=True)"
+# spaCy en_core_web_sm: exigido por Misaki/Kokoro para inglês (lang_code=a, b)
+RUN python -c "import nltk; nltk.download('punkt', quiet=True); nltk.download('punkt_tab', quiet=True)" \
+    && python -m spacy download en_core_web_sm
 
 # Baixar modelo Whisper base (cache para primeira execução)
 RUN python -c "import whisper; whisper.load_model('base')" || echo "Whisper será baixado no primeiro uso"

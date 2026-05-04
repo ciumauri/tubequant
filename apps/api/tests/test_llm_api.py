@@ -116,8 +116,9 @@ class TestScriptEngineByokLabels:
 class TestLLMProviders:
     """Testes para endpoints de provedores LLM."""
     
+    @patch('app.api.llm.get_hidden_llm_provider_ids', return_value=set())
     @patch('app.api.llm.get_llm_service')
-    def test_get_available_providers_success(self, mock_get_service, client):
+    def test_get_available_providers_success(self, mock_get_service, mock_hidden_llm, client):
         """Testa listagem de provedores disponíveis."""
         mock_service = MagicMock()
         mock_service.get_available_providers.return_value = [
@@ -158,8 +159,9 @@ class TestLLMProviders:
         )
         assert res.status_code == 400
     
+    @patch('app.api.llm.get_hidden_llm_provider_ids', return_value=set())
     @patch('app.api.llm.get_llm_service')
-    def test_get_available_providers_error(self, mock_get_service, client):
+    def test_get_available_providers_error(self, mock_get_service, mock_hidden_llm, client):
         """Testa tratamento de erro ao buscar provedores."""
         mock_service = MagicMock()
         mock_service.get_available_providers.side_effect = Exception("Database error")

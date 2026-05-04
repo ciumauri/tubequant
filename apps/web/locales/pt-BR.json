@@ -1397,7 +1397,12 @@
     "tabRender": "Automação de vídeos",
     "tabStock": "Stock (B-roll)",
     "tabMeta": "Geração Imagens",
-    "tabRunpod": "Runpod"
+    "tabRunpod": "Runpod",
+    "tabProviders": "LLM e TTS",
+    "saveVideoTabSuccess": "Estratégia de renderização e legendas guardadas.",
+    "saveVideoTabError": "Erro ao guardar automação de vídeo",
+    "saveCatalogSuccess": "Catálogo LLM e TTS guardado.",
+    "saveCatalogError": "Erro ao guardar catálogo LLM/TTS"
   },
   "adminImagesTab": {
     "saveButton": "Guardar no banco",
@@ -1623,7 +1628,7 @@
     "sunoApiKeyLabel": "Chave da API Suno",
     "sunoApiHint": "Use sua própria chave da API Suno para Music Studio e Remix. Se desativado, usa a chave do servidor.",
     "sourceAudioApi": "Áudio TTS (BYOK)",
-    "audioApiDesc": "ElevenLabs, AWS Polly, Noiz.ai ou MeloTTS. Configure para gerar narração no Kit Viral.",
+    "audioApiDesc": "ElevenLabs, AWS Polly ou Noiz.ai. Configure para gerar narração no Kit Viral.",
     "audioProvider": "Provedor",
     "audioVoiceId": "Voice ID",
     "audioVoiceHint": "ID da voz (ex.: ElevenLabs, Polly).",
@@ -1752,7 +1757,7 @@
     "copyClean": "Copiar texto limpo",
     "audioHint": "Configure o áudio em ",
     "audioConfigLink": "Configurações → Áudio (TTS)",
-    "audioHintSuffix": " (ElevenLabs, AWS Polly, Noiz.ai ou MeloTTS) e clique em \"Gerar narração\".",
+    "audioHintSuffix": " (ElevenLabs, AWS Polly ou Noiz.ai) e clique em \"Gerar narração\".",
     "downloadNarration": "Download Narração",
     "loadingAudio": "Carregando áudio…",
     "legacyNarrationLabel": "Narração anterior (modelo não identificado)",

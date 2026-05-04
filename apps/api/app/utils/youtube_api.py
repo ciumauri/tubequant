@@ -120,8 +120,9 @@ def get_user_audio_config(db: Session, user: User) -> dict | None:
         if not provider:
             return None
         provider_config = audio_config.get("provider_config", {})
-        credentials = provider_config.get(provider, {})
-        if not credentials:
+        credentials = dict(provider_config.get(provider) or {})
+        # Kokoro não usa API key; credenciais podem ser só {"device": "cpu"} ou vazio.
+        if provider != "kokoro" and not credentials:
             return None
         return {
             "provider": provider,

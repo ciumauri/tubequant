@@ -1,6 +1,6 @@
 """
 Use case: gera narração (TTS) a partir do texto usando o provider escolhido pelo usuário.
-Orquestra providers (ElevenLabs, AWS Polly, Noiz.ai, MeloTTS) com BYOK.
+Orquestra providers (ElevenLabs, AWS Polly, Noiz.ai, Kokoro local) com BYOK quando aplicável.
 Texto longo é dividido por sentenças (TextSplitterService) para evitar timeout e manter entonação.
 """
 import logging
@@ -146,7 +146,7 @@ class GenerateNarrationUseCase:
         Executa a geração de áudio.
 
         Args:
-            provider_name: Nome do provedor (elevenlabs, aws_polly, noiz_ai, melo_tts).
+            provider_name: Nome do provedor (elevenlabs, aws_polly, noiz_ai).
             text: O roteiro a ser narrado.
             credentials: API keys e segredos do usuário.
             settings: Configurações de voz (voice_id, stability, etc.).

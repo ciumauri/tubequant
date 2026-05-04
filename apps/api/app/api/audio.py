@@ -1,6 +1,6 @@
 """
 API endpoints para geração de áudio (TTS).
-ElevenLabs, AWS Polly, Noiz.ai, MeloTTS — BYOK.
+ElevenLabs, AWS Polly, Noiz.ai — BYOK.
 Múltiplas configs por provedor (várias chaves).
 """
 import logging
@@ -28,6 +28,7 @@ from app.services.generated_narration_storage import (
     finalize_narration_storage,
     get_narration_bytes_from_r2,
 )
+from app.services.platform_settings_service import get_hidden_audio_provider_ids
 
 logger = logging.getLogger(__name__)
 
@@ -254,6 +255,103 @@ NOIZ_VOICES = [
     {"id": "0e4ab6ec", "name": "The Mentor (Maya)", "type": "built-in"},
 ]
 
+# Kokoro-82M — vozes = ficheiros em hexgrad/Kokoro-82M (Hugging Face) voices/*.pt
+# Prefixo da voz → lang_code do KPipeline: pf/pm→p, af/am→a, bf/bm→b, ef/em→e, ff→f, hf/hm→h, if/im→i, jf/jm→j, zf/zm→z
+_KOKORO_VOICE_IDS: Dict[str, List[str]] = {
+    "p": [
+        "pf_dora",
+        "pm_alex",
+        "pm_santa",
+    ],
+    "a": [
+        "af_alloy",
+        "af_aoede",
+        "af_bella",
+        "af_heart",
+        "af_jessica",
+        "af_kore",
+        "af_nicole",
+        "af_nova",
+        "af_river",
+        "af_sarah",
+        "af_sky",
+        "am_adam",
+        "am_echo",
+        "am_eric",
+        "am_fenrir",
+        "am_liam",
+        "am_michael",
+        "am_onyx",
+        "am_puck",
+        "am_santa",
+    ],
+    "b": [
+        "bf_alice",
+        "bf_emma",
+        "bf_isabella",
+        "bf_lily",
+        "bm_daniel",
+        "bm_fable",
+        "bm_george",
+        "bm_lewis",
+    ],
+    "e": [
+        "ef_dora",
+        "em_alex",
+        "em_santa",
+    ],
+    "f": [
+        "ff_siwis",
+    ],
+    "h": [
+        "hf_alpha",
+        "hf_beta",
+        "hm_omega",
+        "hm_psi",
+    ],
+    "i": [
+        "if_sara",
+        "im_nicola",
+    ],
+    "j": [
+        "jf_alpha",
+        "jf_gongitsune",
+        "jf_nezumi",
+        "jf_tebukuro",
+        "jm_kumo",
+    ],
+    "z": [
+        "zf_xiaobei",
+        "zf_xiaoni",
+        "zf_xiaoxiao",
+        "zf_xiaoyi",
+        "zm_yunjian",
+        "zm_yunxi",
+        "zm_yunxia",
+        "zm_yunyang",
+    ],
+}
+_KOKORO_REGION_LABEL = {
+    "p": "PT-BR",
+    "a": "EN-US",
+    "b": "EN-GB",
+    "e": "ES",
+    "f": "FR",
+    "h": "HI",
+    "i": "IT",
+    "j": "JA",
+    "z": "ZH",
+}
+
+KOKORO_VOICES: List[Dict[str, str]] = []
+for _hint, _ids in _KOKORO_VOICE_IDS.items():
+    _region = _KOKORO_REGION_LABEL[_hint]
+    for _vid in _ids:
+        _tail = _vid.split("_", 1)[1].replace("_", " ").title()
+        KOKORO_VOICES.append(
+            {"id": _vid, "name": f"{_tail} ({_region})", "lang_hint": _hint}
+        )
+
 TEST_AUDIO_PHRASE = "Olá, este é um teste de voz."
 
 
@@ -267,15 +365,28 @@ def test_audio_generation(
     Não salva config. Útil para validar voz antes de salvar.
     """
     provider = (body.provider_id or "").strip().lower()
-    if provider not in ("elevenlabs", "noiz_ai", "aws_polly"):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Use elevenlabs, noiz_ai ou aws_polly.")
+    if provider not in ("elevenlabs", "noiz_ai", "aws_polly", "kokoro"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Use elevenlabs, noiz_ai, aws_polly ou kokoro.",
+        )
 
     creds = body.credentials or {}
     voice_id = (body.voice_id or "").strip()
     credentials: Dict[str, Any]
     settings: Dict[str, Any]
 
-    if provider == "aws_polly":
+    if provider == "kokoro":
+        credentials = {}
+        dev = (creds.get("device") or "").strip().lower()
+        if dev and dev not in ("auto", "default"):
+            credentials["device"] = dev
+        settings = {
+            "voice_id": voice_id or "pf_dora",
+            "lang_code": (body.voice_settings or {}).get("lang_code") or "p",
+            "speed": float((body.voice_settings or {}).get("speed") or 1.0),
+        }
+    elif provider == "aws_polly":
         access_key = (creds.get("access_key") or "").strip()
         secret_key = (creds.get("secret_key") or "").strip()
         if not access_key or not secret_key:
@@ -367,30 +478,37 @@ AWS_POLLY_ENGINES = [
 
 
 @router.get("/providers")
-def list_providers():
+def list_providers(db: Session = Depends(get_db)):
     """
     Lista provedores de áudio disponíveis.
     ElevenLabs inclui vozes e modelos (free/paid). Polly inclui vozes e engines.
     """
+    hidden = get_hidden_audio_provider_ids(db)
+    all_providers = [
+        {
+            "id": "elevenlabs",
+            "name": "ElevenLabs",
+            "docs": "https://elevenlabs.io/docs",
+            "voices": ELEVENLABS_VOICES,
+            "models": ELEVENLABS_MODELS,
+        },
+        {
+            "id": "aws_polly",
+            "name": "AWS Polly",
+            "docs": "https://docs.aws.amazon.com/polly/",
+            "voices": AWS_POLLY_VOICES,
+            "engines": AWS_POLLY_ENGINES,
+        },
+        {"id": "noiz_ai", "name": "Noiz.ai", "docs": "https://docs.noiz.ai", "voices": NOIZ_VOICES},
+        {
+            "id": "kokoro",
+            "name": "Kokoro (local)",
+            "docs": "https://github.com/hexgrad/kokoro",
+            "voices": KOKORO_VOICES,
+        },
+    ]
     return {
-        "providers": [
-            {
-                "id": "elevenlabs",
-                "name": "ElevenLabs",
-                "docs": "https://elevenlabs.io/docs",
-                "voices": ELEVENLABS_VOICES,
-                "models": ELEVENLABS_MODELS,
-            },
-            {
-                "id": "aws_polly",
-                "name": "AWS Polly",
-                "docs": "https://docs.aws.amazon.com/polly/",
-                "voices": AWS_POLLY_VOICES,
-                "engines": AWS_POLLY_ENGINES,
-            },
-            {"id": "noiz_ai", "name": "Noiz.ai", "docs": "https://docs.noiz.ai", "voices": NOIZ_VOICES},
-            {"id": "melo_tts", "name": "MeloTTS", "docs": "https://github.com/myshell-ai/MeloTTS"},
-        ]
+        "providers": [p for p in all_providers if p["id"] not in hidden],
     }
 
 
@@ -412,7 +530,7 @@ class AudioConfigResponse(BaseModel):
 
 
 class AudioConfigCreate(BaseModel):
-    provider_id: str = Field(..., description="elevenlabs, aws_polly, noiz_ai, melo_tts")
+    provider_id: str = Field(..., description="elevenlabs, aws_polly, noiz_ai, kokoro")
     display_name: Optional[str] = None
     credentials: Dict[str, Any] = Field(..., description="api_key, access_key/secret_key, api_url, etc.")
     voice_id: Optional[str] = None
@@ -700,7 +818,7 @@ def generate_narration(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
                 "Configure o áudio em Configurações de Áudio: "
-                "adicione pelo menos uma config (ElevenLabs, AWS Polly, Noiz.ai ou MeloTTS) "
+                "adicione pelo menos uma config (ElevenLabs, AWS Polly, Noiz.ai ou Kokoro) "
                 "e cadastre suas API keys."
             ),
         )

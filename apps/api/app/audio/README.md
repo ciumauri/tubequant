@@ -7,7 +7,6 @@ Geração de narração a partir de texto usando provedores externos (BYOK). Sup
 - **elevenlabs** — ElevenLabs API
 - **aws_polly** — AWS Polly (boto3)
 - **noiz_ai** — Noiz.ai API
-- **melo_tts** — MeloTTS (local ou API REST)
 
 ## Fluxo assíncrono (textos longos)
 
@@ -49,8 +48,7 @@ O usuário configura em Configuração de Dados Híbridos:
     "provider_config": {
       "elevenlabs": {"api_key": "sk-..."},
       "aws_polly": {"access_key": "...", "secret_key": "...", "region": "us-east-1"},
-      "noiz_ai": {"api_key": "..."},
-      "melo_tts": {"api_url": "http://localhost:8080"}
+      "noiz_ai": {"api_key": "..."}
     }
   }
 }

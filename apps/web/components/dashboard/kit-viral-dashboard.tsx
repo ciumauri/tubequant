@@ -3867,7 +3867,7 @@ export function KitViralDashboard() {
                       </Link>
                       {t(
                         'kitViral.audioHintSuffix',
-                        ': adicione chaves ElevenLabs, AWS Polly, Noiz.ai ou MeloTTS.'
+                        ': adicione chaves ElevenLabs, AWS Polly ou Noiz.ai.'
                       )}
                     </p>
                   ) : null}

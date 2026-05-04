@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -37,6 +37,7 @@ import {
   fetchAudioAsBlobUrl,
   type AudioConfig,
   type AudioProvider,
+  type AudioProviderVoice,
 } from '@/lib/api/audio'
 
 const PROVIDER_CREDENTIALS: Record<string, { label: string; key: string; type?: string }[]> = {
@@ -47,7 +48,32 @@ const PROVIDER_CREDENTIALS: Record<string, { label: string; key: string; type?: 
     { label: 'Region', key: 'region' },
   ],
   noiz_ai: [{ label: 'API Key', key: 'api_key', type: 'password' }],
-  melo_tts: [{ label: 'API URL (opcional)', key: 'api_url' }],
+  kokoro: [{ label: 'Device (cpu / cuda / mps, opcional)', key: 'device' }],
+}
+
+/** Códigos de idioma do pipeline Kokoro (KPipeline) — alinhar com a voz escolhida. */
+const KOKORO_LANG_OPTIONS: { id: string; name: string }[] = [
+  { id: 'p', name: 'PT-BR' },
+  { id: 'a', name: 'EN-US' },
+  { id: 'b', name: 'EN-GB' },
+  { id: 'e', name: 'ES' },
+  { id: 'f', name: 'FR' },
+  { id: 'h', name: 'Hindi' },
+  { id: 'i', name: 'IT' },
+  { id: 'j', name: 'JA' },
+  { id: 'z', name: 'ZH' },
+]
+
+function kokoroVoicesForLang(
+  voices: AudioProviderVoice[] | undefined,
+  langCode: string | undefined,
+): AudioProviderVoice[] {
+  const lang = (langCode || 'p').trim().toLowerCase().slice(0, 1) || 'p'
+  const list = voices ?? []
+  return list.filter((v) => {
+    const hint = v.lang_hint
+    return hint === undefined || hint === lang
+  })
 }
 
 function SettingsSection({
@@ -120,6 +146,53 @@ export function AudioConfigs() {
     voice_settings: {},
   })
 
+  const kokoroVoicesNew = useMemo(
+    () =>
+      kokoroVoicesForLang(
+        providers.find((p) => p.id === 'kokoro')?.voices,
+        newConfig.voice_settings?.lang_code,
+      ),
+    [providers, newConfig.voice_settings?.lang_code],
+  )
+
+  const kokoroVoicesEdit = useMemo(
+    () =>
+      kokoroVoicesForLang(
+        providers.find((p) => p.id === 'kokoro')?.voices,
+        editConfig.voice_settings?.lang_code,
+      ),
+    [providers, editConfig.voice_settings?.lang_code],
+  )
+
+  useEffect(() => {
+    if (newConfig.provider_id !== 'kokoro' || kokoroVoicesNew.length === 0) return
+    const allowed = new Set(kokoroVoicesNew.map((v) => v.id))
+    if (newConfig.voice_id && !allowed.has(newConfig.voice_id)) {
+      setNewConfig((prev) => ({
+        ...prev,
+        voice_id: kokoroVoicesNew[0]?.id ?? prev.voice_id,
+      }))
+    }
+  }, [newConfig.provider_id, newConfig.voice_id, kokoroVoicesNew])
+
+  useEffect(() => {
+    if (!showEditForm || !editingConfig || editingConfig.provider_id !== 'kokoro') return
+    if (kokoroVoicesEdit.length === 0) return
+    const allowed = new Set(kokoroVoicesEdit.map((v) => v.id))
+    if (editConfig.voice_id && !allowed.has(editConfig.voice_id)) {
+      setEditConfig((prev) => ({
+        ...prev,
+        voice_id: kokoroVoicesEdit[0]?.id ?? prev.voice_id,
+      }))
+    }
+  }, [
+    showEditForm,
+    editingConfig?.provider_id,
+    editingConfig?.id,
+    editConfig.voice_id,
+    kokoroVoicesEdit,
+  ])
+
   useEffect(() => {
     fetchData()
   }, [])
@@ -152,7 +225,7 @@ export function AudioConfigs() {
       const v = creds[key]
       if (v !== undefined && v !== '') credsObj[key] = v
     })
-    if (!credsObj.api_key && providerId !== 'melo_tts') {
+    if (!credsObj.api_key) {
       setMessage({ type: 'error', text: t('audioConfigs.apiKeyRequired', 'API Key é obrigatória') })
       return
     }
@@ -194,16 +267,31 @@ export function AudioConfigs() {
         setMessage({ type: 'error', text: t('audioConfigs.awsCredsRequired', 'Access Key e Secret Key são obrigatórios') })
         return
       }
-    } else if (!credsObj.api_key && providerId !== 'melo_tts') {
+    } else if (!credsObj.api_key && providerId !== 'kokoro') {
       setMessage({ type: 'error', text: t('audioConfigs.apiKeyRequired', 'API Key é obrigatória') })
+      return
+    }
+    if (providerId === 'kokoro' && !voiceId?.trim()) {
+      setMessage({ type: 'error', text: t('audioConfigs.kokoroVoiceRequired', 'Nome da voz Kokoro é obrigatório') })
       return
     }
     if (providerId === 'elevenlabs' && !voiceId?.trim()) {
       setMessage({ type: 'error', text: t('audioConfigs.voiceIdRequired', 'Voice ID é obrigatório para ElevenLabs') })
       return
     }
-    if (providerId !== 'elevenlabs' && providerId !== 'noiz_ai' && providerId !== 'aws_polly') {
-      setMessage({ type: 'error', text: t('audioConfigs.testOnlyElevenNoiz', 'Teste disponível apenas para ElevenLabs, Noiz.ai e AWS Polly') })
+    if (
+      providerId !== 'elevenlabs' &&
+      providerId !== 'noiz_ai' &&
+      providerId !== 'aws_polly' &&
+      providerId !== 'kokoro'
+    ) {
+      setMessage({
+        type: 'error',
+        text: t(
+          'audioConfigs.testAudioProviders',
+          'Teste disponível para ElevenLabs, Noiz.ai, AWS Polly e Kokoro.',
+        ),
+      })
       return
     }
     setTestingAudio(true)
@@ -218,11 +306,22 @@ export function AudioConfigs() {
       } = {
         provider_id: providerId,
         credentials: credsObj,
-        voice_id: providerId === 'aws_polly' ? (voiceId.trim() || 'Camila') : (voiceId.trim() || 'default'),
+        voice_id:
+          providerId === 'aws_polly'
+            ? (voiceId.trim() || 'Camila')
+            : providerId === 'kokoro'
+              ? (voiceId.trim() || 'pf_dora')
+              : (voiceId.trim() || 'default'),
         model_id: modelId,
       }
       if (providerId === 'aws_polly' && voiceSettings.engine) {
         payload.voice_settings = { engine: voiceSettings.engine }
+      }
+      if (providerId === 'kokoro') {
+        payload.voice_settings = {
+          lang_code: (voiceSettings.lang_code as string) || 'p',
+          speed: parseFloat(String(voiceSettings.speed ?? '1')) || 1,
+        }
       }
       const res = await testAudioGeneration(payload)
       const blobUrl = await fetchAudioAsBlobUrl(res.download_url)
@@ -268,6 +367,14 @@ export function AudioConfigs() {
       }
       if (newConfig.provider_id === 'aws_polly' && newConfig.voice_settings?.engine) {
         voiceSettings.engine = newConfig.voice_settings.engine
+      }
+      if (newConfig.provider_id === 'kokoro') {
+        if (!voiceId?.trim()) {
+          setMessage({ type: 'error', text: t('audioConfigs.kokoroVoiceRequired', 'Nome da voz Kokoro é obrigatório') })
+          return
+        }
+        voiceSettings.lang_code = (newConfig.voice_settings?.lang_code as string) || 'p'
+        voiceSettings.speed = parseFloat(String(newConfig.voice_settings?.speed ?? '1')) || 1
       }
       await createAudioConfig({
         provider_id: newConfig.provider_id,
@@ -317,6 +424,10 @@ export function AudioConfigs() {
       const voiceSettings: Record<string, unknown> = { ...editConfig.voice_settings }
       if (editingConfig.provider_id === 'elevenlabs' && editConfig.model_id) {
         voiceSettings.model_id = editConfig.model_id
+      }
+      if (editingConfig.provider_id === 'kokoro') {
+        voiceSettings.lang_code = (editConfig.voice_settings?.lang_code as string) || 'p'
+        voiceSettings.speed = parseFloat(String(editConfig.voice_settings?.speed ?? '1')) || 1
       }
       await updateAudioConfig(editingConfig.id, {
         display_name: editConfig.display_name || undefined,
@@ -456,7 +567,10 @@ export function AudioConfigs() {
         <div id="audio-add-config-panel">
         <SettingsSection
           title={t('audioConfigs.newConfigTitle', 'Nova configuração de áudio')}
-          description={t('audioConfigs.newConfigDesc', 'Adicione uma chave API para TTS (ElevenLabs, AWS Polly, Noiz.ai ou MeloTTS)')}
+          description={t(
+            'audioConfigs.newConfigDesc',
+            'Adicione credenciais para TTS: ElevenLabs, AWS Polly, Noiz.ai (API) ou Kokoro (local, sem chave).',
+          )}
         >
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -467,11 +581,16 @@ export function AudioConfigs() {
                 <select
                   value={newConfig.provider_id}
                   onChange={(e) => {
+                    const id = e.target.value
                     setNewConfig((prev) => ({
                       ...prev,
-                      provider_id: e.target.value,
+                      provider_id: id,
                       credentials: {},
-                      voice_id: '',
+                      voice_id: id === 'kokoro' ? 'pf_dora' : '',
+                      voice_settings:
+                        id === 'kokoro'
+                          ? { lang_code: 'p', speed: '1' }
+                          : ({} as Record<string, string>),
                     }))
                   }}
                   className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
@@ -619,13 +738,99 @@ export function AudioConfigs() {
                 </div>
               </div>
             )}
+            {newConfig.provider_id === 'kokoro' && (
+              <>
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    'audioConfigs.kokoroHint',
+                    'TTS local (CPU por defeito). No servidor, instale espeak-ng. A primeira síntese pode demorar (download de pesos). Escolha o idioma do pipeline e depois a voz (PT-BR, EN-US ou EN-GB conforme o modelo no HF).',
+                  )}
+                </p>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div className="flex flex-col gap-1.5">
+                    <Label className="text-xs font-medium text-foreground-subtle">
+                      {t('audioConfigs.kokoroLangCode', 'Idioma (lang_code)')}
+                    </Label>
+                    <select
+                      value={newConfig.voice_settings?.lang_code || 'p'}
+                      onChange={(e) => {
+                        const lang = e.target.value
+                        setNewConfig((prev) => {
+                          const nextVoices = kokoroVoicesForLang(
+                            providers.find((p) => p.id === 'kokoro')?.voices,
+                            lang,
+                          )
+                          const allowed = new Set(nextVoices.map((v) => v.id))
+                          const nextVoice =
+                            prev.voice_id && allowed.has(prev.voice_id)
+                              ? prev.voice_id
+                              : nextVoices[0]?.id ?? ''
+                          return {
+                            ...prev,
+                            voice_id: nextVoice,
+                            voice_settings: { ...prev.voice_settings, lang_code: lang },
+                          }
+                        })
+                      }}
+                      className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                    >
+                      {KOKORO_LANG_OPTIONS.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.name} ({o.id})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label className="text-xs font-medium text-foreground-subtle">
+                      {t('audioConfigs.voiceLabel', 'Voz')}
+                    </Label>
+                    <select
+                      value={
+                        kokoroVoicesNew.some((v) => v.id === newConfig.voice_id)
+                          ? newConfig.voice_id
+                          : kokoroVoicesNew[0]?.id ?? ''
+                      }
+                      onChange={(e) => setNewConfig((prev) => ({ ...prev, voice_id: e.target.value }))}
+                      className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                    >
+                      {kokoroVoicesNew.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label className="text-xs font-medium text-foreground-subtle">
+                      {t('audioConfigs.kokoroSpeed', 'Velocidade')}
+                    </Label>
+                    <Input
+                      type="number"
+                      min={0.5}
+                      max={2}
+                      step={0.1}
+                      value={newConfig.voice_settings?.speed ?? '1'}
+                      onChange={(e) =>
+                        setNewConfig((prev) => ({
+                          ...prev,
+                          voice_settings: { ...prev.voice_settings, speed: e.target.value },
+                        }))
+                      }
+                      className="text-sm"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button
                 onClick={handleAddConfig}
                 disabled={
                   !newConfig.provider_id ||
-                  (newConfig.provider_id !== 'melo_tts' &&
-                    !Object.values(newConfig.credentials).some((v) => v?.trim()))
+                  (newConfig.provider_id === 'kokoro'
+                    ? !newConfig.voice_id?.trim()
+                    : !Object.values(newConfig.credentials).some((v) => v?.trim()))
                 }
               >
                 {t('audioConfigs.save', 'Salvar')}
@@ -665,6 +870,16 @@ export function AudioConfigs() {
                     !newConfig.credentials?.access_key?.trim() ||
                     !newConfig.credentials?.secret_key?.trim()
                   }
+                >
+                  {testingAudio ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
+                  {t('audioConfigs.testAudio', 'Gerar áudio de teste')}
+                </Button>
+              )}
+              {newConfig.provider_id === 'kokoro' && (
+                <Button
+                  variant="outline"
+                  onClick={handleTestAudio}
+                  disabled={testingAudio || testingConnection || !newConfig.voice_id?.trim()}
                 >
                   {testingAudio ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
                   {t('audioConfigs.testAudio', 'Gerar áudio de teste')}
@@ -811,6 +1026,83 @@ export function AudioConfigs() {
                 </div>
               </div>
             )}
+            {editingConfig.provider_id === 'kokoro' && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs font-medium text-foreground-subtle">
+                    {t('audioConfigs.kokoroLangCode', 'Idioma (lang_code)')}
+                  </Label>
+                  <select
+                    value={editConfig.voice_settings?.lang_code || 'p'}
+                    onChange={(e) => {
+                      const lang = e.target.value
+                      setEditConfig((prev) => {
+                        const nextVoices = kokoroVoicesForLang(
+                          providers.find((p) => p.id === 'kokoro')?.voices,
+                          lang,
+                        )
+                        const allowed = new Set(nextVoices.map((v) => v.id))
+                        const nextVoice =
+                          prev.voice_id && allowed.has(prev.voice_id)
+                            ? prev.voice_id
+                            : nextVoices[0]?.id ?? ''
+                        return {
+                          ...prev,
+                          voice_id: nextVoice,
+                          voice_settings: { ...prev.voice_settings, lang_code: lang },
+                        }
+                      })
+                    }}
+                    className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  >
+                    {KOKORO_LANG_OPTIONS.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name} ({o.id})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs font-medium text-foreground-subtle">
+                    {t('audioConfigs.voiceLabel', 'Voz')}
+                  </Label>
+                  <select
+                    value={
+                      kokoroVoicesEdit.some((v) => v.id === editConfig.voice_id)
+                        ? editConfig.voice_id
+                        : kokoroVoicesEdit[0]?.id ?? ''
+                    }
+                    onChange={(e) => setEditConfig((prev) => ({ ...prev, voice_id: e.target.value }))}
+                    className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  >
+                    {kokoroVoicesEdit.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs font-medium text-foreground-subtle">
+                    {t('audioConfigs.kokoroSpeed', 'Velocidade')}
+                  </Label>
+                  <Input
+                    type="number"
+                    min={0.5}
+                    max={2}
+                    step={0.1}
+                    value={editConfig.voice_settings?.speed ?? '1'}
+                    onChange={(e) =>
+                      setEditConfig((prev) => ({
+                        ...prev,
+                        voice_settings: { ...prev.voice_settings, speed: e.target.value },
+                      }))
+                    }
+                    className="text-sm"
+                  />
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button onClick={handleUpdateConfig}>{t('audioConfigs.update', 'Atualizar')}</Button>
               {(editingConfig?.provider_id === 'elevenlabs' || editingConfig?.provider_id === 'noiz_ai') && (
@@ -838,9 +1130,6 @@ export function AudioConfigs() {
                   </Button>
                 </>
               )}
-                  <Button variant="ghost" onClick={() => setShowEditForm(false)}>
-                {t('common.cancel', 'Cancelar')}
-              </Button>
               {editingConfig?.provider_id === 'aws_polly' && (
                 <Button
                   variant="outline"
@@ -856,6 +1145,19 @@ export function AudioConfigs() {
                   {t('audioConfigs.testAudio', 'Gerar áudio de teste')}
                 </Button>
               )}
+              {editingConfig?.provider_id === 'kokoro' && (
+                <Button
+                  variant="outline"
+                  onClick={handleTestAudio}
+                  disabled={testingAudio || testingConnection || !editConfig.voice_id?.trim()}
+                >
+                  {testingAudio ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
+                  {t('audioConfigs.testAudio', 'Gerar áudio de teste')}
+                </Button>
+              )}
+              <Button variant="ghost" onClick={() => setShowEditForm(false)}>
+                {t('common.cancel', 'Cancelar')}
+              </Button>
             </div>
           </div>
         </SettingsSection>

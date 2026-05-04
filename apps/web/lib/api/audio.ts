@@ -6,6 +6,8 @@ export interface AudioProviderVoice {
   id: string
   name: string
   free?: boolean
+  /** Kokoro: `p` | `a` | `b` — combinar com `lang_code` do pipeline */
+  lang_hint?: string
 }
 
 export interface AudioProviderModel {
