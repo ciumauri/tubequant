@@ -1,6 +1,6 @@
 """
 Use case: gera narração (TTS) a partir do texto usando o provider escolhido pelo usuário.
-Orquestra providers (ElevenLabs, AWS Polly, Noiz.ai) com BYOK.
+Orquestra providers (ElevenLabs, AWS Polly, Noiz.ai, Kokoro local) com BYOK quando aplicável.
 Texto longo é dividido por sentenças (TextSplitterService) para evitar timeout e manter entonação.
 """
 import logging

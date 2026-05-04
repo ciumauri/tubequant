@@ -9,7 +9,7 @@ Especificação do módulo de narração (text-to-speech) do TubeQuant. O usuár
 | Aspecto | Descrição |
 |---------|-----------|
 | **Objetivo** | Converter roteiros de vídeo em áudio narrado usando provedores externos |
-| **Provedores** | ElevenLabs, AWS Polly, Noiz.ai |
+| **Provedores** | ElevenLabs, AWS Polly, Noiz.ai, Kokoro (local) |
 | **Modelo** | BYOK — usuário cadastra API keys em Configuração de Dados Híbridos |
 | **Arquitetura** | Domain + Application (Use Cases) + Infrastructure (Providers) |
 
@@ -57,6 +57,20 @@ Especificação do módulo de narração (text-to-speech) do TubeQuant. O usuár
 
 **Nota:** Endpoint de TTS pode variar (ex.: `/tts`, `/generate`). Verificar docs noiz.ai para endpoint exato.
 
+### 2.4 Kokoro (local, CPU/GPU)
+
+| Campo | Valor |
+|------|-------|
+| **Qualidade** | Boa para o tamanho do modelo (~82M parâmetros) |
+| **Custo** | Sem API — execução no servidor |
+| **Runtime** | Biblioteca [hexgrad/kokoro](https://github.com/hexgrad/kokoro) (PyTorch) |
+| **Requisitos** | `pip install kokoro soundfile`; no Linux/Docker, pacote **espeak-ng** (G2P / fallback). Para **inglês** (`lang_code` `a` ou `b`), Misaki usa spaCy: `pip install spacy` e `python -m spacy download en_core_web_sm` (a imagem API instala isto no build). Primeira geração pode demorar (download de pesos Kokoro, ex.: Hugging Face). |
+| **Saída** | MP3 gerado no servidor (24 kHz → encode) |
+
+**Credenciais:** opcional `device` (`cpu`, `cuda`, `mps`, …).
+
+**Voz e idioma:** `voice_id` (nome da voz, ex.: `pf_dora`, `af_heart`) e `lang_code` em `voice_settings` (ex.: `p` PT-BR, `a` EN-US). O `lang_code` deve ser coerente com o pipeline Kokoro (ver README do projeto).
+
 ---
 
 ## 3. Estrutura de Pastas
@@ -81,7 +95,8 @@ app/
 │           ├── __init__.py
 │           ├── elevenlabs_provider.py
 │           ├── aws_polly_provider.py
-│           └── noiz_ai_provider.py
+│           ├── noiz_ai_provider.py
+│           └── kokoro_provider.py
 ├── api/
 │   └── audio.py                          # Router /api/audio
 ├── models/
@@ -118,13 +133,16 @@ Configuração em `HybridConfig.config_json`:
       },
       "noiz_ai": {
         "api_key": "..."
+      },
+      "kokoro": {
+        "device": "cpu"
       }
     }
   }
 }
 ```
 
-- `provider`: `elevenlabs` | `aws_polly` | `noiz_ai`
+- `provider`: `elevenlabs` | `aws_polly` | `noiz_ai` | `kokoro`
 - `provider_config`: credenciais por provedor (apenas o ativo é obrigatório)
 - `voice_id`: ID da voz (específico por provedor)
 - `voice_settings`: parâmetros opcionais (stability, speed, etc.)

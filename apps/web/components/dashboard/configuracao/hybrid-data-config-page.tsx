@@ -33,6 +33,18 @@ const AUDIO_CONFIG_DEFAULT: AudioAPIConfig = {
   provider_config: {},
 }
 
+const KOKORO_LANG_OPTIONS: { id: string; name: string }[] = [
+  { id: 'p', name: 'PT-BR' },
+  { id: 'a', name: 'EN-US' },
+  { id: 'b', name: 'EN-GB' },
+  { id: 'e', name: 'ES' },
+  { id: 'f', name: 'FR' },
+  { id: 'h', name: 'Hindi' },
+  { id: 'i', name: 'IT' },
+  { id: 'j', name: 'JA' },
+  { id: 'z', name: 'ZH' },
+]
+
 // Usar os tipos locais para compatibilidade
 type LocalSourceStatus = {
   youtube_api: { status: string; message?: string }
@@ -394,7 +406,10 @@ export function HybridDataConfigPage() {
             <span className="text-sm font-medium text-foreground">{t('hybridData.sourceAudioApi', 'Áudio TTS (BYOK)')}</span>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            {t('hybridData.audioApiDesc', 'ElevenLabs, AWS Polly ou Noiz.ai. Configure em Configuração de Dados Híbridos para gerar narração no Kit Viral.')}
+            {t(
+              'hybridData.audioApiDesc',
+              'ElevenLabs, AWS Polly, Noiz.ai (API) ou Kokoro (TTS local, sem chave). Use esta secção para BYOK / preferências do Kit Viral.',
+            )}
           </p>
           <div className="mt-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -420,7 +435,9 @@ export function HybridDataConfigPage() {
                         ? 'aws_polly'
                         : config.audio_api.provider === 'noiz_ai'
                           ? 'noiz_ai'
-                          : 'elevenlabs'
+                          : config.audio_api.provider === 'kokoro'
+                            ? 'kokoro'
+                            : 'elevenlabs'
                     }
                     onChange={(e) =>
                       setConfig((prev) => prev ? { ...prev, audio_api: { ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT), provider: e.target.value as AudioProviderId } } : null)
@@ -430,6 +447,7 @@ export function HybridDataConfigPage() {
                     <option value="elevenlabs">ElevenLabs</option>
                     <option value="aws_polly">AWS Polly</option>
                     <option value="noiz_ai">Noiz.ai</option>
+                    <option value="kokoro">Kokoro (local)</option>
                   </select>
                 </div>
                 <div>
@@ -444,9 +462,78 @@ export function HybridDataConfigPage() {
                     placeholder="pNInz6obpg8ndEao7m8p" className="mt-1 w-full rounded-md border border-border bg-surface p-2 font-mono text-sm"
                   />
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {t('hybridData.audioVoiceHint', 'ID da voz (ex.: ElevenLabs, Polly).')}
+                    {config.audio_api.provider === 'kokoro'
+                      ? t('hybridData.audioKokoroVoiceHint', 'Nome da voz Kokoro (ex.: pf_dora, af_heart).')
+                      : t('hybridData.audioVoiceHint', 'ID da voz (ex.: ElevenLabs, Polly).')}
                   </p>
                 </div>
+                {config.audio_api.provider === 'kokoro' && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <Label htmlFor="audio-kokoro-lang">{t('hybridData.kokoroLang', 'Idioma (lang_code)')}</Label>
+                      <select
+                        id="audio-kokoro-lang"
+                        value={String((config.audio_api.voice_settings as Record<string, string> | undefined)?.lang_code ?? 'p')}
+                        onChange={(e) =>
+                          setConfig((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  audio_api: {
+                                    ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT),
+                                    voice_settings: {
+                                      ...(typeof prev.audio_api?.voice_settings === 'object' && prev.audio_api.voice_settings
+                                        ? prev.audio_api.voice_settings
+                                        : {}),
+                                      lang_code: e.target.value,
+                                    },
+                                  },
+                                }
+                              : null,
+                          )
+                        }
+                        className="mt-1 w-full rounded-md border border-border bg-surface p-2 text-sm"
+                      >
+                        {KOKORO_LANG_OPTIONS.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.name} ({o.id})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <Label htmlFor="audio-kokoro-speed">{t('hybridData.kokoroSpeed', 'Velocidade')}</Label>
+                      <input
+                        id="audio-kokoro-speed"
+                        type="number"
+                        min={0.5}
+                        max={2}
+                        step={0.1}
+                        value={Number((config.audio_api.voice_settings as Record<string, number> | undefined)?.speed ?? 1)}
+                        onChange={(e) => {
+                          const n = parseFloat(e.target.value)
+                          setConfig((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  audio_api: {
+                                    ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT),
+                                    voice_settings: {
+                                      ...(typeof prev.audio_api?.voice_settings === 'object' && prev.audio_api.voice_settings
+                                        ? prev.audio_api.voice_settings
+                                        : {}),
+                                      speed: Number.isFinite(n) ? n : 1,
+                                    },
+                                  },
+                                }
+                              : null,
+                          )
+                        }}
+                        className="mt-1 w-full rounded-md border border-border bg-surface p-2 text-sm"
+                      />
+                    </div>
+                  </div>
+                )}
                 <div className="space-y-2">
                   <Label>{t('hybridData.audioApiKeys', 'Credenciais (API keys)')}</Label>
                   {config.audio_api.provider === 'elevenlabs' && (
@@ -503,6 +590,42 @@ export function HybridDataConfigPage() {
                       placeholder="API Key"
                       className="w-full rounded-md border border-border bg-surface p-2 font-mono text-sm"
                     />
+                  )}
+                  {config.audio_api.provider === 'kokoro' && (
+                    <div>
+                      <Label htmlFor="audio-kokoro-device" className="text-xs text-muted-foreground">
+                        {t('hybridData.kokoroDevice', 'Device PyTorch (opcional: cpu, cuda, mps)')}
+                      </Label>
+                      <input
+                        id="audio-kokoro-device"
+                        type="text"
+                        value={config.audio_api.provider_config?.kokoro?.device ?? ''}
+                        onChange={(e) =>
+                          setConfig((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  audio_api: {
+                                    ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT),
+                                    provider_config: {
+                                      ...(prev.audio_api?.provider_config ?? {}),
+                                      kokoro: { ...(prev.audio_api?.provider_config?.kokoro ?? {}), device: e.target.value },
+                                    },
+                                  },
+                                }
+                              : null,
+                          )
+                        }
+                        placeholder="cpu"
+                        className="mt-1 w-full rounded-md border border-border bg-surface p-2 font-mono text-sm"
+                      />
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {t(
+                          'hybridData.kokoroHint',
+                          'Sem API key: o modelo corre no servidor. Requer dependências (kokoro, espeak-ng) conforme a documentação.',
+                        )}
+                      </p>
+                    </div>
                   )}
                   <button
                     type="button"

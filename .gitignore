@@ -11,6 +11,8 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+# TypeScript incremental (gerado localmente; não versionar)
+*.tsbuildinfo
 
 # Environment variables
 .env
@@ -36,6 +38,8 @@ venv/
 env/
 ENV/
 .venv
+# venv/pip local sob apps/api (ex.: spaCy instalado com --target)
+apps/api/.local/
 
 # Logs
 *.log

@@ -29,17 +29,19 @@ export interface SunoAPIConfig {
   api_key?: string
 }
 
-export type AudioProviderId = 'elevenlabs' | 'aws_polly' | 'noiz_ai'
+export type AudioProviderId = 'elevenlabs' | 'aws_polly' | 'noiz_ai' | 'kokoro'
 
 export interface AudioAPIConfig {
   enabled: boolean
   provider?: AudioProviderId
   voice_id?: string
-  voice_settings?: Record<string, number>
+  /** Ex.: ElevenLabs (números), Kokoro (lang_code string + speed). */
+  voice_settings?: Record<string, string | number>
   provider_config?: {
     elevenlabs?: { api_key?: string }
     aws_polly?: { access_key?: string; secret_key?: string; region?: string }
     noiz_ai?: { api_key?: string }
+    kokoro?: { device?: string }
   }
 }
 
