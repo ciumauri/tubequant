@@ -54,6 +54,7 @@ Mesmo com BYOK, evitar que um script malicioso sature o servidor com requisiçõ
 
 - **Arquivo:** `app/api/rate_limit.py`
 - **Dependency:** `rate_limit_generation(request)` — limita a **10 gerações por minuto por IP** (janela de 60 segundos).
+- **Redis:** com `REDIS_URL` e `ENABLE_REDIS=true`, o contador é **partilhado entre réplicas** (sorted set por IP). Sem Redis, cada processo usa memória local.
 - **IP:** obtido de `request.client.host` ou do primeiro valor de `X-Forwarded-For` quando atrás de proxy.
 - **Resposta ao exceder:** HTTP 429 com mensagem amigável: *"O motor está superaquecido! Tente novamente em cerca de 1 minuto."*
 
@@ -118,11 +119,28 @@ Evitar expor "ClientError 429" ou mensagens técnicas; usar linguagem clara e or
 
 ---
 
+## 6. Deploy em produção (API)
+
+Variáveis essenciais (ver também `apps/api/.env.example`):
+
+| Variável | Notas |
+|----------|--------|
+| `ENVIRONMENT` | `production` ativa validação na subida: `SECRET_KEY` forte, `ENCRYPTION_KEY`, CORS não só localhost, Postgres (não SQLite). |
+| `REDIS_URL` + `ENABLE_REDIS` | Redis para rate limit **global por IP** nas gerações LLM (`app/api/rate_limit.py`). Sem Redis, cada réplica mantém o seu contador em memória. |
+| `TRUSTED_HOSTS` | Lista separada por vírgulas para `TrustedHostMiddleware` (ex.: `api.exemplo.com,.exemplo.com`). Vazio = desligado. |
+| `EXPOSE_API_DOCS` | `false` remove `/openapi.json`, `/docs` e `/redoc`. |
+| `ENABLE_SECURITY_HEADERS` | Cabeçalhos `X-Content-Type-Options`, `X-Frame-Options`, etc. |
+
+Frontend (`apps/web/next.config.js`): cabeçalhos de segurança básicos em todas as rotas.
+
+---
+
 ## Referências
 
 - `app/core/config.py` — configuração e env.
 - `app/services/hybrid_llm_service.py` — BYOK e logs de descriptografia.
 - `app/services/image_service.py` — fallback Imagen 4 → Gemini e log.
-- `app/api/rate_limit.py` — rate limiter por IP.
+- `app/api/rate_limit.py` — rate limiter por IP (Redis opcional).
+- `app/core/production_validation.py` — falha na subida se `ENVIRONMENT=production` com segredos fracos.
 - `app/api/llm.py` — endpoints de geração e mensagens de erro.
 - `docs/MOTOR_E_THUMBNAIL_HYBRID.md` — detalhes do Motor E.
