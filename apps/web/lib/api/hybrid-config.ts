@@ -29,7 +29,7 @@ export interface SunoAPIConfig {
   api_key?: string
 }
 
-export type AudioProviderId = 'elevenlabs' | 'aws_polly' | 'noiz_ai' | 'melo_tts'
+export type AudioProviderId = 'elevenlabs' | 'aws_polly' | 'noiz_ai'
 
 export interface AudioAPIConfig {
   enabled: boolean
@@ -40,7 +40,6 @@ export interface AudioAPIConfig {
     elevenlabs?: { api_key?: string }
     aws_polly?: { access_key?: string; secret_key?: string; region?: string }
     noiz_ai?: { api_key?: string }
-    melo_tts?: { api_url?: string }
   }
 }
 

@@ -9,7 +9,7 @@ Especificação do módulo de narração (text-to-speech) do TubeQuant. O usuár
 | Aspecto | Descrição |
 |---------|-----------|
 | **Objetivo** | Converter roteiros de vídeo em áudio narrado usando provedores externos |
-| **Provedores** | ElevenLabs, AWS Polly, Noiz.ai, MeloTTS |
+| **Provedores** | ElevenLabs, AWS Polly, Noiz.ai |
 | **Modelo** | BYOK — usuário cadastra API keys em Configuração de Dados Híbridos |
 | **Arquitetura** | Domain + Application (Use Cases) + Infrastructure (Providers) |
 
@@ -57,21 +57,6 @@ Especificação do módulo de narração (text-to-speech) do TubeQuant. O usuár
 
 **Nota:** Endpoint de TTS pode variar (ex.: `/tts`, `/generate`). Verificar docs noiz.ai para endpoint exato.
 
-### 2.4 MeloTTS
-
-| Campo | Valor |
-|------|-------|
-| **Qualidade** | Boa (open source, multilíngue) |
-| **Custo** | Grátis (self-hosted) |
-| **Modo 1** | Biblioteca Python local (`melo.api.TTS`) |
-| **Modo 2** | API REST (MeloTTS_Server_Api ou similar) |
-| **Idiomas** | EN, ES, FR, ZH, JP, KR, PT-BR |
-| **Docs** | https://github.com/myshell-ai/MeloTTS |
-
-**Credenciais:** 
-- Local: nenhuma (usa `api_url` vazio)
-- API REST: `api_url` (ex.: `http://localhost:8080`)
-
 ---
 
 ## 3. Estrutura de Pastas
@@ -96,8 +81,7 @@ app/
 │           ├── __init__.py
 │           ├── elevenlabs_provider.py
 │           ├── aws_polly_provider.py
-│           ├── noiz_ai_provider.py
-│           └── melo_tts_provider.py
+│           └── noiz_ai_provider.py
 ├── api/
 │   └── audio.py                          # Router /api/audio
 ├── models/
@@ -134,16 +118,13 @@ Configuração em `HybridConfig.config_json`:
       },
       "noiz_ai": {
         "api_key": "..."
-      },
-      "melo_tts": {
-        "api_url": "http://localhost:8080"
       }
     }
   }
 }
 ```
 
-- `provider`: `elevenlabs` | `aws_polly` | `noiz_ai` | `melo_tts`
+- `provider`: `elevenlabs` | `aws_polly` | `noiz_ai`
 - `provider_config`: credenciais por provedor (apenas o ativo é obrigatório)
 - `voice_id`: ID da voz (específico por provedor)
 - `voice_settings`: parâmetros opcionais (stability, speed, etc.)

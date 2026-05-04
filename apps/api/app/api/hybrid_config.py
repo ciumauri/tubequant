@@ -43,9 +43,9 @@ class SunoAPIConfig(BaseModel):
 
 
 class AudioAPIConfig(BaseModel):
-    """Configuração de áudio TTS (ElevenLabs, AWS Polly, Noiz.ai, MeloTTS)."""
+    """Configuração de áudio TTS (ElevenLabs, AWS Polly, Noiz.ai)."""
     enabled: bool = False
-    provider: Optional[str] = None  # elevenlabs | aws_polly | noiz_ai | melo_tts
+    provider: Optional[str] = None  # elevenlabs | aws_polly | noiz_ai
     voice_id: Optional[str] = None
     voice_settings: Optional[Dict[str, Any]] = None
     provider_config: Optional[Dict[str, Dict[str, Any]]] = None

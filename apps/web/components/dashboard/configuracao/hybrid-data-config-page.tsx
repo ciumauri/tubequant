@@ -76,7 +76,15 @@ export function HybridDataConfigPage() {
           priority: data.playwright.priority ?? 3
         },
         suno_api: data.suno_api ?? SUNO_CONFIG_DEFAULT,
-        audio_api: data.audio_api ?? AUDIO_CONFIG_DEFAULT
+        audio_api: (() => {
+          const a = data.audio_api ?? AUDIO_CONFIG_DEFAULT
+          if (a.provider === 'melo_tts') {
+            const pc = { ...(a.provider_config || {}) }
+            delete (pc as Record<string, unknown>).melo_tts
+            return { ...a, provider: 'elevenlabs' as AudioProviderId, provider_config: pc }
+          }
+          return a
+        })(),
       }
       setConfig(configWithDefaults)
     } catch (error) {
@@ -394,7 +402,7 @@ export function HybridDataConfigPage() {
             <span className="text-sm font-medium text-foreground">{t('hybridData.sourceAudioApi', 'Áudio TTS (BYOK)')}</span>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            {t('hybridData.audioApiDesc', 'ElevenLabs, AWS Polly, Noiz.ai ou MeloTTS. Configure em Configuração de Dados Híbridos para gerar narração no Kit Viral.')}
+            {t('hybridData.audioApiDesc', 'ElevenLabs, AWS Polly ou Noiz.ai. Configure em Configuração de Dados Híbridos para gerar narração no Kit Viral.')}
           </p>
           <div className="mt-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -415,7 +423,13 @@ export function HybridDataConfigPage() {
                   <Label htmlFor="audio-provider">{t('hybridData.audioProvider', 'Provedor')}</Label>
                   <select
                     id="audio-provider"
-                    value={config.audio_api.provider ?? 'elevenlabs'}
+                    value={
+                      config.audio_api.provider === 'aws_polly'
+                        ? 'aws_polly'
+                        : config.audio_api.provider === 'noiz_ai'
+                          ? 'noiz_ai'
+                          : 'elevenlabs'
+                    }
                     onChange={(e) =>
                       setConfig((prev) => prev ? { ...prev, audio_api: { ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT), provider: e.target.value as AudioProviderId } } : null)
                     }
@@ -424,7 +438,6 @@ export function HybridDataConfigPage() {
                     <option value="elevenlabs">ElevenLabs</option>
                     <option value="aws_polly">AWS Polly</option>
                     <option value="noiz_ai">Noiz.ai</option>
-                    <option value="melo_tts">MeloTTS</option>
                   </select>
                 </div>
                 <div>
@@ -496,17 +509,6 @@ export function HybridDataConfigPage() {
                         setConfig((prev) => prev ? { ...prev, audio_api: { ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT), provider_config: { ...(prev.audio_api?.provider_config ?? {}), noiz_ai: { api_key: e.target.value } } } } : null)
                       }
                       placeholder="API Key"
-                      className="w-full rounded-md border border-border bg-surface p-2 font-mono text-sm"
-                    />
-                  )}
-                  {config.audio_api.provider === 'melo_tts' && (
-                    <input
-                      type="text"
-                      value={config.audio_api.provider_config?.melo_tts?.api_url ?? ''}
-                      onChange={(e) =>
-                        setConfig((prev) => prev ? { ...prev, audio_api: { ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT), provider_config: { ...(prev.audio_api?.provider_config ?? {}), melo_tts: { api_url: e.target.value } } } } : null)
-                      }
-                      placeholder="http://localhost:8080"
                       className="w-full rounded-md border border-border bg-surface p-2 font-mono text-sm"
                     />
                   )}

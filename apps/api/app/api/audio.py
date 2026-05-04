@@ -1,6 +1,6 @@
 """
 API endpoints para geração de áudio (TTS).
-ElevenLabs, AWS Polly, Noiz.ai, MeloTTS — BYOK.
+ElevenLabs, AWS Polly, Noiz.ai — BYOK.
 Múltiplas configs por provedor (várias chaves).
 """
 import logging
@@ -389,7 +389,6 @@ def list_providers():
                 "engines": AWS_POLLY_ENGINES,
             },
             {"id": "noiz_ai", "name": "Noiz.ai", "docs": "https://docs.noiz.ai", "voices": NOIZ_VOICES},
-            {"id": "melo_tts", "name": "MeloTTS", "docs": "https://github.com/myshell-ai/MeloTTS"},
         ]
     }
 
@@ -412,7 +411,7 @@ class AudioConfigResponse(BaseModel):
 
 
 class AudioConfigCreate(BaseModel):
-    provider_id: str = Field(..., description="elevenlabs, aws_polly, noiz_ai, melo_tts")
+    provider_id: str = Field(..., description="elevenlabs, aws_polly, noiz_ai")
     display_name: Optional[str] = None
     credentials: Dict[str, Any] = Field(..., description="api_key, access_key/secret_key, api_url, etc.")
     voice_id: Optional[str] = None
@@ -700,7 +699,7 @@ def generate_narration(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
                 "Configure o áudio em Configurações de Áudio: "
-                "adicione pelo menos uma config (ElevenLabs, AWS Polly, Noiz.ai ou MeloTTS) "
+                "adicione pelo menos uma config (ElevenLabs, AWS Polly ou Noiz.ai) "
                 "e cadastre suas API keys."
             ),
         )

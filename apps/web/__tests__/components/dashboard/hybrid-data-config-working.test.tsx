@@ -201,10 +201,6 @@ describe('HybridDataConfigPage', () => {
     await waitFor(() => {
       expect(screen.getByPlaceholderText('API Key')).toBeInTheDocument()
     })
-    fireEvent.change(providerSelect, { target: { value: 'melo_tts' } })
-    await waitFor(() => {
-      expect(screen.getByPlaceholderText('http://localhost:8080')).toBeInTheDocument()
-    })
   })
 
   it('fills Audio TTS ElevenLabs credentials and toggles show keys', async () => {

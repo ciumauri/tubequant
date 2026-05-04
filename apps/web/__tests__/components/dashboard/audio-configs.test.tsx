@@ -32,7 +32,6 @@ const mockProviders = [
   },
   { id: 'aws_polly', name: 'AWS Polly' },
   { id: 'noiz_ai', name: 'Noiz.ai', voices: [{ id: 'v1', name: 'Voz 1' }] },
-  { id: 'melo_tts', name: 'MeloTTS' },
 ]
 
 const mockConfig: audioApi.AudioConfig = {

@@ -47,7 +47,6 @@ const PROVIDER_CREDENTIALS: Record<string, { label: string; key: string; type?: 
     { label: 'Region', key: 'region' },
   ],
   noiz_ai: [{ label: 'API Key', key: 'api_key', type: 'password' }],
-  melo_tts: [{ label: 'API URL (opcional)', key: 'api_url' }],
 }
 
 function SettingsSection({
@@ -152,7 +151,7 @@ export function AudioConfigs() {
       const v = creds[key]
       if (v !== undefined && v !== '') credsObj[key] = v
     })
-    if (!credsObj.api_key && providerId !== 'melo_tts') {
+    if (!credsObj.api_key) {
       setMessage({ type: 'error', text: t('audioConfigs.apiKeyRequired', 'API Key é obrigatória') })
       return
     }
@@ -194,7 +193,7 @@ export function AudioConfigs() {
         setMessage({ type: 'error', text: t('audioConfigs.awsCredsRequired', 'Access Key e Secret Key são obrigatórios') })
         return
       }
-    } else if (!credsObj.api_key && providerId !== 'melo_tts') {
+    } else if (!credsObj.api_key) {
       setMessage({ type: 'error', text: t('audioConfigs.apiKeyRequired', 'API Key é obrigatória') })
       return
     }
@@ -456,7 +455,7 @@ export function AudioConfigs() {
         <div id="audio-add-config-panel">
         <SettingsSection
           title={t('audioConfigs.newConfigTitle', 'Nova configuração de áudio')}
-          description={t('audioConfigs.newConfigDesc', 'Adicione uma chave API para TTS (ElevenLabs, AWS Polly, Noiz.ai ou MeloTTS)')}
+          description={t('audioConfigs.newConfigDesc', 'Adicione uma chave API para TTS (ElevenLabs, AWS Polly ou Noiz.ai)')}
         >
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -624,8 +623,7 @@ export function AudioConfigs() {
                 onClick={handleAddConfig}
                 disabled={
                   !newConfig.provider_id ||
-                  (newConfig.provider_id !== 'melo_tts' &&
-                    !Object.values(newConfig.credentials).some((v) => v?.trim()))
+                  !Object.values(newConfig.credentials).some((v) => v?.trim())
                 }
               >
                 {t('audioConfigs.save', 'Salvar')}

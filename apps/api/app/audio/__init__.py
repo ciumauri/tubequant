@@ -1,1 +1,1 @@
-"""Módulo de áudio (text-to-speech) — ElevenLabs, AWS Polly, Noiz.ai, MeloTTS."""
+"""Módulo de áudio (text-to-speech) — ElevenLabs, AWS Polly, Noiz.ai."""

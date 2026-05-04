@@ -35,12 +35,11 @@ def test_list_providers_200(client: TestClient):
     data = response.json()
     assert "providers" in data
     providers = data["providers"]
-    assert len(providers) >= 4
+    assert len(providers) >= 3
     ids = [p["id"] for p in providers]
     assert "elevenlabs" in ids
     assert "aws_polly" in ids
     assert "noiz_ai" in ids
-    assert "melo_tts" in ids
 
 
 def test_generate_narration_400_when_no_config(client: TestClient):

@@ -35,11 +35,6 @@ AUDIO_PROVIDERS = {
         "credentials_fields": ["api_key"],
         "voice_settings_fields": ["voice_id", "speed"],
     },
-    "melo_tts": {
-        "display_name": "MeloTTS",
-        "credentials_fields": ["api_url"],
-        "voice_settings_fields": ["language", "speaker_id", "speed"],
-    },
 }
 
 
