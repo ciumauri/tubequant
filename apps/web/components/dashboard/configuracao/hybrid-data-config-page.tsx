@@ -76,15 +76,7 @@ export function HybridDataConfigPage() {
           priority: data.playwright.priority ?? 3
         },
         suno_api: data.suno_api ?? SUNO_CONFIG_DEFAULT,
-        audio_api: (() => {
-          const a = data.audio_api ?? AUDIO_CONFIG_DEFAULT
-          if (a.provider === 'melo_tts') {
-            const pc = { ...(a.provider_config || {}) }
-            delete (pc as Record<string, unknown>).melo_tts
-            return { ...a, provider: 'elevenlabs' as AudioProviderId, provider_config: pc }
-          }
-          return a
-        })(),
+        audio_api: data.audio_api ?? AUDIO_CONFIG_DEFAULT,
       }
       setConfig(configWithDefaults)
     } catch (error) {
