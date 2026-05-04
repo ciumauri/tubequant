@@ -31,6 +31,7 @@ from app.integrations.meta_ai_playwright.storage_state_init import (
 )
 from app.services.platform_settings_service import (
     build_meta_ai_playwright_admin_response,
+    build_provider_catalog_admin_payload,
     get_effective_meta_ai_storage_state_path,
     get_video_embed_subtitles_admin_view,
     get_video_render_strategy_admin_view,
@@ -41,6 +42,8 @@ from app.services.platform_settings_service import (
     get_image_providers_admin_view,
     set_image_provider_cloudflare_enabled,
     set_image_provider_gemini_enabled,
+    set_hidden_llm_provider_ids,
+    set_hidden_audio_provider_ids,
 )
 from app.services.stock_video_platform_settings_service import (
     get_stock_video_providers_admin_view,
@@ -498,6 +501,63 @@ def put_image_providers_settings(
     set_image_provider_gemini_enabled(db, bool(body.gemini_enabled))
     data = get_image_providers_admin_view(db)
     return ImageProvidersSettingsResponse(**data)
+
+
+class ProviderCatalogLlmItem(BaseModel):
+    id: str
+    display_name: str
+    visible: bool
+
+
+class ProviderCatalogTtsItem(BaseModel):
+    id: str
+    name: str
+    visible: bool
+
+
+class ProviderCatalogResponse(BaseModel):
+    llm_providers: list[ProviderCatalogLlmItem]
+    tts_providers: list[ProviderCatalogTtsItem]
+    hidden_llm_provider_ids: list[str]
+    hidden_audio_provider_ids: list[str]
+
+
+class ProviderCatalogUpdate(BaseModel):
+    hidden_llm_provider_ids: list[str] = Field(default_factory=list)
+    hidden_audio_provider_ids: list[str] = Field(default_factory=list)
+
+
+@router.get("/provider-catalog", response_model=ProviderCatalogResponse)
+def get_provider_catalog(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Catálogo LLM (BYOK) e TTS: visibilidade global. Provedores em `hidden_*` deixam de
+    aparecer em `/api/llm/providers` e `/api/audio/providers` para utilizadores.
+    """
+    _ = current_user
+    from app.api.llm import get_llm_service
+
+    llm = get_llm_service(db)
+    data = build_provider_catalog_admin_payload(db, llm.get_available_providers())
+    return ProviderCatalogResponse.model_validate(data)
+
+
+@router.put("/provider-catalog", response_model=ProviderCatalogResponse)
+def put_provider_catalog(
+    body: ProviderCatalogUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    set_hidden_llm_provider_ids(db, body.hidden_llm_provider_ids)
+    set_hidden_audio_provider_ids(db, body.hidden_audio_provider_ids)
+    from app.api.llm import get_llm_service
+
+    llm = get_llm_service(db)
+    data = build_provider_catalog_admin_payload(db, llm.get_available_providers())
+    return ProviderCatalogResponse.model_validate(data)
 
 
 @router.put("/meta-ai-playwright", response_model=MetaAiPlaywrightSettingsResponse)

@@ -39,6 +39,7 @@ from app.services.cloudflare_image_service import (
 from app.services.platform_settings_service import (
     get_effective_image_provider_cloudflare_enabled,
     get_effective_image_provider_gemini_enabled,
+    get_hidden_llm_provider_ids,
 )
 from app.services.generated_image_storage import (
     data_url_to_bytes,
@@ -906,7 +907,11 @@ def get_available_providers(
     """
     try:
         llm_service = get_llm_service(db)
-        providers = llm_service.get_available_providers()
+        hidden = get_hidden_llm_provider_ids(db)
+        providers = [
+            p for p in llm_service.get_available_providers()
+            if str(p.get("name") or "").strip().lower() not in hidden
+        ]
         return [LLMProviderSchema(**provider) for provider in providers]
     except Exception as e:
         raise HTTPException(

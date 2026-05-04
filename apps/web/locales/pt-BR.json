@@ -1397,7 +1397,12 @@
     "tabRender": "Automação de vídeos",
     "tabStock": "Stock (B-roll)",
     "tabMeta": "Geração Imagens",
-    "tabRunpod": "Runpod"
+    "tabRunpod": "Runpod",
+    "tabProviders": "LLM e TTS",
+    "saveVideoTabSuccess": "Estratégia de renderização e legendas guardadas.",
+    "saveVideoTabError": "Erro ao guardar automação de vídeo",
+    "saveCatalogSuccess": "Catálogo LLM e TTS guardado.",
+    "saveCatalogError": "Erro ao guardar catálogo LLM/TTS"
   },
   "adminImagesTab": {
     "saveButton": "Guardar no banco",

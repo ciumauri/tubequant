@@ -28,6 +28,7 @@ from app.services.generated_narration_storage import (
     finalize_narration_storage,
     get_narration_bytes_from_r2,
 )
+from app.services.platform_settings_service import get_hidden_audio_provider_ids
 
 logger = logging.getLogger(__name__)
 
@@ -477,35 +478,37 @@ AWS_POLLY_ENGINES = [
 
 
 @router.get("/providers")
-def list_providers():
+def list_providers(db: Session = Depends(get_db)):
     """
     Lista provedores de áudio disponíveis.
     ElevenLabs inclui vozes e modelos (free/paid). Polly inclui vozes e engines.
     """
+    hidden = get_hidden_audio_provider_ids(db)
+    all_providers = [
+        {
+            "id": "elevenlabs",
+            "name": "ElevenLabs",
+            "docs": "https://elevenlabs.io/docs",
+            "voices": ELEVENLABS_VOICES,
+            "models": ELEVENLABS_MODELS,
+        },
+        {
+            "id": "aws_polly",
+            "name": "AWS Polly",
+            "docs": "https://docs.aws.amazon.com/polly/",
+            "voices": AWS_POLLY_VOICES,
+            "engines": AWS_POLLY_ENGINES,
+        },
+        {"id": "noiz_ai", "name": "Noiz.ai", "docs": "https://docs.noiz.ai", "voices": NOIZ_VOICES},
+        {
+            "id": "kokoro",
+            "name": "Kokoro (local)",
+            "docs": "https://github.com/hexgrad/kokoro",
+            "voices": KOKORO_VOICES,
+        },
+    ]
     return {
-        "providers": [
-            {
-                "id": "elevenlabs",
-                "name": "ElevenLabs",
-                "docs": "https://elevenlabs.io/docs",
-                "voices": ELEVENLABS_VOICES,
-                "models": ELEVENLABS_MODELS,
-            },
-            {
-                "id": "aws_polly",
-                "name": "AWS Polly",
-                "docs": "https://docs.aws.amazon.com/polly/",
-                "voices": AWS_POLLY_VOICES,
-                "engines": AWS_POLLY_ENGINES,
-            },
-            {"id": "noiz_ai", "name": "Noiz.ai", "docs": "https://docs.noiz.ai", "voices": NOIZ_VOICES},
-            {
-                "id": "kokoro",
-                "name": "Kokoro (local)",
-                "docs": "https://github.com/hexgrad/kokoro",
-                "voices": KOKORO_VOICES,
-            },
-        ]
+        "providers": [p for p in all_providers if p["id"] not in hidden],
     }
 
 

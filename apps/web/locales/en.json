@@ -1391,7 +1391,12 @@
     "tabRender": "Video automation",
     "tabStock": "Stock (B-roll)",
     "tabMeta": "Image generation",
-    "tabRunpod": "Runpod"
+    "tabRunpod": "Runpod",
+    "tabProviders": "LLM & TTS",
+    "saveVideoTabSuccess": "Video render strategy and subtitle settings saved.",
+    "saveVideoTabError": "Failed to save video automation settings",
+    "saveCatalogSuccess": "LLM and TTS catalog saved.",
+    "saveCatalogError": "Failed to save LLM/TTS catalog"
   },
   "adminImagesTab": {
     "saveButton": "Save to database",

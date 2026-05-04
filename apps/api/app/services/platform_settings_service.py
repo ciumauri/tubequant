@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from typing import Any, Literal
 
@@ -23,6 +24,19 @@ META_AI_PLAYWRIGHT_ENABLED_KEY = "meta_ai_playwright_enabled"
 META_AI_STORAGE_STATE_PATH_KEY = "meta_ai_storage_state_path"
 IMAGE_PROVIDER_CLOUDFLARE_ENABLED_KEY = "image_provider_cloudflare_enabled"
 IMAGE_PROVIDER_GEMINI_ENABLED_KEY = "image_provider_gemini_enabled"
+HIDDEN_LLM_PROVIDER_IDS_KEY = "hidden_llm_provider_ids"
+HIDDEN_AUDIO_PROVIDER_IDS_KEY = "hidden_audio_provider_ids"
+
+# IDs aceites para ocultar do catálogo (BYOK / TTS).
+CANONICAL_LLM_PROVIDER_IDS: frozenset[str] = frozenset({"openai", "gemini", "groq", "anthropic"})
+CANONICAL_AUDIO_PROVIDER_IDS: frozenset[str] = frozenset({"elevenlabs", "aws_polly", "noiz_ai", "kokoro"})
+
+TTS_PROVIDER_LABELS: dict[str, str] = {
+    "elevenlabs": "ElevenLabs",
+    "aws_polly": "AWS Polly",
+    "noiz_ai": "Noiz.ai",
+    "kokoro": "Kokoro (local)",
+}
 
 
 def _parse_bool_setting(raw: str | None) -> bool:
@@ -327,3 +341,86 @@ def set_video_embed_subtitles(db: Session, embed: bool) -> bool:
         db.add(PlatformSetting(key=VIDEO_EMBED_SUBTITLES_KEY, value=val))
     db.commit()
     return embed
+
+
+def _parse_hidden_id_json(raw: str | None) -> set[str]:
+    if not raw or not str(raw).strip():
+        return set()
+    try:
+        data = json.loads(raw)
+        if isinstance(data, list):
+            return {str(x).strip().lower() for x in data if str(x).strip()}
+    except json.JSONDecodeError:
+        pass
+    return set()
+
+
+def _set_json_list_setting(db: Session, key: str, ids: list[str]) -> None:
+    val = json.dumps(ids, ensure_ascii=False)
+    row = db.query(PlatformSetting).filter(PlatformSetting.key == key).first()
+    if row:
+        row.value = val
+    else:
+        db.add(PlatformSetting(key=key, value=val))
+    db.commit()
+
+
+def get_hidden_llm_provider_ids(db: Session) -> set[str]:
+    row = db.query(PlatformSetting).filter(PlatformSetting.key == HIDDEN_LLM_PROVIDER_IDS_KEY).first()
+    return _parse_hidden_id_json(row.value if row else None) & CANONICAL_LLM_PROVIDER_IDS
+
+
+def set_hidden_llm_provider_ids(db: Session, ids: list[str]) -> list[str]:
+    cleaned = sorted({x.strip().lower() for x in ids if x.strip() and x.strip().lower() in CANONICAL_LLM_PROVIDER_IDS})
+    _set_json_list_setting(db, HIDDEN_LLM_PROVIDER_IDS_KEY, cleaned)
+    return cleaned
+
+
+def get_hidden_audio_provider_ids(db: Session) -> set[str]:
+    row = db.query(PlatformSetting).filter(PlatformSetting.key == HIDDEN_AUDIO_PROVIDER_IDS_KEY).first()
+    return _parse_hidden_id_json(row.value if row else None) & CANONICAL_AUDIO_PROVIDER_IDS
+
+
+def set_hidden_audio_provider_ids(db: Session, ids: list[str]) -> list[str]:
+    cleaned = sorted({x.strip().lower() for x in ids if x.strip() and x.strip().lower() in CANONICAL_AUDIO_PROVIDER_IDS})
+    _set_json_list_setting(db, HIDDEN_AUDIO_PROVIDER_IDS_KEY, cleaned)
+    return cleaned
+
+
+def build_provider_catalog_admin_payload(
+    db: Session,
+    llm_rows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """
+    llm_rows: saída de HybridLLMService.get_available_providers() (já sem RunPod).
+    """
+    hidden_l = get_hidden_llm_provider_ids(db)
+    hidden_a = get_hidden_audio_provider_ids(db)
+    llm_out = []
+    for p in llm_rows:
+        pid = str(p.get("name") or "").strip().lower()
+        if pid not in CANONICAL_LLM_PROVIDER_IDS:
+            continue
+        llm_out.append(
+            {
+                "id": pid,
+                "display_name": p.get("display_name") or pid,
+                "visible": pid not in hidden_l,
+            }
+        )
+    llm_out.sort(key=lambda x: x["id"])
+    tts_out = []
+    for pid in sorted(CANONICAL_AUDIO_PROVIDER_IDS):
+        tts_out.append(
+            {
+                "id": pid,
+                "name": TTS_PROVIDER_LABELS.get(pid, pid),
+                "visible": pid not in hidden_a,
+            }
+        )
+    return {
+        "llm_providers": llm_out,
+        "tts_providers": tts_out,
+        "hidden_llm_provider_ids": sorted(hidden_l),
+        "hidden_audio_provider_ids": sorted(hidden_a),
+    }

@@ -28,7 +28,8 @@ def client():
     app.dependency_overrides.clear()
 
 
-def test_list_providers_200(client: TestClient):
+@patch("app.api.audio.get_hidden_audio_provider_ids", return_value=set())
+def test_list_providers_200(mock_hidden, client: TestClient):
     """GET /api/audio/providers retorna lista de provedores."""
     response = client.get("/api/audio/providers")
     assert response.status_code == 200
