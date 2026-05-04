@@ -44,6 +44,8 @@ import {
 } from '@/lib/api/starter';
 import { createLaunchFromChannelUrlLikeDiscovery } from '@/lib/utils/bootstrap-launch-from-channel-model';
 import { DAY1_OUTLIER_FAVORITES_REQUIRED } from '@/lib/utils/niche-video-modeling';
+import { type ChannelScriptLocale } from '@/lib/channel-languages';
+import { useScriptLocaleOptions } from '@/lib/hooks/use-script-locale-options';
 
 /** Frase para overlay: sempre máx. 4 palavras (fonte única Meu Lançamento → Kit Viral). Nunca usar título longo. */
 function toShortOverlay(text: string | undefined, maxWords = 4): string {
@@ -631,6 +633,7 @@ function Day1ValidationStepper({
 }
 
 function MyLaunchPageContent() {
+  const scriptLocaleOptions = useScriptLocaleOptions();
   const { user, isLoading } = useAuth();
   const { locale: appLocale } = useLocale(); // re-render ao trocar idioma + formatação numérica
   const router = useRouter();
@@ -663,10 +666,12 @@ function MyLaunchPageContent() {
   const [newLaunchName, setNewLaunchName] = useState('');
   const [newLaunchChannel, setNewLaunchChannel] = useState('');
   const [newLaunchTargetMarket, setNewLaunchTargetMarket] = useState<'BR' | 'GLOBAL'>('BR');
+  const [newScriptLocale, setNewScriptLocale] = useState<ChannelScriptLocale>('pt-BR');
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editLaunchName, setEditLaunchName] = useState('');
   const [editTargetMarket, setEditTargetMarket] = useState<'BR' | 'GLOBAL'>('BR');
+  const [editScriptLocale, setEditScriptLocale] = useState<ChannelScriptLocale>('pt-BR');
   const [isUpdatingLaunch, setIsUpdatingLaunch] = useState(false);
   /** IDs das tarefas com card expandido (quando concluído, inicia recolhido). */
   const [expandedTasks, setExpandedTasks] = useState<Set<string>>(new Set());
@@ -1022,12 +1027,27 @@ function MyLaunchPageContent() {
   const handleCreateNewLaunch = () => {
     setNewLaunchName('');
     setNewLaunchChannel('');
+    setNewScriptLocale(newLaunchTargetMarket === 'GLOBAL' ? 'en-US' : 'pt-BR');
     setCreateModalOpen(true);
   };
 
   const handleEditLaunch = () => {
     setEditLaunchName(data?.launch_name || '');
     setEditTargetMarket((data?.target_market === 'GLOBAL' ? 'GLOBAL' : 'BR') as 'BR' | 'GLOBAL');
+    const loc = data?.script_locale;
+    const fromList =
+      loc && scriptLocaleOptions.some((o) => o.value === loc)
+        ? (loc as ChannelScriptLocale)
+        : null;
+    const fallbackMarket =
+      data?.target_market === 'GLOBAL'
+        ? ('en-US' as ChannelScriptLocale)
+        : ('pt-BR' as ChannelScriptLocale);
+    const fb =
+      scriptLocaleOptions.some((o) => o.value === fallbackMarket)
+        ? fallbackMarket
+        : ((scriptLocaleOptions[0]?.value ?? 'pt-BR') as ChannelScriptLocale);
+    setEditScriptLocale(fromList ?? fb);
     setEditModalOpen(true);
   };
 
@@ -1035,11 +1055,10 @@ function MyLaunchPageContent() {
     if (!data?.launch_id) return;
     setIsUpdatingLaunch(true);
     try {
-      const scriptLocale = editTargetMarket === 'GLOBAL' ? 'en-US' : 'pt-BR';
       await updateLaunch(data.launch_id, {
         name: editLaunchName.trim() || undefined,
         target_market: editTargetMarket,
-        script_locale: scriptLocale,
+        script_locale: editScriptLocale,
       });
       const fresh = await getLaunchRoadmap();
       setData(fresh);
@@ -1069,6 +1088,7 @@ function MyLaunchPageContent() {
         const newLaunch = await createLaunch({
           name: newLaunchName.trim() || undefined,
           target_market: newLaunchTargetMarket,
+          script_locale: newScriptLocale,
         });
         launchId = newLaunch.id;
       }
@@ -3672,24 +3692,43 @@ function MyLaunchPageContent() {
               </SelectTrigger>
               <SelectContent position="popper" className="z-100">
                 <SelectItem value="BR">
-                  {t('myLaunchExt.marketNational', 'BR — volume Brasil, roteiros em PT-BR')}
+                  {t('myLaunchExt.marketNational', 'BR — tendências e volume no Brasil')}
                 </SelectItem>
                 <SelectItem value="GLOBAL">
-                  {t('myLaunchExt.marketGlobal', 'Global — CPM alto (USA/UK), roteiros em EN-US')}
+                  {t('myLaunchExt.marketGlobal', 'Global — tendências EUA/UK (CPM típico mais alto)')}
                 </SelectItem>
               </SelectContent>
             </Select>
-            <p
-              className="mt-1 text-xs text-muted-foreground"
-              title={t(
-                'myLaunchExt.tooltipScript',
-                "Selecione 'Inglês (US)' para que a IA gere um roteiro com gírias e ganchos nativos dos EUA."
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t(
+                'myLaunchExt.marketHint',
+                'O mercado define as fontes de tendências; o idioma do roteiro é escolhido abaixo.'
               )}
-            >
-              {editTargetMarket === 'GLOBAL'
-                ? t('myLaunchExt.scriptLanguageEn', 'Idioma dos roteiros: Inglês (EN-US)')
-                : t('myLaunchExt.scriptLanguagePt', 'Idioma dos roteiros: Português (PT-BR)')}
             </p>
+          </div>
+          <div>
+            <label
+              htmlFor="edit-script-locale-my"
+              className="block text-sm font-medium text-foreground mb-1"
+            >
+              {t('myLaunchExt.scriptLocaleLabel', 'Idioma dos roteiros (geração por IA)')}
+            </label>
+            <Select
+              value={editScriptLocale}
+              onValueChange={(v) => setEditScriptLocale(v as ChannelScriptLocale)}
+              disabled={isUpdatingLaunch}
+            >
+              <SelectTrigger id="edit-script-locale-my" className="h-9 w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper" className="z-100">
+                {scriptLocaleOptions.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label} ({o.value})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="flex justify-end gap-2">
             <Button
@@ -3781,24 +3820,43 @@ function MyLaunchPageContent() {
               </SelectTrigger>
               <SelectContent position="popper" className="z-100">
                 <SelectItem value="BR">
-                  {t('myLaunchExt.marketNational', 'BR — volume Brasil, roteiros em PT-BR')}
+                  {t('myLaunchExt.marketNational', 'BR — tendências e volume no Brasil')}
                 </SelectItem>
                 <SelectItem value="GLOBAL">
-                  {t('myLaunchExt.marketGlobal', 'Global — CPM alto (USA/UK), roteiros em EN-US')}
+                  {t('myLaunchExt.marketGlobal', 'Global — tendências EUA/UK (CPM típico mais alto)')}
                 </SelectItem>
               </SelectContent>
             </Select>
-            <p
-              className="mt-1 text-xs text-muted-foreground"
-              title={t(
-                'myLaunchExt.tooltipScript',
-                "Selecione 'Inglês (US)' para que a IA gere um roteiro com gírias e ganchos nativos dos EUA."
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t(
+                'myLaunchExt.marketHint',
+                'O mercado define as fontes de tendências; o idioma do roteiro é escolhido abaixo.'
               )}
-            >
-              {newLaunchTargetMarket === 'GLOBAL'
-                ? t('myLaunchExt.scriptLanguageEn', 'Idioma dos roteiros: Inglês (EN-US)')
-                : t('myLaunchExt.scriptLanguagePt', 'Idioma dos roteiros: Português (PT-BR)')}
             </p>
+          </div>
+          <div>
+            <label
+              htmlFor="new-script-locale-my"
+              className="block text-sm font-medium text-foreground mb-1"
+            >
+              {t('myLaunchExt.scriptLocaleLabel', 'Idioma do canal (roteiros e narração)')}
+            </label>
+            <Select
+              value={newScriptLocale}
+              onValueChange={(v) => setNewScriptLocale(v as ChannelScriptLocale)}
+              disabled={isResettingLaunch}
+            >
+              <SelectTrigger id="new-script-locale-my" className="h-9 w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper" className="z-100">
+                {scriptLocaleOptions.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label} ({o.value})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="flex justify-end gap-2">
             <Button

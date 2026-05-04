@@ -54,6 +54,13 @@ from app.thumbnail.application.thumbnail_auditor_service import ThumbnailAuditor
 from app.thumbnail.application.thumbnail_quality_guard_service import ThumbnailQualityGuardService
 from app.thumbnail.application.thumbnail_pivot_service import ThumbnailPivotService
 from app.core.config import settings
+from app.script_modeling.domain.language import (
+    build_script_language_instruction,
+    cross_language_modeling_rules,
+    normalize_script_language_tag,
+    script_language_prompt_family,
+    script_output_display_en,
+)
 from app.core.database import get_db, SessionLocal
 from app.models.image_generation_task import ImageGenerationTask
 
@@ -308,7 +315,7 @@ class ScriptGenerationRequest(BaseModel):
     subniche: str = Field(..., description="Specific subniche")
     duration_minutes: int = Field(default=10, ge=1, le=60, description="Video duration in minutes")
     style: Optional[str] = Field(default="educational", description="Video style")
-    language: Optional[str] = Field(default="pt-br", description="Content language")
+    language: Optional[str] = Field(default="pt-BR", description="Content language (BCP-47, catálogo da plataforma)")
     topic: Optional[str] = Field(None, description="Video topic / idea title (for script based on an idea)")
     idea_description: Optional[str] = Field(None, description="Idea description (for script based on an idea)")
     target_audience: Optional[str] = Field(None, description="Target audience")
@@ -344,7 +351,7 @@ class TitleGenerationRequest(BaseModel):
     target_audience: Optional[str] = Field(None, description="Target audience")
     keywords: Optional[List[str]] = Field(None, description="Keywords to include")
     count: Optional[int] = Field(default=5, ge=1, le=10, description="Number of titles")
-    language: Optional[str] = Field(default="pt-br", description="Content language")
+    language: Optional[str] = Field(default="pt-BR", description="Content language (BCP-47, catálogo da plataforma)")
     provider: Optional[str] = Field(None, description="LLM provider")
     model: Optional[str] = Field(None, description="LLM model")
     max_tokens: Optional[int] = Field(default=1000, description="Max tokens")
@@ -549,7 +556,7 @@ class IdeaGenerationRequest(BaseModel):
     content_type: str = Field(..., description="Content type (video, series, shorts, etc)")
     target_audience: Optional[str] = Field(None, description="Target audience")
     count: Optional[int] = Field(default=5, ge=1, le=10, description="Number of ideas")
-    language: Optional[str] = Field(default="pt-br", description="Content language")
+    language: Optional[str] = Field(default="pt-BR", description="Content language (BCP-47, catálogo da plataforma)")
     provider: Optional[str] = Field(None, description="LLM provider")
     model: Optional[str] = Field(None, description="LLM model")
     max_tokens: Optional[int] = Field(default=1500, description="Max tokens")
@@ -805,7 +812,7 @@ def generate_video_ideas_impl(
     subniche: str,
     count: int = 3,
     content_type: str = "video",
-    language: str = "pt-br",
+    language: str = "pt-BR",
     provider: Optional[str] = None,
     model: Optional[str] = None,
     day_number: Optional[int] = None,
@@ -819,19 +826,7 @@ def generate_video_ideas_impl(
     reference_video_title: título do vídeo Outlier para modelagem estrutural das ideias.
     """
     llm_service = get_llm_service(db)
-    language_map = {
-        "pt-br": "português do Brasil",
-        "pt-pt": "português de Portugal",
-        "en": "english",
-        "es": "español"
-    }
-    content_language = language_map.get(language or "pt-br", "português do Brasil")
-    if language and language.startswith("pt"):
-        language_instruction = f"IMPORTANTE: Gere todo o conteúdo em {content_language}. Use termos e expressões naturais do idioma."
-    elif language == "es":
-        language_instruction = f"IMPORTANTE: Gere todo el contenido en {content_language}. Use términos y expresiones naturales del idioma."
-    else:
-        language_instruction = f"IMPORTANT: Generate all content in {content_language}. Use natural language terms and expressions."
+    language_instruction = build_script_language_instruction(language)
     day_context = ""
     if day_number is not None and 9 <= day_number <= 18:
         day_context = f"\nEste bloco é para o Dia {day_number - 8} de 10 da sequência de vídeos."
@@ -842,10 +837,11 @@ def generate_video_ideas_impl(
     base_instruction = f"Gere {count} ideias virais para {content_type} sobre {subniche} no nicho de {niche}."
     if reference_video_title:
         modeling_context = (
-            f"\n\nMODELAGEM OBRIGATÓRIA — Vídeo de referência: \"{reference_video_title}\"."
-            f"\n- As {count} ideias DEVEM ser da MESMA FAMÍLIA TEMÁTICA do vídeo de referência (ex.: se o referência é sobre construir riqueza, as ideias devem ser sobre finanças, renda, investimento; se é sobre aviões, sobre aviação)."
-            f"\n- O vídeo de referência DEFINE o tema; NÃO troque pelo nicho do canal. Mantenha o mesmo tipo de gatilho mental (Curiosidade, Medo, Ganho, Contra-intuição)."
-            f"\n- Varie o ângulo em cada ideia (formatos ou subtemas distintos), mas todas no mesmo universo temático do referência."
+            f"\n\nMODELAGEM — Vídeo de referência (estrutura viral): \"{reference_video_title}\"."
+            f"\n- Copie o FORMATO de curiosidade/retenção e o tipo de gatilho mental (Curiosidade, Medo, Ganho, Autoridade…), não o tema literal nem exemplos do vídeo fonte."
+            f"\n- O canal é sobre o NICHO \"{niche}\" / \"{subniche}\" — todas as ideias devem servir ESSE nicho no idioma de saída, mesmo que o vídeo de referência seja outro idioma ou pareça outro assunto."
+            f"\n- Varie o ângulo entre as {count} ideias (ângulo, formato, subtema), mantendo coerência com o nicho."
+            f"\n\n{cross_language_modeling_rules(script_output_display_en(language), niche, subniche)}"
         )
         base_instruction = (
             f"Gere {count} ideias virais para {content_type} MODELADAS no vídeo de referência \"{reference_video_title}\"."
@@ -889,7 +885,7 @@ def generate_video_ideas_impl(
             "subniche": subniche,
             "content_type": content_type,
             "count_requested": count,
-            "language": language or "pt-br",
+            "language": normalize_script_language_tag(language),
             "provider": result["provider"],
             "model": result["model"],
             "tokens_used": result["tokens_used"],
@@ -1419,35 +1415,17 @@ def generate_video_script(
                     detail="RunPod da plataforma não está configurado. Defina a chave em Admin → Integração RunPod.",
                 )
 
-        language_map = {
-            "pt-br": "português do Brasil",
-            "pt-pt": "português de Portugal",
-            "en": "english",
-            "es": "español",
-        }
-        content_language = language_map.get(request_data.language or "pt-br", "português do Brasil")
+        from app.api.script_locale_access import resolve_and_check_script_locale
 
-        if request_data.language and request_data.language.startswith("pt"):
-            language_instruction = f"""
-            IMPORTANTE: Gere todo o conteúdo em {content_language}.
-            Use termos e expressões naturais do idioma.
-            """
-        elif request_data.language == "es":
-            language_instruction = f"""
-            IMPORTANTE: Gere todo el contenido en {content_language}.
-            Use términos y expresiones naturales del idioma.
-            """
-        else:
-            language_instruction = f"""
-            IMPORTANT: Generate all content in {content_language}.
-            Use natural language terms and expressions.
-            """
-
+        eff_lang = resolve_and_check_script_locale(db, request_data.language, default="pt-BR")
+        language_instruction = build_script_language_instruction(eff_lang)
+        _out_display = script_output_display_en(eff_lang)
         modeling_block = _build_modeling_block(
             reference_video_title=request_data.reference_video_title,
             hook_style=request_data.hook_style,
             niche=request_data.niche,
             subniche=request_data.subniche,
+            output_language_display_en=_out_display,
         )
         hook_style_label = request_data.hook_style or "beneficio"
         hook_template = HOOK_TEMPLATES.get(hook_style_label, "")
@@ -1461,7 +1439,7 @@ def generate_video_script(
             )
 
         professional_extra = _professional_script_prompt_extra(
-            language=request_data.language or "pt-br",
+            language=eff_lang,
             niche=request_data.niche,
             subniche=request_data.subniche,
             max_words=request_data.max_words,
@@ -1535,7 +1513,7 @@ Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frase
                 "subniche": request_data.subniche,
                 "duration_minutes": request_data.duration_minutes,
                 "style": request_data.style or "educational",
-                "language": request_data.language or "pt-br",
+                "language": eff_lang,
                 "provider": result["provider"],
                 "model": result["model"],
                 "tokens_used": result["tokens_used"],
@@ -1551,6 +1529,8 @@ Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frase
             },
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -3475,43 +3455,26 @@ def generate_video_titles(
     """
     try:
         llm_service = get_llm_service(db)
-        
-        # Determinar idioma para o prompt
-        language_map = {
-            "pt-br": "português do Brasil",
-            "pt-pt": "português de Portugal", 
-            "en": "english",
-            "es": "español"
-        }
-        content_language = language_map.get(request_data.language or "pt-br", "português do Brasil")
-        
-        # Instrução de idioma baseada no selecionado
-        if request_data.language and request_data.language.startswith("pt"):
-            language_instruction = f"""
-            IMPORTANTE: Gere todo o conteúdo em {content_language}. 
-            Use termos e expressões naturais do idioma.
-            """
-        elif request_data.language == "es":
-            language_instruction = f"""
-            IMPORTANTE: Gere todo el contenido en {content_language}.
-            Use términos y expresiones naturales del idioma.
-            """
-        else:
-            language_instruction = f"""
-            IMPORTANT: Generate all content in {content_language}.
-            Use natural language terms and expressions.
-            """
-        
+        from app.api.script_locale_access import resolve_and_check_script_locale
+
+        eff_lang = resolve_and_check_script_locale(db, request_data.language, default="pt-BR")
+        language_instruction = build_script_language_instruction(eff_lang)
         niche_context = f"{request_data.niche}" + (f" / {request_data.subniche}" if request_data.subniche else "")
 
         title_modeling_block = ""
         if request_data.reference_video_title:
+            cross = cross_language_modeling_rules(
+                script_output_display_en(eff_lang),
+                request_data.niche,
+                request_data.subniche or "",
+            )
             title_modeling_block = f"""
         MODELAGEM DE TÍTULO ATIVADA:
         - Analise o gatilho mental do título original: "{request_data.reference_video_title}"
         - Identifique o tipo de gatilho (Curiosidade / Medo / Ganho / Autoridade / Contra-intuição)
         - Mantenha EXATAMENTE o mesmo tipo de gatilho, adaptado ao nicho "{request_data.niche}"
         - NÃO copie palavras do original; copie a estrutura psicológica
+        {cross}
         """
 
         prompt = f"""
@@ -3563,7 +3526,7 @@ def generate_video_titles(
                 "topic": request_data.topic,
                 "niche": request_data.niche,
                 "count_requested": request_data.count or 5,
-                "language": request_data.language or "pt-br",
+                "language": eff_lang,
                 "provider": result["provider"],
                 "model": result["model"],
                 "tokens_used": result["tokens_used"],
@@ -3573,6 +3536,8 @@ def generate_video_titles(
             }
         }
         
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -3590,6 +3555,9 @@ def generate_video_ideas(
     Gera ideias para vídeo usando LLM do usuário.
     """
     try:
+        from app.api.script_locale_access import resolve_and_check_script_locale
+
+        eff_lang = resolve_and_check_script_locale(db, request_data.language, default="pt-BR")
         result = generate_video_ideas_impl(
             db=db,
             user_id=str(current_user.id),
@@ -3597,12 +3565,14 @@ def generate_video_ideas(
             subniche=request_data.subniche,
             count=request_data.count or 5,
             content_type=request_data.content_type,
-            language=request_data.language or "pt-br",
+            language=eff_lang,
             provider=request_data.provider,
             model=request_data.model,
         )
         result["ideas"] = result["ideas"][: request_data.count or 5]
         return result
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -3621,7 +3591,8 @@ def _professional_script_prompt_extra(
     Instruções para roteiro profissional na geração (proporção por bloco, aderência ao nicho, fechamento sem repetir lista).
     Não substitui pós-processamento de rebalanceamento — orienta o modelo na origem.
     """
-    lang = (language or "pt-br").lower()
+    family = script_language_prompt_family(language)
+    display_target = script_output_display_en(language)
     n = (niche or "").strip() or "o nicho do usuário"
     sn = (subniche or "").strip() or "o subnicho do usuário"
 
@@ -3679,7 +3650,7 @@ def _professional_script_prompt_extra(
             "PROPORCIONES: gancho breve; desarrollo ligero; casi todo el contenido en [CONTEÚDO PRINCIPAL]; [FECHAMENTO] solo síntesis + CTA.",
         ]
 
-    if lang.startswith("pt"):
+    if family in ("pt-br", "pt-pt"):
         head = [
             "DISCIPLINA DE ROTEIRO PROFISSIONAL (qualidade na geração, sem inflar um único bloco):",
             f'- Exemplos, analogias e histórias devem fazer sentido em "{n}" / "{sn}".',
@@ -3688,7 +3659,7 @@ def _professional_script_prompt_extra(
             "- Texto puro para narração: sem markdown (**negrito**), sem # títulos.",
         ]
         return "\n".join(head + _budget_lines_pt()) + "\n\n"
-    if lang == "es":
+    if family == "es":
         head = [
             "GUION PROFESIONAL (calidad al generar, sin hinchar un solo bloque):",
             f'- Ejemplos y analogías deben encajar en "{n}" / "{sn}".',
@@ -3697,7 +3668,6 @@ def _professional_script_prompt_extra(
             "- Texto plano: sin markdown (**negrita**), sin títulos con #.",
         ]
         return "\n".join(head + _budget_lines_es()) + "\n\n"
-    # en e default
     head = [
         "PROFESSIONAL SCRIPT DISCIPLINE (quality at generation—do not stuff one section with everything):",
         f'- Examples and metaphors MUST fit "{n}" / "{sn}".',
@@ -3705,7 +3675,13 @@ def _professional_script_prompt_extra(
         "- Do not invent unrelated industries to pad the script.",
         "- Plain narration text only: no markdown (**bold**), no # headings.",
     ]
-    return "\n".join(head + _budget_lines_en()) + "\n\n"
+    if family == "generic":
+        head.append(
+            f"- LANGUAGE LOCK: every narration line must be in {display_target} under the structural markers; "
+            "the markers [GANCHO]/[DESENVOLVIMENTO]/… are labels only."
+        )
+    out = "\n".join(head + _budget_lines_en()) + "\n\n"
+    return out
 
 
 def _build_modeling_block(
@@ -3713,6 +3689,8 @@ def _build_modeling_block(
     hook_style: Optional[str],
     niche: str = "",
     subniche: str = "",
+    *,
+    output_language_display_en: Optional[str] = None,
 ) -> str:
     """Monta o bloco de instrução de modelagem para injetar no prompt quando há vídeo de referência."""
     if not reference_video_title:
@@ -3728,6 +3706,9 @@ def _build_modeling_block(
             f'\n- Analogias e exemplos devem soar naturais em "{niche.strip()}" / "{subniche.strip()}". '
             "Evite metáforas de aviação ou setores que não combinem com esse nicho.\n"
         )
+    cross = ""
+    if output_language_display_en:
+        cross = "\n" + cross_language_modeling_rules(output_language_display_en, niche, subniche) + "\n"
     return f"""
 MODO DE MODELAGEM ATIVADO:
 Você é um Roteirista Sênior com foco em retenção extrema.
@@ -3735,7 +3716,7 @@ Sua tarefa: MODELAR o vídeo de sucesso "{reference_video_title}".
 - NÃO copie o conteúdo; copie a ESPINHA DORSAL (como o criador organiza as informações).
 - Mantenha o Gatilho Mental do título original (Curiosidade, Medo, Ganho, Autoridade).{hook_instruction}
 - Use PUNCHLINE (quebra de padrão ou curiosidade) a cada ~30 segundos.
-- O CTA final deve criar loop para o próximo vídeo.{niche_line}
+- O CTA final deve criar loop para o próximo vídeo.{niche_line}{cross}
 """
 
 
@@ -3748,7 +3729,7 @@ def generate_script_impl(
     idea_description: Optional[str] = None,
     duration_minutes: int = 10,
     style: str = "educational",
-    language: str = "pt-br",
+    language: str = "pt-BR",
     provider: Optional[str] = None,
     model: Optional[str] = None,
     reference_video_title: Optional[str] = None,
@@ -3764,30 +3745,19 @@ def generate_script_impl(
     Quando reference_video_title é fornecido, ativa o modo de modelagem estrutural.
     Retorna {"script": str, "metadata": {...}}.
     """
+    from app.api.script_locale_access import resolve_and_check_script_locale
+
     llm_service = get_llm_service(db)
-    language_map = {
-        "pt-br": "português do Brasil",
-        "pt-pt": "português de Portugal",
-        "en": "english",
-        "es": "español",
-    }
-    content_language = language_map.get(language or "pt-br", "português do Brasil")
-    if language and language.startswith("pt"):
-        language_instruction = f"IMPORTANTE: Gere todo o conteúdo em {content_language}. Use termos e expressões naturais do idioma."
-    elif language == "es":
-        language_instruction = f"IMPORTANTE: Gere todo el contenido en {content_language}. Use términos y expresiones naturales del idioma."
-    else:
-        language_instruction = (
-            "You are a Native US Ghostwriter. Translate the essence of the modeled video into fluent, dynamic English focused on retention.\n"
-            "RULES:\n"
-            "1. Use natural expressions: 'Here's the kicker', 'Game changer', 'The catch is'.\n"
-            "2. Adapt cultural references for an American audience.\n"
-            "3. Format the script to be read by AI voice tools (ElevenLabs, Play.ht).\n"
-            "IMPORTANT: Generate all content in English (US). Use natural language terms and expressions."
-        )
+    language = resolve_and_check_script_locale(db, language, default="pt-BR")
+    language_instruction = build_script_language_instruction(language)
+    _out_display = script_output_display_en(language)
 
     modeling_block = _build_modeling_block(
-        reference_video_title, hook_style, niche=niche, subniche=subniche
+        reference_video_title,
+        hook_style,
+        niche=niche,
+        subniche=subniche,
+        output_language_display_en=_out_display,
     )
     hook_template = HOOK_TEMPLATES.get(hook_style or "beneficio", "")
 
@@ -3809,7 +3779,7 @@ def generate_script_impl(
         word_limit_instruction = f"LIMITE MÁXIMO DE PALAVRAS: {max_words}. NÃO ULTRAPASSE ESTE LIMITE. Seja conciso e direto.\n"
 
     professional_extra = _professional_script_prompt_extra(
-        language=language or "pt-br",
+        language=language,
         niche=niche,
         subniche=subniche,
         max_words=max_words,

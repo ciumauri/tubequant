@@ -63,6 +63,11 @@ import {
   updateProviderCatalog,
   type ProviderCatalogResponse,
 } from '@/lib/api/admin-provider-catalog';
+import {
+  getAdminScriptLocales,
+  updateAdminScriptLocales,
+  type ScriptLocalesAdminResponse,
+} from '@/lib/api/script-locales';
 import { useLocale } from '@/lib/contexts/locale-context';
 import { t } from '@/lib/i18n/translate';
 
@@ -270,6 +275,10 @@ export function AdminVideoRenderPage() {
   const [uploadingMetaStorage, setUploadingMetaStorage] = useState(false);
   const metaStorageInputRef = useRef<HTMLInputElement>(null);
   const [catalogDraft, setCatalogDraft] = useState<ProviderCatalogResponse | null>(null);
+  const [scriptLocalesDraft, setScriptLocalesDraft] = useState<ScriptLocalesAdminResponse | null>(
+    null
+  );
+  const [savingScriptLocales, setSavingScriptLocales] = useState(false);
 
   const loadAll = useCallback(() => {
     return Promise.all([
@@ -354,6 +363,12 @@ export function AdminVideoRenderPage() {
             )
           );
           setCatalogDraft(null);
+        }),
+      getAdminScriptLocales()
+        .then((s) => setScriptLocalesDraft(s))
+        .catch(() => {
+          toast.error(t('adminScriptLocales.loadError', 'Erro ao carregar idiomas de roteiro'));
+          setScriptLocalesDraft(null);
         }),
     ]);
   }, []);
@@ -691,6 +706,29 @@ export function AdminVideoRenderPage() {
     }
   };
 
+  const handleSaveScriptLocales = async () => {
+    if (!scriptLocalesDraft?.enabled_values?.length) {
+      toast.error(
+        t('adminScriptLocales.minOne', 'Ative pelo menos um idioma antes de guardar.')
+      );
+      return;
+    }
+    setSavingScriptLocales(true);
+    try {
+      const next = await updateAdminScriptLocales(scriptLocalesDraft.enabled_values);
+      setScriptLocalesDraft(next);
+      toast.success(
+        t('adminScriptLocales.saveSuccess', 'Idiomas de roteiro guardados.'),
+      );
+    } catch (err) {
+      toast.error(t('adminScriptLocales.saveError', 'Erro ao guardar idiomas'), {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setSavingScriptLocales(false);
+    }
+  };
+
   const handleSaveRunpod = async () => {
     setSavingRp(true);
     try {
@@ -1005,6 +1043,92 @@ export function AdminVideoRenderPage() {
           ) : (
             <div className="card-neon rounded-xl border bg-surface-raised p-6 text-sm text-muted-foreground">
               {t('adminProviderCatalog.loadError', 'Erro ao carregar catálogo LLM/TTS')}
+            </div>
+          )}
+          {scriptLocalesDraft ? (
+            <div className="card-neon rounded-xl border bg-surface-raised p-6 mt-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <Plug className="size-4" />
+                    {t('adminScriptLocales.title', 'Idiomas de roteiro e canal')}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-foreground-subtle max-w-2xl">
+                    {t(
+                      'adminScriptLocales.description',
+                      'Controla quais tags BCP-47 aparecem no Meu Lançamento e no Gerador de Conteúdo. Utilizadores só podem gerar e gravar lançamentos nos idiomas marcados.'
+                    )}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="shrink-0 gap-2"
+                  onClick={handleSaveScriptLocales}
+                  disabled={savingScriptLocales || !scriptLocalesDraft.enabled_values?.length}
+                >
+                  {savingScriptLocales ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      {t('adminVideoRender.saving', 'Salvando…')}
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle className="size-4" />
+                      {t('adminVideoRender.saveButton', 'Salvar no banco')}
+                    </>
+                  )}
+                </Button>
+              </div>
+              {!scriptLocalesDraft.restriction_active ? (
+                <p className="text-xs text-muted-foreground mb-3">
+                  {t(
+                    'adminScriptLocales.noRestrictionHint',
+                    'Sem restrição na base de dados: todos os idiomas do catálogo estão visíveis. Altere os interruptores e guarde para criar uma whitelist.'
+                  )}
+                </p>
+              ) : null}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {scriptLocalesDraft.catalog.map((o) => (
+                  <div
+                    key={o.value}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-surface px-3 py-2"
+                  >
+                    <span className="text-sm text-foreground">
+                      {o.label}{' '}
+                      <span className="text-xs text-muted-foreground font-mono">({o.value})</span>
+                    </span>
+                    <Switch
+                      checked={scriptLocalesDraft.enabled_values.includes(o.value)}
+                      onCheckedChange={(checked) => {
+                        setScriptLocalesDraft((prev) => {
+                          if (!prev) return prev;
+                          const next = new Set(prev.enabled_values);
+                          if (checked) {
+                            next.add(o.value);
+                          } else {
+                            if (next.size <= 1) {
+                              toast.error(
+                                t(
+                                  'adminScriptLocales.minOne',
+                                  'Ative pelo menos um idioma antes de guardar.'
+                                )
+                              );
+                              return prev;
+                            }
+                            next.delete(o.value);
+                          }
+                          return { ...prev, enabled_values: [...next] };
+                        });
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="card-neon rounded-xl border bg-surface-raised p-6 mt-6 text-sm text-muted-foreground">
+              {t('adminScriptLocales.loadError', 'Erro ao carregar idiomas de roteiro')}
             </div>
           )}
         </TabsContent>

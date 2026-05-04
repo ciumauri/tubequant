@@ -331,6 +331,16 @@ class GenerateOutlierScriptExpertUseCase:
                 f"NICHO (OBLIGATORIO): ejemplos y metáforas SOLO en: {user_niche}. "
                 "PROHIBIDO salvo que el nicho lo diga: aviación, cine/aéreo, festivales, estudios, drones narrativos fuera del nicho.\n\n"
             )
+        elif lang.startswith("pt-pt") or lang == "pt-pt":
+            lang_line = (
+                "IDIOMA DE SAÍDA: português europeu (Portugal) apenas em toda a resposta. "
+                "Sem inglês nem espanhol. Não misture variantes (evita vocabulário típico só do Brasil se o texto for PT-PT).\n\n"
+            )
+            lock = (
+                f"ADERÊNCIA AO NICHO (OBRIGATÓRIO): exemplos, profissões, produtos e metáforas APENAS em: {user_niche}. "
+                "PROIBIDO salvo o nicho mencionar explicitamente: aviação, aviões, pilotos, cinema/Hollywood, gravação aérea, "
+                "festivais de filme fora do nicho. Não traga o tema de um vídeo de referência para os exemplos.\n\n"
+            )
         else:
             lang_line = (
                 "IDIOMA DE SAÍDA: português do Brasil (PT-BR) apenas em toda a resposta. "
@@ -371,6 +381,16 @@ class GenerateOutlierScriptExpertUseCase:
                 "### UN SOLO IDIOMA — CRÍTICO ###\n"
                 "- Toda la respuesta debe estar en español.\n"
                 "- No insertes frases, encabezados ni rótulos en portugués o inglés."
+            )
+        elif lang.startswith("pt-pt") or lang == "pt-pt":
+            footer = (
+                "### CONTRATO DE SESSÃO (SEM ESTADO) ###\n"
+                "- Esta chamada não tem histórico de chat. Siga APENAS a mensagem de utilizador deste pedido.\n"
+                "- Entregue exatamente o que pede: sem saudações, sem meta-comentários, sem pedir mais dados.\n"
+                "- Não use vocabulário de outro setor; mantenha o nicho fixado acima.\n"
+                "### UM SÓ IDIOMA — CRÍTICO ###\n"
+                "- Toda a resposta deve estar em português de Portugal.\n"
+                "- Não insira frases ou rótulos em inglês ou espanhol."
             )
         else:
             footer = (

@@ -524,9 +524,9 @@ export interface LaunchListItem {
   subniche_name?: string | null;
   /** Plano vinculado (Dias 9-18, Kit Viral) */
   content_plan_id?: string | null;
-  /** BR (PT-BR) | GLOBAL (EN-US) */
+  /** BR | GLOBAL — tendências/mercado; independente do idioma do roteiro */
   target_market?: string;
-  /** pt-BR | en-US */
+  /** Idioma dos roteiros gerados (BCP-47), ex.: pt-BR, pt-PT, en-US, es-ES */
   script_locale?: string;
   /** Seeds alto CPM quando target_market=GLOBAL */
   suggested_global_seed_keywords?: string[];
@@ -567,7 +567,7 @@ export async function createLaunch(
     | {
         name?: string;
         target_market?: 'BR' | 'GLOBAL';
-        script_locale?: 'pt-BR' | 'en-US';
+        script_locale?: 'pt-BR' | 'pt-PT' | 'en-US' | 'en-GB' | 'es-ES' | 'es-MX' | 'es';
         optimizer_channel_ids?: string[];
       }
 ): Promise<LaunchListItem> {
@@ -841,7 +841,7 @@ export async function updateLaunch(
     niche_id?: number;
     subniche_id?: number;
     target_market?: 'BR' | 'GLOBAL';
-    script_locale?: 'pt-BR' | 'en-US';
+    script_locale?: 'pt-BR' | 'pt-PT' | 'en-US' | 'en-GB' | 'es-ES' | 'es-MX' | 'es';
     optimizer_channel_ids?: string[];
   }
 ): Promise<LaunchListItem> {

@@ -27,6 +27,7 @@ import {
   type NicheWithScore,
   type SubnicheWithScore
 } from '@/lib/api/starter'
+import { useScriptLocaleOptions } from '@/lib/hooks/use-script-locale-options'
 
 interface LLMConfig {
   id: string
@@ -46,6 +47,7 @@ interface IdeaGeneratorProps {
 }
 
 export function IdeaGenerator({ configs, niche, subniche, initialResult, onIdeasGenerated }: IdeaGeneratorProps) {
+  const scriptLocaleOptions = useScriptLocaleOptions()
   const [selectedConfig, setSelectedConfig] = useState<string>('')
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
@@ -54,7 +56,7 @@ export function IdeaGenerator({ configs, niche, subniche, initialResult, onIdeas
     subniche: subniche || '',
     content_type: 'video',
     count: 5,
-    language: 'pt-br'
+    language: 'pt-BR'
   })
   const [ideasResult, setIdeasResult] = useState<IdeaGenerationResponse | null>(null)
 
@@ -270,15 +272,16 @@ export function IdeaGenerator({ configs, niche, subniche, initialResult, onIdeas
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label htmlFor="idea-language" className="text-xs font-medium">Idioma</Label>
-            <Select value={ideaRequest.language || 'pt-br'} onValueChange={(value) => setIdeaRequest(prev => ({ ...prev, language: value }))}>
+            <Select value={ideaRequest.language || 'pt-BR'} onValueChange={(value) => setIdeaRequest(prev => ({ ...prev, language: value }))}>
               <SelectTrigger className="h-8 text-xs">
                 <SelectValue placeholder={t('llmGen.language', 'Idioma')} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="pt-br">{t('llmGen.langPtBr', 'Português (BR)')}</SelectItem>
-                <SelectItem value="pt-pt">{t('llmGen.langPtPt', 'Português (PT)')}</SelectItem>
-                <SelectItem value="en">English</SelectItem>
-                <SelectItem value="es">{t('llmGen.langEs', 'Español')}</SelectItem>
+                {scriptLocaleOptions.map((o) => (
+                  <SelectItem key={o.value} value={o.value} className="text-xs">
+                    {o.label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
