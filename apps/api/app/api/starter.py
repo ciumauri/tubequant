@@ -1880,6 +1880,7 @@ def generate_plan_day_scripts(
     llm_language = resolve_and_check_script_locale(db, script_locale, default="pt-BR")
     from app.api.llm import (
         generate_script_impl,
+        normalize_typo_marked_script_markers,
         _parse_hook_and_script,
         ensure_modeled_script_markers,
         _extract_gancho_from_marked_script,
@@ -1958,6 +1959,7 @@ def generate_plan_day_scripts(
             use_platform_runpod=use_platform_rp,
         )
         raw = _enforce_max_words(script_result.get("script") or "", requested_max_words)
+        raw = normalize_typo_marked_script_markers(raw)
         if not (raw or "").strip() and (idea_desc or "").strip():
             raw = (idea_desc or "").strip()
         hook, script = _parse_hook_and_script(raw)
@@ -1975,6 +1977,7 @@ def generate_plan_day_scripts(
                 "byok_model": sm.get("byok_model"),
                 "byok_config_id": sm.get("byok_config_id"),
                 "script_pipeline": sm.get("script_pipeline", "single_call"),
+                "script_completion_retries": sm.get("script_completion_retries", 0),
             },
         }
         video_entry.pop("mirror_warnings", None)

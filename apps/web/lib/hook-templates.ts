@@ -113,7 +113,27 @@ export const SCRIPT_BLOCK_CONFIG: Record<ScriptBlockMarker, ScriptBlockConfig> =
 
 /** Normaliza variantes de marcador (ex.: CONTEUDO sem acento) para o formato canônico. */
 export function normalizeMarkdownMarkers(s: string): string {
-  return s.replace(/\[(CONTEUDO|CONTEÚDO)\s+PRINCIPAL\]/gi, '[CONTEÚDO PRINCIPAL]')
+  let t = s.replace(/\[(CONTEUDO|CONTEÚDO)\s+PRINCIPAL\]/gi, '[CONTEÚDO PRINCIPAL]')
+  // Francês / Gemini: «développement» → typos comuns
+  t = t.replace(/\[DESENVOLOPPEMENT\]/gi, '[DESENVOLVIMENTO]')
+  t = t.replace(/\[DESENVOLOPEMENT\]/gi, '[DESENVOLVIMENTO]')
+  t = t.replace(/\[DESENVOLVEMENT\]/gi, '[DESENVOLVIMENTO]')
+  t = t.replace(/\[DESENVOLVEMEMT\]/gi, '[DESENVOLVIMENTO]')
+  const dupDe =
+    /(\[DESENVOLVIMENTO\])([\s\S]*?)(\n\s*\[DESENVOLVIMENTO\]\s*\n\s*)(?=\[(?:CONTEÚDO|CONTEUDO)\s+PRINCIPAL\])/gi
+  let prev = ''
+  while (prev !== t) {
+    prev = t
+    t = t.replace(dupDe, '$1$2')
+  }
+  t = t.replace(/\s*\[FECHEMENT\]\s*/g, '\n\n[FECHAMENTO]\n')
+  t = t.replace(/\s*\[FERMETURE\]\s*/g, '\n\n[FECHAMENTO]\n')
+  let prevFe = ''
+  while (prevFe !== t) {
+    prevFe = t
+    t = t.replace(/\n\s*\[FECHAMENTO\]\s*\n\s*\[FECHAMENTO\]/gi, '\n[FECHAMENTO]')
+  }
+  return t
 }
 
 /** True se os 4 blocos obrigatórios aparecem no texto (com variação de acento no meio). */
@@ -218,39 +238,51 @@ export function scriptForStructuredDisplay(raw: string, hookHint?: string): stri
   return ensureScriptMarkersForDisplay(normalized, hookHint ?? '')
 }
 
+/** Índice case-insensitive (posições alinhadas com a string original). */
+function indexOfMarker(haystack: string, marker: string, fromIndex = 0): number {
+  const slice = haystack.slice(fromIndex)
+  const idx = slice.toUpperCase().indexOf(marker.toUpperCase())
+  return idx === -1 ? -1 : fromIndex + idx
+}
+
 /**
  * Divide o script modelado nos 4 blocos estruturados.
- * Retorna objeto com chave = marcador e valor = conteúdo do bloco.
- * Se não encontrar marcadores, retorna o script completo no bloco [GANCHO].
+ * Varredura sequencial: evita `indexOf` global que associava blocos ao marcador errado.
  */
 export function parseScriptBlocks(script: string): Partial<Record<ScriptBlockMarker, string>> {
   const result: Partial<Record<ScriptBlockMarker, string>> = {}
   const normalized = normalizeMarkdownMarkers(script.trim())
-  const upper = normalized.toUpperCase()
 
-  const hasBlocks = SCRIPT_BLOCK_MARKERS.some(m => upper.includes(m.toUpperCase()))
+  const hasBlocks = SCRIPT_BLOCK_MARKERS.some(m => indexOfMarker(normalized, m) !== -1)
   if (!hasBlocks) {
     result['[GANCHO]'] = normalized
     return result
   }
 
+  let searchPos = 0
   for (let i = 0; i < SCRIPT_BLOCK_MARKERS.length; i++) {
     const marker = SCRIPT_BLOCK_MARKERS[i]
-    const start = upper.indexOf(marker.toUpperCase())
-    if (start === -1) continue
-    const contentStart = start + marker.length
-
-    let end = normalized.length
-    for (let j = i + 1; j < SCRIPT_BLOCK_MARKERS.length; j++) {
-      const nextM = SCRIPT_BLOCK_MARKERS[j]
-      const pos = upper.indexOf(nextM.toUpperCase())
-      if (pos !== -1) {
-        end = pos
-        break
+    const start = indexOfMarker(normalized, marker, searchPos)
+    if (start === -1) {
+      if (i === 0) {
+        result['[GANCHO]'] = normalized
+        return result
       }
+      break
     }
-
+    const contentStart = start + marker.length
+    let end = normalized.length
+    if (i + 1 < SCRIPT_BLOCK_MARKERS.length) {
+      const candidates = SCRIPT_BLOCK_MARKERS.slice(i + 1)
+      let best = -1
+      for (const nm of candidates) {
+        const p = indexOfMarker(normalized, nm, contentStart)
+        if (p !== -1 && (best === -1 || p < best)) best = p
+      }
+      if (best !== -1) end = best
+    }
     result[marker] = normalized.slice(contentStart, end).trim()
+    searchPos = end
   }
 
   return result

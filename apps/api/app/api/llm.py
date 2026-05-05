@@ -2,6 +2,7 @@
 import json
 import math
 import re
+import unicodedata
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Literal, Optional
@@ -3807,9 +3808,17 @@ def generate_script_impl(
         f"[DESENVOLVIMENTO]\n(contexto e credibilidade — ~60s. Onde o espectador sofre hoje? Sem enumerar todos os itens; isso fica no bloco principal.)\n\n"
         f"[CONTEÚDO PRINCIPAL]\n({content_instruction})\n\n"
         f"[FECHAMENTO]\n(síntese breve + CTA com loop. NÃO repita a lista completa do conteúdo principal nem reenumere todos os itens.)\n\n"
+        "CRÍTICO: cada bloco deve ter texto de narração real e substancial. "
+        "É inválido deixar [DESENVOLVIMENTO], [CONTEÚDO PRINCIPAL] ou [FECHAMENTO] vazios ou só com espaços.\n"
+        "Use só estes quatro rótulos em português, grafia fixa: não inventes [DESENVOLOPPEMENT], [FERMETURE], "
+        "[DESENVOLVEMENT] nem um segundo [DESENVOLVIMENTO] vazio.\n"
         f"Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frases) para narração.\n"
     )
     script_max_tokens = max(2000, list_count * 300) if list_count >= 4 else 2000
+    if max_words:
+        script_max_tokens = max(script_max_tokens, min(12000, int(max_words * 2.8) + 1000))
+    # Pavimento baixo: Gemini (thinking) + línguas aglutinantes cortavam só no [GANCHO].
+    script_max_tokens = max(script_max_tokens, 4096)
 
     allow_rp = subscription_allows_platform_script_runpod(subscription_plan)
     if use_platform_runpod:
@@ -3836,7 +3845,124 @@ def generate_script_impl(
         use_platform_runpod=bool(use_platform_runpod),
         allow_platform_runpod=allow_rp,
     )
-    raw_script = result["content"] or ""
+    raw_script = _normalize_script_text_for_markers(
+        normalize_typo_marked_script_markers((result.get("content") or "").strip())
+    )
+    script_completion_retries = 0
+    max_completion_rounds = 2
+    for _completion_round in range(max_completion_rounds):
+        need_rest = _marked_script_needs_completion_attempt(raw_script, max_words)
+        need_hook = _marked_gancho_truncated(raw_script)
+        if not need_rest and not need_hook:
+            break
+        comp_max = min(
+            16384,
+            max(script_max_tokens, int((max_words or 800) * 3.2) + 2000),
+        )
+        comp_prompt = _build_marked_script_completion_prompt(
+            language_instruction=language_instruction,
+            modeling_block=modeling_block,
+            word_limit_instruction=word_limit_instruction,
+            professional_extra=professional_extra,
+            niche=niche,
+            subniche=subniche,
+            topic=topic,
+            idea_description=idea_description,
+            duration_minutes=duration_minutes,
+            style=style,
+            hook_style=hook_style,
+            raw_incomplete=raw_script,
+            max_words=max_words,
+            gancho_truncated=need_hook,
+            body_sections_empty=need_rest,
+        )
+        try:
+            result2 = llm_service.generate_content(
+                user_id=user_id,
+                prompt=comp_prompt,
+                request_type="script_generation",
+                max_tokens=comp_max,
+                temperature=0.62 if _completion_round == 0 else 0.58,
+                provider=provider,
+                model=model,
+                preferred_llm_config_id=(None if use_platform_runpod else llm_config_id),
+                use_platform_runpod=bool(use_platform_runpod),
+                allow_platform_runpod=allow_rp,
+            )
+            raw2 = (result2.get("content") or "").strip()
+            if raw2:
+                raw_script = _merge_marked_sections_from_completion(raw_script, raw2)
+                script_completion_retries += 1
+                result["tokens_used"] = int(result.get("tokens_used") or 0) + int(
+                    result2.get("tokens_used") or 0
+                )
+                if result2.get("cost_usd") is not None and result.get("cost_usd") is not None:
+                    try:
+                        result["cost_usd"] = float(result["cost_usd"]) + float(result2["cost_usd"])
+                    except (TypeError, ValueError):
+                        pass
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "script completion retry failed (keeping current LLM output)",
+                exc_info=True,
+            )
+            break
+
+    # Fallback: muitos modelos só devolvem [GANCHO] + marcadores vazios — gera só os 3 blocos do corpo.
+    if _marked_script_needs_completion_attempt(raw_script, max_words) or _marked_gancho_truncated(
+        raw_script
+    ):
+        bodies_fb = _parse_marked_script_bodies(raw_script)
+        gancho_fb = (bodies_fb.get("[GANCHO]") or "").strip()
+        if gancho_fb:
+            solo_prompt = _build_standalone_body_sections_prompt(
+                language_instruction=language_instruction,
+                modeling_block=modeling_block,
+                niche=niche,
+                subniche=subniche,
+                topic=topic,
+                idea_description=idea_description,
+                max_words=max_words,
+                gancho_reference=gancho_fb,
+            )
+            solo_max = min(16384, max(6000, int((max_words or 800) * 3.5) + 2500))
+            try:
+                result_solo = llm_service.generate_content(
+                    user_id=user_id,
+                    prompt=solo_prompt,
+                    request_type="script_generation",
+                    max_tokens=solo_max,
+                    temperature=0.52,
+                    provider=provider,
+                    model=model,
+                    preferred_llm_config_id=(None if use_platform_runpod else llm_config_id),
+                    use_platform_runpod=bool(use_platform_runpod),
+                    allow_platform_runpod=allow_rp,
+                )
+                raw_solo = _normalize_script_text_for_markers(
+                    normalize_typo_marked_script_markers((result_solo.get("content") or "").strip())
+                )
+                if raw_solo:
+                    raw_script = _merge_marked_sections_from_completion(raw_script, raw_solo)
+                    script_completion_retries += 1
+                    result["tokens_used"] = int(result.get("tokens_used") or 0) + int(
+                        result_solo.get("tokens_used") or 0
+                    )
+                    if result_solo.get("cost_usd") is not None and result.get("cost_usd") is not None:
+                        try:
+                            result["cost_usd"] = float(result["cost_usd"]) + float(result_solo["cost_usd"])
+                        except (TypeError, ValueError):
+                            pass
+            except Exception:
+                import logging
+
+                logging.getLogger(__name__).warning(
+                    "standalone body-section generation failed",
+                    exc_info=True,
+                )
+
     narration_ready_text = get_clean_narration_text(raw_script)
 
     word_count = len(narration_ready_text.split())
@@ -3864,6 +3990,7 @@ def generate_script_impl(
             "exceeded_limit": exceeded_limit,
             "script_pipeline": "single_call",
             "use_platform_runpod": bool(use_platform_runpod),
+            "script_completion_retries": script_completion_retries,
         },
     }
 
@@ -3927,6 +4054,282 @@ def _rebuild_marked_script_from_bodies(bodies: dict[str, str]) -> str:
     return "\n\n".join(chunks).strip()
 
 
+def _parse_marked_script_bodies(text: str) -> dict[str, str]:
+    """Extrai corpos por marcador [GANCHO]…[FECHAMENTO] (mesma lógica que enforce_max_words)."""
+    bodies: dict[str, str] = {m: "" for m in _MARKERS_ORDER}
+    t = (text or "").strip()
+    if not t or "[GANCHO]" not in t.upper():
+        return bodies
+    parts = _MARKED_SCRIPT_SPLIT_RE.split(t)
+    prefix = (parts[0] or "").strip()
+    ordered: List[tuple[str, str]] = []
+    i = 1
+    while i < len(parts):
+        raw_label = parts[i]
+        canon = _canon_script_block_marker(raw_label)
+        body = (parts[i + 1] if i + 1 < len(parts) else "").strip()
+        if canon:
+            ordered.append((canon, body))
+        i += 2
+
+    if prefix and ordered:
+        mk0, bd0 = ordered[0]
+        ordered[0] = (mk0, (prefix + "\n\n" + bd0).strip() if bd0 else prefix)
+
+    if not ordered:
+        return bodies
+
+    for mk, bd in ordered:
+        if mk in bodies:
+            if bodies[mk]:
+                bodies[mk] = (bodies[mk] + "\n\n" + bd).strip()
+            else:
+                bodies[mk] = bd
+    return bodies
+
+
+_DUP_DESENV_EMPTY = re.compile(
+    r"(\[DESENVOLVIMENTO\])([\s\S]*?)(\n\s*\[DESENVOLVIMENTO\]\s*\n\s*)"
+    r"(?=\[(?:CONTEÚDO|CONTEUDO)\s+PRINCIPAL\])",
+    re.I,
+)
+
+
+def _normalize_script_text_for_markers(text: str) -> str:
+    """NFKC + quebras consistentes (parse não falha por \r ou Unicode compat)."""
+    t = unicodedata.normalize("NFKC", text or "")
+    return t.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def normalize_typo_marked_script_markers(text: str) -> str:
+    """
+    Corrige marcadores mal escritos pelo LLM (ex.: francês DESENVOLVEMENT em vez de DESENVOLVIMENTO).
+    Remove [DESENVOLVIMENTO] duplicado quando o modelo repete o marcador com bloco vazio.
+    Transforma [FECHEMENT]/[FERMETURE] (typo FECHAMENTO) num marcador de secção.
+    """
+    t = text or ""
+    # Gemini inventa grafias FR próximas de «développement» / «fermeture»
+    t = re.sub(r"\[DESENVOLOPPEMENT\]", "[DESENVOLVIMENTO]", t, flags=re.I)
+    t = re.sub(r"\[DESENVOLOPEMENT\]", "[DESENVOLVIMENTO]", t, flags=re.I)
+    t = re.sub(r"\[DESENVOLVEMENT\]", "[DESENVOLVIMENTO]", t, flags=re.I)
+    t = re.sub(r"\[DESENVOLVEMEMT\]", "[DESENVOLVIMENTO]", t, flags=re.I)
+    while True:
+        new_t = _DUP_DESENV_EMPTY.sub(lambda m: m.group(1) + m.group(2), t)
+        if new_t == t:
+            break
+        t = new_t
+    t = re.sub(r"\s*\[FECHEMENT\]\s*", "\n\n[FECHAMENTO]\n", t)
+    t = re.sub(r"\s*\[FERMETURE\]\s*", "\n\n[FECHAMENTO]\n", t)
+    _dup_fe = re.compile(r"\n\s*\[FECHAMENTO\]\s*\n\s*\[FECHAMENTO\]", re.I)
+    while _dup_fe.search(t):
+        t = _dup_fe.sub("\n[FECHAMENTO]", t)
+    return t
+
+
+def _gancho_body_looks_truncated(body: str) -> bool:
+    """Heurística: resposta cortada no meio (vírgula + letra, sem ponto final, verbo a meio)."""
+    b = (body or "").strip()
+    if len(b) < 20:
+        return False
+    if re.search(r",\s+[a-zà-ëì-ÿÀ-Ÿ]{1,3}\s*$", b):
+        return True
+    words = b.split()
+    if len(words) >= 12 and words[-1].isalpha() and len(words[-1]) <= 2:
+        return True
+    # Texto longo que termina em letra sem . ! ? (ex.: "... On va décortiquer" — corte de output)
+    strip_b = b.rstrip(' "\'»«')
+    if len(strip_b) > 88 and strip_b[-1].isalpha():
+        if not re.search(r"[.!?…]['\"]?\s*$", strip_b):
+            return True
+    return False
+
+
+def _marked_gancho_truncated(script: str) -> bool:
+    if "[GANCHO]" not in (script or "").upper():
+        return False
+    bodies = _parse_marked_script_bodies(script)
+    return _gancho_body_looks_truncated(bodies.get("[GANCHO]") or "")
+
+
+_RX_CONTE_MARKER = r"\[(?:CONTEÚDO|CONTEUDO)\s+PRINCIPAL\]"
+
+
+def _regex_tail_word_count(script: str) -> Optional[int]:
+    """
+    Conta palavras nos blocos após [GANCHO] por regex (robusto se o parser por split falhar).
+    Devolve None se os marcadores essenciais não aparecem no formato esperado.
+    """
+    s = script or ""
+    if "[GANCHO]" not in s.upper():
+        return None
+    if "[DESENVOLVIMENTO]" not in s.upper():
+        return None
+    dev_m = re.search(
+        rf"\[DESENVOLVIMENTO\]\s*([\s\S]*?)(?={_RX_CONTE_MARKER})",
+        s,
+        re.I,
+    )
+    main_m = re.search(
+        rf"{_RX_CONTE_MARKER}\s*([\s\S]*?)(?=\[FECHAMENTO\])",
+        s,
+        re.I,
+    )
+    fech_m = re.search(r"\[FECHAMENTO\]\s*([\s\S]*)", s, re.I)
+    if not dev_m or not main_m:
+        return None
+    wd = len(dev_m.group(1).split())
+    wm = len(main_m.group(1).split())
+    wf = len((fech_m.group(1) if fech_m else "").split())
+    return wd + wm + wf
+
+
+def _marked_script_needs_completion_attempt(script: str, max_words: Optional[int]) -> bool:
+    """True quando há gancho mas o resto do roteiro está anemicamente vazio (ex.: só [GANCHO] preenchido)."""
+    if "[GANCHO]" not in (script or "").upper():
+        return False
+    tw = _regex_tail_word_count(script)
+    if tw is not None and tw < 28:
+        return True
+    bodies = _parse_marked_script_bodies(script)
+    gancho_w = len((bodies.get("[GANCHO]") or "").split())
+    rest_w = sum(
+        len((bodies.get(m) or "").split())
+        for m in ("[DESENVOLVIMENTO]", "[CONTEÚDO PRINCIPAL]", "[FECHAMENTO]")
+    )
+    # Substantivo gancho existente + cauda vazia (parser)
+    if gancho_w >= 8 and rest_w == 0:
+        return True
+    if gancho_w < 5:
+        return False
+    if rest_w == 0:
+        return True
+    if max_words and max_words >= 300:
+        min_rest = max(45, int(max_words * 0.08))
+        return rest_w < min_rest
+    return False
+
+
+def _pick_gancho_merge(original: str, completion: str) -> str:
+    """Prefere o gancho da continuação se o original estiver truncado ou claramente mais curto."""
+    bo_g = (original or "").strip()
+    bc_g = (completion or "").strip()
+    if not bc_g:
+        return bo_g
+    if not bo_g:
+        return bc_g
+    if _gancho_body_looks_truncated(bo_g):
+        return bc_g
+    if len(bc_g.split()) > len(bo_g.split()) + 8:
+        return bc_g
+    return bo_g
+
+
+def _merge_marked_sections_from_completion(original: str, completion: str) -> str:
+    """Preenche blocos vazios; substitui [GANCHO] se a continuação corrige truncagem ou é substancialmente maior."""
+    bo = _parse_marked_script_bodies(original)
+    bc = _parse_marked_script_bodies(completion)
+    out = dict(bo)
+    out["[GANCHO]"] = _pick_gancho_merge(bo.get("[GANCHO]") or "", bc.get("[GANCHO]") or "")
+    for mk in ("[DESENVOLVIMENTO]", "[CONTEÚDO PRINCIPAL]", "[FECHAMENTO]"):
+        o_txt = (bo.get(mk) or "").strip()
+        c_txt = (bc.get(mk) or "").strip()
+        if len(c_txt.split()) > len(o_txt.split()):
+            out[mk] = c_txt
+    return _rebuild_marked_script_from_bodies(out)
+
+
+def _build_standalone_body_sections_prompt(
+    *,
+    language_instruction: str,
+    modeling_block: str,
+    niche: str,
+    subniche: str,
+    topic: Optional[str],
+    idea_description: Optional[str],
+    max_words: Optional[int],
+    gancho_reference: str,
+) -> str:
+    """Prompt curto: só [DESENVOLVIMENTO]+[CONTEÚDO PRINCIPAL]+[FECHAMENTO] (evita modelo gastar tokens no gancho)."""
+    mw = max_words or 800
+    body_budget = max(int(mw * 0.88), mw - 60)
+    return (
+        f"{language_instruction}\n\n"
+        + (f"{modeling_block}\n\n" if modeling_block else "")
+        + "SAÍDA OBRIGATÓRIA: escreve APENAS estes três blocos (marcadores exatamente assim), "
+        "sem repetir [GANCHO], sem introdução, sem markdown:\n\n"
+        "[DESENVOLVIMENTO]\n"
+        "(contexto e credibilidade — várias frases completas)\n\n"
+        "[CONTEÚDO PRINCIPAL]\n"
+        "(substância principal do vídeo — a maior parte das palavras)\n\n"
+        "[FECHAMENTO]\n"
+        "(síntese curta + CTA).\n\n"
+        f"NICHO: {niche} / {subniche}\n"
+        f"TÍTULO/TEMA: {topic or '—'}\n"
+        f"DESCRIÇÃO: {idea_description or '—'}\n"
+        f"Meta ~{body_budget} palavras no conjunto dos três blocos.\n\n"
+        "CONTEXTO DO GANCHO JÁ GRAVADO (continua a partir daqui tematicamente; não copies nem repetas):\n---\n"
+        f"{gancho_reference}\n---\n"
+    )
+
+
+def _build_marked_script_completion_prompt(
+    *,
+    language_instruction: str,
+    modeling_block: str,
+    word_limit_instruction: str,
+    professional_extra: str,
+    niche: str,
+    subniche: str,
+    topic: Optional[str],
+    idea_description: Optional[str],
+    duration_minutes: int,
+    style: str,
+    hook_style: Optional[str],
+    raw_incomplete: str,
+    max_words: Optional[int],
+    gancho_truncated: bool = False,
+    body_sections_empty: bool = False,
+) -> str:
+    mw = max_words or 800
+    hook_template = HOOK_TEMPLATES.get(hook_style or "beneficio", "")
+    defect_line = ""
+    if body_sections_empty and gancho_truncated:
+        defect_line = (
+            "CORREÇÃO OBRIGATÓRIA: [GANCHO] está INCOMPLETO (cortado) e "
+            "[DESENVOLVIMENTO]/[CONTEÚDO PRINCIPAL]/[FECHAMENTO] estão vazios — reescreve o [GANCHO] "
+            "inteiro com frases completas e preenche os outros três blocos.\n"
+        )
+    elif gancho_truncated:
+        defect_line = (
+            "CORREÇÃO OBRIGATÓRIA: o [GANCHO] acaba no meio de uma ideia ou palavra — "
+            "reescreve-o como gancho COMPLETO (frases fechadas); mantém ou melhora o resto dos blocos.\n"
+        )
+    elif body_sections_empty:
+        defect_line = (
+            "CORREÇÃO OBRIGATÓRIA: só existia texto em [GANCHO]; "
+            "[DESENVOLVIMENTO], [CONTEÚDO PRINCIPAL] e [FECHAMENTO] estavam vazios — isso é INVÁLIDO.\n"
+        )
+    return (
+        f"{language_instruction}\n\n"
+        f"{RETENTION_COPYWRITER_RULES}\n"
+        + (f"{modeling_block}\n" if modeling_block else "")
+        + f"{word_limit_instruction}"
+        + professional_extra
+        + defect_line
+        + "Use sempre os marcadores em português exatamente: "
+        "[GANCHO] [DESENVOLVIMENTO] [CONTEÚDO PRINCIPAL] [FECHAMENTO]. "
+        "Não inventes grafias alternativas (ex.: DESENVOLVEMENT).\n"
+        f"ESTILO DE GANCHO (referência): {hook_style or 'beneficio'}. Template: {hook_template}\n"
+        f"NICHO: {niche} / {subniche}. Duração: {duration_minutes} min. Estilo: {style}\n"
+        f"Título/tema: {topic or '—'}\nDescrição: {idea_description or '—'}\n\n"
+        "TAREFA: devolve o roteiro COMPLETO com os quatro blocos preenchidos com narração real. "
+        "Se o [GANCHO] abaixo estiver cortado, substitui-o por uma versão integral. "
+        f"Meta total ~{mw} palavras (maior peso em [CONTEÚDO PRINCIPAL]).\n\n"
+        "Roteiro a corrigir / completar:\n---\n"
+        f"{raw_incomplete}\n---\n"
+    )
+
+
 def enforce_max_words_preserving_script_markers(text: str, max_words: Optional[int]) -> str:
     """
     Aplica limite de palavras sem cortar com split() global no texto inteiro.
@@ -3945,33 +4348,10 @@ def enforce_max_words_preserving_script_markers(text: str, max_words: Optional[i
             return t
         return " ".join(words[:max_words]).strip()
 
-    parts = _MARKED_SCRIPT_SPLIT_RE.split(t)
-    prefix = (parts[0] or "").strip()
-    ordered: List[tuple[str, str]] = []
-    i = 1
-    while i < len(parts):
-        raw_label = parts[i]
-        canon = _canon_script_block_marker(raw_label)
-        body = (parts[i + 1] if i + 1 < len(parts) else "").strip()
-        if canon:
-            ordered.append((canon, body))
-        i += 2
-
-    if prefix and ordered:
-        mk0, bd0 = ordered[0]
-        ordered[0] = (mk0, (prefix + "\n\n" + bd0).strip() if bd0 else prefix)
-
-    if not ordered:
+    bodies = _parse_marked_script_bodies(t)
+    if sum(len((bodies[m] or "").split()) for m in _MARKERS_ORDER) == 0:
         words = t.split()
         return t if len(words) <= max_words else " ".join(words[:max_words]).strip()
-
-    bodies: dict[str, str] = {m: "" for m in _MARKERS_ORDER}
-    for mk, bd in ordered:
-        if mk in bodies:
-            if bodies[mk]:
-                bodies[mk] = (bodies[mk] + "\n\n" + bd).strip()
-            else:
-                bodies[mk] = bd
 
     def _count_total() -> int:
         return sum(len((bodies[m] or "").split()) for m in _MARKERS_ORDER)

@@ -170,3 +170,74 @@ class TestAdminScriptLocalesEndpoint:
         if row:
             db_session.delete(row)
             db_session.commit()
+
+
+class TestGanchoTruncationHeuristic:
+    def test_detects_comma_and_single_letter_end(self):
+        from app.api.llm import _gancho_body_looks_truncated
+
+        assert _gancho_body_looks_truncated(
+            "Oubliez ce que vous pensez savoir sur les gros chèques et les stars. Il y a des accords qui défient toute logique, d"
+        )
+
+    def test_detects_long_text_ending_mid_sentence_no_punctuation(self):
+        from app.api.llm import _gancho_body_looks_truncated
+
+        assert _gancho_body_looks_truncated(
+            "J'ai plongé dans les entrailles des contrats NFL de 2024, et ce que j'ai déterré va "
+            "complètement bouleverser votre perception de la valeur d'un joueur. Vous pensez que les "
+            "gros chiffres sont réservés aux quarterbacks stars et aux receveurs de Pro Bowl ? "
+            "Préparez-vous à être choqué. On va décortiquer"
+        )
+
+    def test_complete_sentence_not_truncated(self):
+        from app.api.llm import _gancho_body_looks_truncated
+
+        assert not _gancho_body_looks_truncated(
+            "Voici un gancho complet avec assez de mots pour passer le test "
+            "et une phrase finale qui se termine correctement."
+        )
+
+
+class TestRegexTailWordCount:
+    def test_empty_sections_zero_words(self):
+        from app.api.llm import _regex_tail_word_count
+
+        script = (
+            "[GANCHO]\nfoo bar baz word.\n\n[DESENVOLVIMENTO]\n\n"
+            "[CONTEÚDO PRINCIPAL]\n\n[FECHAMENTO]\n"
+        )
+        assert _regex_tail_word_count(script) == 0
+
+
+class TestNormalizeTypoMarkedScriptMarkers:
+    def test_desenvolvolvement_and_duplicate_marker_removed(self):
+        from app.api.llm import normalize_typo_marked_script_markers
+
+        raw = (
+            "[GANCHO]\nA\n[DESENVOLVEMENT]\nB\n[DESENVOLVIMENTO]\n\n"
+            "[CONTEÚDO PRINCIPAL]\nC\n[FECHAMENTO]\nE"
+        )
+        out = normalize_typo_marked_script_markers(raw)
+        assert "[DESENVOLVEMENT]" not in out
+        assert out.count("[DESENVOLVIMENTO]") == 1
+
+    def test_fechement_inline(self):
+        from app.api.llm import normalize_typo_marked_script_markers
+
+        raw = "[CONTEÚDO PRINCIPAL]\nc. [FECHEMENT] d\n[FECHAMENTO]\n"
+        out = normalize_typo_marked_script_markers(raw)
+        assert "[FECHEMENT]" not in out
+        assert "d" in out
+
+    def test_desenvoloppement_et_fermeture(self):
+        from app.api.llm import normalize_typo_marked_script_markers
+
+        raw = (
+            "[GANCHO]\na\n[DESENVOLOPPEMENT]\nb\n[DESENVOLVIMENTO]\n\n"
+            "[CONTEÚDO PRINCIPAL]\nc\n[FERMETURE]\nd\n[FECHAMENTO]\n"
+        )
+        out = normalize_typo_marked_script_markers(raw)
+        assert "[DESENVOLOPPEMENT]" not in out
+        assert "[FERMETURE]" not in out
+        assert out.count("[DESENVOLVIMENTO]") == 1

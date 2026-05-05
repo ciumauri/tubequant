@@ -3006,11 +3006,19 @@ function MyLaunchPageContent() {
                                           const canGenerateThisVideo =
                                             !isLocked &&
                                             Boolean(planDay.ideas && planDay.ideas.length >= num);
-                                          const rawScriptForBlocks = v?.script
-                                            ? Array.isArray(v.script)
+                                          const rawScriptForBlocks = (() => {
+                                            const fs = v?.formatted_script
+                                            if (
+                                              typeof fs === 'string' &&
+                                              fs.trim().length > 0
+                                            ) {
+                                              return fs.trim()
+                                            }
+                                            if (!v?.script) return ''
+                                            return Array.isArray(v.script)
                                               ? v.script.join('\n')
                                               : String(v.script)
-                                            : '';
+                                          })()
                                           const hasScriptText =
                                             rawScriptForBlocks.trim().length > 0;
                                           const displayScriptForBlocks = rawScriptForBlocks
