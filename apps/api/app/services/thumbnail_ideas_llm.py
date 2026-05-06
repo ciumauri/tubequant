@@ -107,6 +107,7 @@ def generate_thumbnail_ideas_with_llm(
         "pt": "Brazilian Portuguese (pt-BR)",
         "es": "Spanish",
         "en": "English",
+        "fr": "French (fr-FR)",
     }.get(lang, "the same language as the script and title")
 
     user_prompt = f"""VIDEO_TITLE:

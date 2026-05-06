@@ -95,6 +95,22 @@ def test_thumbnails_generate_passes_script(mock_llm, client: TestClient):
     assert mock_llm.call_args.kwargs.get("lang") == "pt"
 
 
+@patch("app.services.thumbnail_ideas_llm.generate_thumbnail_ideas_with_llm")
+def test_thumbnails_generate_passes_language_fr(mock_llm, client: TestClient):
+    mock_llm.return_value = [MOCK_THUMB]
+    response = client.post(
+        "/api/thumbnails/generate",
+        json={
+            "video_title": "Test FR",
+            "variations": 1,
+            "language": "fr-FR",
+            "script_sample": "Ceci est un script en français. Vous allez comprendre.",
+        },
+    )
+    assert response.status_code == 200
+    assert mock_llm.call_args.kwargs.get("lang") == "fr"
+
+
 def test_thumbnails_generate_401_without_auth():
     client_no_auth = TestClient(app)
     response = client_no_auth.post(

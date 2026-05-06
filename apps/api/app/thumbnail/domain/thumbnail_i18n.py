@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from typing import Literal
 
-ThumbnailLang = Literal["en", "pt", "es"]
+ThumbnailLang = Literal["en", "pt", "es", "fr"]
 
 _LANG_ALIASES: dict[str, ThumbnailLang] = {
     "en": "en",
@@ -27,6 +27,12 @@ _LANG_ALIASES: dict[str, ThumbnailLang] = {
     "espanol": "es",
     "español": "es",
     "espanhol": "es",
+    "fr": "fr",
+    "fr-fr": "fr",
+    "fr_fr": "fr",
+    "french": "fr",
+    "français": "fr",
+    "francais": "fr",
 }
 
 
@@ -45,6 +51,9 @@ def guess_lang_from_text(text: str) -> ThumbnailLang:
         return "pt"
     if any(c in text for c in "ñ¿¡"):
         return "es"
+    # Francês (heurística leve: acentos + palavras muito comuns)
+    if any(c in text for c in "éèêëàâîïôùûüœ"):
+        return "fr"
 
     pt_re = re.compile(
         r"\b(não|você|verdade|ninguém|também|está|estão|porque|muito|isso|são|"
@@ -56,10 +65,16 @@ def guess_lang_from_text(text: str) -> ThumbnailLang:
         r"\b(qué|cómo|también|usted|porque|muy|verdad|español|cuándo|número|años)\b",
         re.IGNORECASE,
     )
+    fr_re = re.compile(
+        r"\b(le|la|les|des|une|un|vous|est|pas|comme|pour|avec|mais|dans|sur)\b",
+        re.IGNORECASE,
+    )
     if pt_re.search(sample):
         return "pt"
     if es_re.search(sample):
         return "es"
+    if fr_re.search(sample):
+        return "fr"
 
     pt_markers = (
         "ção ",
@@ -109,6 +124,8 @@ def normalize_thumbnail_lang(language: str | None, script_hint: str | None = Non
             return "pt"
         if raw.startswith("es"):
             return "es"
+        if raw.startswith("fr"):
+            return "fr"
         if raw.startswith("en"):
             return "en"
         resolved = _LANG_ALIASES.get(raw)
@@ -136,6 +153,12 @@ _EMOTION_LABELS: dict[ThumbnailLang, dict[str, str]] = {
         "curiosity": "Curiosidad",
         "authority": "Autoridad",
     },
+    "fr": {
+        "shock": "Choc",
+        "discovery": "Découverte",
+        "curiosity": "Curiosité",
+        "authority": "Autorité",
+    },
 }
 
 _ARCHETYPE_LABELS: dict[ThumbnailLang, dict[str, str]] = {
@@ -159,6 +182,13 @@ _ARCHETYPE_LABELS: dict[ThumbnailLang, dict[str, str]] = {
         "curiosity": "Curiosidad",
         "power": "Poder",
         "shock": "Impacto",
+    },
+    "fr": {
+        "explosion": "Explosion",
+        "transformation": "Transformation",
+        "curiosity": "Curiosité",
+        "power": "Pouvoir",
+        "shock": "Choc",
     },
 }
 
