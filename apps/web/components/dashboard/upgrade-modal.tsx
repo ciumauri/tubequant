@@ -2,14 +2,16 @@
 
 import { Dialog } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { Link } from '@/components/link'
 import { t } from '@/lib/i18n/translate'
-import { Rocket, Lock, ChevronRight } from 'lucide-react'
+import { Rocket, Lock, ChevronRight, Mail } from 'lucide-react'
 
 export interface LaunchLimitInfo {
   plan: string
   limit: number
   current: number
-  upgrade_to: string
+  /** Próximo plano com checkout (creator/pro). Ausente no Pro no teto — só Enterprise por contato. */
+  upgrade_to?: string | null
 }
 
 interface UpgradeModalProps {
@@ -33,68 +35,97 @@ const PLAN_SLOTS: Record<string, number> = {
   enterprise: 999,
 }
 
+/** Planos que podem ser contratados na página de billing (Pro é o último online). */
+function canCheckoutUpgradeTarget(upgradeTo: string | null | undefined): boolean {
+  if (upgradeTo == null || upgradeTo === '') return false
+  const u = upgradeTo.toLowerCase()
+  return u === 'creator' || u === 'starter' || u === 'pro'
+}
+
 export function UpgradeModal({ open, onClose, limitInfo, onArchive }: UpgradeModalProps) {
   if (!open || !limitInfo) return null
 
   const currentPlanLabel = PLAN_LABELS[limitInfo.plan] ?? limitInfo.plan
-  const upgradePlanLabel = PLAN_LABELS[limitInfo.upgrade_to] ?? limitInfo.upgrade_to
-  const upgradeSlots = PLAN_SLOTS[limitInfo.upgrade_to] ?? '?'
+  const targetKey = limitInfo.upgrade_to?.toLowerCase()
+  const upgradePlanLabel = targetKey ? (PLAN_LABELS[targetKey] ?? limitInfo.upgrade_to) : ''
+  const upgradeSlots = targetKey ? (PLAN_SLOTS[targetKey] ?? '?') : '?'
+  const showBillingCta = canCheckoutUpgradeTarget(limitInfo.upgrade_to)
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <div className="fixed inset-0 z-50 flex items-center justify-center">
-        {/* Overlay */}
         <div
           className="absolute inset-0 bg-black/50 backdrop-blur-sm"
           onClick={onClose}
           aria-hidden="true"
         />
 
-        {/* Modal */}
         <div className="relative z-10 mx-4 w-full max-w-md rounded-2xl border border-border bg-background p-6 shadow-2xl">
-          {/* Icon */}
           <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-full bg-yellow-100 dark:bg-yellow-900/30">
             <Lock className="size-7 text-yellow-600 dark:text-yellow-400" />
           </div>
 
-          {/* Title */}
           <h2 className="text-center text-xl font-bold text-foreground">
             {t('upgradeModal.title', 'Limite de Slots Atingido')}
           </h2>
 
-          {/* Description */}
           <p className="mt-2 text-center text-sm text-muted-foreground">
             {t(
-              'upgradeModal.desc',
-              'Seu plano atual permite gerenciar 1 canal por vez. Para dominar novos nichos e faturar em dólar com múltiplos projetos, faça o upgrade para o plano Creator.'
+              'upgradeModal.descGeneric',
+              'Seu plano permite um número limitado de lançamentos ativos ao mesmo tempo. Faça upgrade para liberar mais slots ou arquive um lançamento para liberar espaço.'
             )}
           </p>
 
-          {/* Upgrade CTA — destaque Creator como melhor escolha para quem está levando a sério */}
+          <p className="mt-2 text-center text-xs text-muted-foreground">
+            {t('upgradeModal.currentPlanLine', 'Plano atual: {{plan}}')
+              .replace('{{plan}}', currentPlanLabel)}
+          </p>
+
           <div className="mt-6 rounded-xl border border-yellow-200 bg-yellow-50 p-4 dark:border-yellow-800 dark:bg-yellow-900/20">
-            <div className="flex items-center gap-3">
-              <Rocket className="size-5 shrink-0 text-yellow-600 dark:text-yellow-400" />
+            <div className="flex items-start gap-3">
+              <Rocket className="mt-0.5 size-5 shrink-0 text-yellow-600 dark:text-yellow-400" />
               <p className="text-sm font-medium text-foreground">
-                {t(
-                  'upgradeModal.upgradeCta',
-                  `Faça o upgrade para o plano ${upgradePlanLabel} e gerencie até ${upgradeSlots} canais simultaneamente.`
+                {showBillingCta ? (
+                  <>
+                    {t(
+                      'upgradeModal.upgradeCtaIntro',
+                      'Faça upgrade para o plano {{plan}} e gerencie até {{slots}} canais em paralelo.'
+                    )
+                      .replace('{{plan}}', upgradePlanLabel)
+                      .replace('{{slots}}', String(upgradeSlots))}
+                  </>
+                ) : (
+                  <>
+                    {t(
+                      'upgradeModal.enterpriseOnlyHint',
+                      'Você já está no maior plano com assinatura pela plataforma (Pro). Para mais capacidade, o plano Enterprise é sob consulta.'
+                    )}
+                  </>
                 )}
               </p>
             </div>
           </div>
 
-          {/* Actions */}
           <div className="mt-6 flex flex-col gap-2">
-            <Button
-              className="w-full gap-2"
-              onClick={() => {
-                onClose()
-                window.location.href = '/dashboard/billing'
-              }}
-            >
-              {t('upgradeModal.upgradeBtn', 'Liberar Novos Slots')}
-              <ChevronRight className="size-4" />
-            </Button>
+            {showBillingCta ? (
+              <Button
+                className="w-full gap-2"
+                onClick={() => {
+                  onClose()
+                  window.location.href = '/dashboard/billing'
+                }}
+              >
+                {t('upgradeModal.upgradeBtn', 'Liberar Novos Slots')}
+                <ChevronRight className="size-4" />
+              </Button>
+            ) : (
+              <Button className="w-full gap-2" asChild>
+                <Link href="/contact" onClick={() => onClose()}>
+                  <Mail className="size-4" />
+                  {t('upgradeModal.contactSalesBtn', 'Falar com vendas (Enterprise)')}
+                </Link>
+              </Button>
+            )}
 
             {onArchive && (
               <Button

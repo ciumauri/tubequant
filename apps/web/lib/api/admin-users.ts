@@ -13,6 +13,14 @@ export interface AdminUser {
   role: AdminUserRole
   subscription_plan: string
   trial_ends_at: string | null
+  /** Trial Starter ativo (data fim &gt; agora). */
+  trial_active: boolean
+  /** Número de linhas em billing_checkout_sessions. */
+  billing_sessions_total: number
+  /** Sessões com pagamento concluído (status fulfilled). */
+  billing_fulfilled_count: number
+  /** Data/hora do último pagamento concluído, se houver. */
+  last_fulfilled_payment_at: string | null
   created_at: string
 }
 

@@ -24,6 +24,19 @@ def test_create_checkout_session_sem_auth(client):
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
+def test_payment_config_sem_auth(client):
+    """GET /api/billing/payment-config é público e devolve pix/card/stripe/mercado_pago."""
+    response = client.get("/api/billing/payment-config")
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert "pix" in data and "card" in data
+    assert "stripe" in data and "mercado_pago" in data
+    assert "plan_prices_brl" in data
+    pp = data["plan_prices_brl"]
+    assert pp.get("starter") and pp.get("creator") and pp.get("pro")
+    assert data["pix"].get("enabled") is True
+
+
 @patch("app.services.stripe_service._get_stripe_key")
 @patch("app.services.stripe_service.stripe.checkout.Session.create")
 def test_create_checkout_session_retorna_url(
@@ -52,6 +65,34 @@ def test_create_checkout_session_retorna_url(
     assert "user_id" in call_kw["metadata"]
     assert "success_url" in call_kw and "CHECKOUT_SESSION_ID" in call_kw["success_url"]
     assert "cancel_url" in call_kw and "billing" in call_kw["cancel_url"]
+    li = call_kw["line_items"][0]["price_data"]
+    assert li["recurring"]["interval"] == "month"
+    assert call_kw["metadata"].get("billing_interval") == "month"
+
+
+@patch("app.services.stripe_service._get_stripe_key")
+@patch("app.services.stripe_service.stripe.checkout.Session.create")
+def test_create_checkout_session_anual_cobranca_anual(
+    mock_session_create,
+    mock_get_key,
+    client,
+    auth_headers,
+):
+    """billing_interval year → Stripe subscription com interval year e metadata."""
+    mock_get_key.return_value = "sk_test_fake"
+    mock_session_create.return_value = MagicMock(url="https://checkout.stripe.com/c/pay/cs_year")
+
+    response = client.post(
+        "/api/billing/create-checkout-session",
+        headers=auth_headers,
+        json={"plan_name": "creator", "billing_interval": "year"},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["url"] == "https://checkout.stripe.com/c/pay/cs_year"
+    call_kw = mock_session_create.call_args.kwargs
+    li = call_kw["line_items"][0]["price_data"]
+    assert li["recurring"]["interval"] == "year"
+    assert call_kw["metadata"].get("billing_interval") == "year"
 
 
 @patch("app.services.stripe_service._get_stripe_key")
@@ -102,6 +143,57 @@ def test_create_checkout_session_aceita_todos_os_planos(
     )
     assert response.status_code == status.HTTP_200_OK
     assert mock_session_create.call_args.kwargs["metadata"]["plan_name"] == plan_name
+
+
+# ---------------------------------------------------------------------------
+# GET /me — assinatura e histórico
+# ---------------------------------------------------------------------------
+
+
+def test_billing_me_sem_auth_401(client):
+    """GET /api/billing/me sem JWT retorna 401."""
+    response = client.get("/api/billing/me")
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_billing_me_com_auth(client, auth_headers):
+    """Com auth devolve subscription (plano, slots) e lista payments (pode estar vazia)."""
+    response = client.get("/api/billing/me", headers=auth_headers)
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert "subscription" in data
+    assert "payments" in data
+    sub = data["subscription"]
+    assert "plan" in sub
+    assert "launch_slots_max" in sub
+    assert sub["plan"] in ("starter", "creator", "pro", "enterprise")
+    assert isinstance(data["payments"], list)
+
+
+# ---------------------------------------------------------------------------
+# Admin GET /billing-payments — ledger unificado
+# ---------------------------------------------------------------------------
+
+
+def test_admin_billing_payments_sem_auth_401(client):
+    response = client.get("/api/admin/billing-payments")
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_admin_billing_payments_user_nao_admin_403(client, auth_headers):
+    """Utilizador normal não acede ao ledger."""
+    response = client.get("/api/admin/billing-payments", headers=auth_headers)
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+
+
+def test_admin_billing_payments_admin_ok(client, auth_headers_admin):
+    """Admin recebe lista paginada (pode estar vazia)."""
+    response = client.get("/api/admin/billing-payments", headers=auth_headers_admin)
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert "items" in data and "total" in data
+    assert "skip" in data and "limit" in data
+    assert isinstance(data["items"], list)
 
 
 # ---------------------------------------------------------------------------
@@ -193,3 +285,19 @@ def test_webhook_checkout_completed_atualiza_plan(mock_settings, client, db_sess
     updated = db_session.query(UserModel).filter(UserModel.id == user.id).first()
     assert updated is not None
     assert updated.subscription_plan == "creator"
+
+
+def test_mercado_pago_pix_schema_aceita_valor_com_virgula():
+    """transaction_amount como string com vírgula decimal (422 em clientes BR)."""
+    from decimal import Decimal
+
+    from app.schemas.billing_checkout import MercadoPagoPixPlanPaymentCreate
+
+    m = MercadoPagoPixPlanPaymentCreate(
+        plan_name="creator",
+        transaction_amount="97,00",
+        payer_email="a@b.com",
+        payer_full_name="João Silva",
+        payer_tax_id="52998224725",
+    )
+    assert m.transaction_amount == Decimal("97.00")

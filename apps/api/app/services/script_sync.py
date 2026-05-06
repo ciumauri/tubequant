@@ -11,25 +11,80 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.services.editing_rhythm import (
+    format_mm_ss_range_from_bounds,
+    jitter_multiplier_for_row,
+)
+
 
 def _parse_timestamp_range_to_seconds(ts: str) -> tuple[float, float]:
     """
-    Interpreta labels como '0:00 - 0:15', '00:00-00:15', 'M:SS-M:SS'.
+    Interpreta labels como '0:00 - 0:15', '00:00-00:15', '0:11-0:17.5' (segundos podem ser decimais; internamente arredondam-se a int).
     Retorna (start_sec, end_sec).
     """
     raw = (ts or "").strip()
     if not raw:
         return 0.0, 0.0
     raw = raw.replace("–", "-").replace("—", "-")
-    # Números M:SS ou MM:SS
-    pat = r"(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})"
+    pat = r"(\d{1,2}):(\d{1,2}(?:\.\d+)?)\s*-\s*(\d{1,2}):(\d{1,2}(?:\.\d+)?)"
     m = re.search(pat, raw)
     if not m:
         return 0.0, 0.0
-    m1, s1, m2, s2 = int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))
-    start = m1 * 60 + s1
-    end = m2 * 60 + s2
+    m1, s1, m2, s2 = m.group(1), m.group(2), m.group(3), m.group(4)
+    start = int(m1) * 60 + round(float(s1))
+    end = int(m2) * 60 + round(float(s2))
     return float(start), float(max(start, end))
+
+
+def _rebase_sync_guide_timestamps_to_zero(guide: list[dict[str, Any]]) -> None:
+    """Garante que a primeira cena começa em 0:00 (o LLM costuma devolver a linha a partir de ~0:05–0:10). In-place."""
+    if not guide:
+        return
+    first_start, _ = _parse_timestamp_range_to_seconds(
+        (guide[0].get("timestamp") or guide[0].get("timestamp_estimated") or "").strip()
+    )
+    if first_start <= 0:
+        return
+    for row in guide:
+        ts = (row.get("timestamp") or "").strip()
+        a, b = _parse_timestamp_range_to_seconds(ts)
+        if b <= a:
+            continue
+        na, nb = a - first_start, b - first_start
+        row["timestamp"] = format_mm_ss_range_from_bounds(na, nb)
+        row["duration_secs"] = round(nb - na, 2)
+
+
+def _timestamps_look_uniform(rows: list[dict[str, Any]], *, band: float = 1.2) -> bool:
+    """Detecta grade fixa (ex.: sempre ~7s): durações muito parecidas em quase todas as linhas."""
+    durs: list[float] = []
+    for row in rows:
+        ts = (row.get("timestamp") or "").strip()
+        a, b = _parse_timestamp_range_to_seconds(ts)
+        if b > a:
+            durs.append(b - a)
+    if len(durs) < 4:
+        return False
+    mean = sum(durs) / len(durs)
+    if mean < 4.5 or mean > 9.5:
+        return False
+    return sum(1 for x in durs if abs(x - mean) <= band) >= max(4, int(len(durs) * 0.85))
+
+
+def _retime_sync_guide_word_jitter(guide: list[dict[str, Any]], wpm: float = 155.0) -> None:
+    """Recalcula timestamps com duração ≈ fala + multiplicador jitter (in-place)."""
+    t = 0.0
+    for i, row in enumerate(guide):
+        nar = (row.get("narration") or "").strip()
+        wc = len(nar.split()) if nar else 0
+        words_per_sec = wpm / 60.0
+        base = max(1.0, wc / words_per_sec) if wc else 4.5
+        d = max(2.0, min(16.0, base * jitter_multiplier_for_row(i)))
+        start = t
+        end = t + d
+        row["timestamp"] = format_mm_ss_range_from_bounds(start, end)
+        row["duration_secs"] = round(end - start, 2)
+        t = end
 
 
 def calculate_sync_guide_from_aligned_scenes(
@@ -66,6 +121,9 @@ def calculate_sync_guide_from_aligned_scenes(
                 "duration_secs": round(duration, 2),
             }
         )
+    _rebase_sync_guide_timestamps_to_zero(guide)
+    if guide and _timestamps_look_uniform(guide):
+        _retime_sync_guide_word_jitter(guide, wpm=155.0)
     return guide
 
 
@@ -107,6 +165,8 @@ def calculate_sync_guide(
         scene_text = " ".join(scene_words)
         word_count = len(scene_words)
         duration = word_count / words_per_sec
+        duration *= jitter_multiplier_for_row(i)
+        duration = max(1.5, min(18.0, duration))
         end_time = current_time + duration
 
         start_str = f"{int(current_time // 60):02d}:{int(current_time % 60):02d}"

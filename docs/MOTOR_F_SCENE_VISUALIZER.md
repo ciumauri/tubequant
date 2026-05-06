@@ -2,7 +2,9 @@
 
 O **Motor F** gera um **Guia de Cenas** para **retenção e monetização** (canal dark): **uma ou mais chamadas LLM** devolvem um **array JSON** com **muitas cenas curtas** (~4–6s no corpo; hook 0:00–0:30 ~2–3s; últimos ~20% ~5–7s), alinhado a **~10–15 estímulos visuais por minuto**. Não gera imagens; entrega **prompts** para Midjourney, Leonardo.ai ou DALL·E.
 
-**Meta de quantidade (tabela canal dark, ~155 wpm):** ~5 min → 50–75 cenas; ~8 min → 80–110; ~10 min → 100–140; ~15 min → 130–180; ~20 min → 150–220. Roteiros longos: o endpoint **parte o texto em chunks** (~95 cenas por chamada) para evitar JSON truncado. **`max_tokens`** escala com a meta (~85 tokens/cena por chunk).
+**Meta de quantidade (tabela canal dark, ~155 wpm):** ~5 min → 50–75 cenas; ~8 min → 80–110; etc.
+
+**Vários pedidos `generate_content` em sequência (roteiro completo, sem parcial):** a meta de cenas segue 155 wpm e batidas do Kit Viral, com teto configurável. Roteiros longos são **particionados** (até ~**18 cenas** por pedido) para o JSON caber no output. Cada segmento reenvia só o **trecho de texto** correspondente e o **TARGET** daquele segmento; a linha de tempo pós-1.º bloco indica `timestamp` contíguo (não reiniciar em 0:00). O **HybridLLMService** reordena os BYOK (**Gemini → OpenAI → …**) e, se o JSON vier **truncado** (menos cenas do que o exigido para o segmento), **rejeita** e tenta o **próximo** cartão. **Não** existe fallback para “melhor parcial”: se **nenhum** passar no filtro, o utilizador recebe **erro 503** com detalhe amigável; se, após merge, o resultado ainda for degenerado (pouquíssimas cenas vs. meta ou o mesmo prompt repetido), o endpoint também devolve **503** (nada de guia a meio).
 
 No **Kit Viral**, a coluna **Narração** vem do **roteiro fatiado** em batidas ~**7 s** de voz (`calculateSyncGuide`), com mapeamento dos **B-roll** às cenas da API.
 
@@ -25,7 +27,7 @@ Em vídeos Dark Tech/Global de alta retenção, o roteiro sozinho não basta —
 
 **POST** `/api/llm/generate-visual-script`
 
-- **Body:** `VisualScriptRequest` → `{ "script": "roteiro completo de áudio (texto)" }` (mín. 50 caracteres). Campos extras no JSON são **ignorados** (`extra="ignore"`).
+- **Body:** `VisualScriptRequest` → `{ "script": "roteiro completo de áudio (texto)" }` (corte de entrada alto — centenas de milhares de caracteres — roteiros de 20+ min). Campos extras no JSON são **ignorados** (`extra="ignore"`).
 - **Resposta:** `VisualScriptResponse` → `{ "scenes": [ { "timestamp_estimated", "audio_segment", "scene_prompt_en", "scene_description_pt?" }, ... ] }`
 
 ### Schemas (Pydantic)
@@ -40,7 +42,7 @@ Em vídeos Dark Tech/Global de alta retenção, o roteiro sozinho não basta —
 
 ### Pipeline (LLM)
 
-- **`apps/api/app/api/llm.py`**: **`VISUAL_SCRIPT_SYSTEM`**, `_visual_script_targets` (faixas por duração), chunking (`_VISUAL_SCRIPT_CHUNK_TARGET_MAX`), roteiro até ~12k caracteres, **`generate_content`** (`request_type="script_generation"`, `max_tokens` dinâmico, `temperature≈0.35`).
+- **`apps/api/app/api/llm.py`**: **`VISUAL_SCRIPT_SYSTEM`**, `_visual_script_targets`, partição em segmentos (`_VISUAL_SCRIPT_SCENES_PER_LLM_CALL` / teto de cenas), roteiro até `_VISUAL_SCRIPT_MAX_INPUT_CHARS`, várias chamadas **`generate_content`** com `request_type="visual_script_generation"`, `max_tokens` por segmento, `temperature≈0.35`.
 - **`_parse_visual_scenes_from_llm`**: aceita JSON array puro ou objeto com chave `scenes`; tolera bloco markdown \`\`\`json.
 
 ### PDF / SyncEngine
@@ -55,7 +57,7 @@ Em vídeos Dark Tech/Global de alta retenção, o roteiro sozinho não basta —
 
 ### Custo / tuning
 
-A **quantidade alvo** segue a **tabela por duração estimada** (155 wpm + segundos por batida conforme faixa de minutos); timestamps e `audio_segment` vêm **do LLM**. Ajustes: `VISUAL_SCRIPT_SYSTEM`, `_visual_script_targets`, `_VISUAL_SCRIPT_CHUNK_TARGET_MAX`, `_visual_script_max_tokens`, ou provedores no **hybrid LLM**.
+A **quantidade alvo** segue **155 wpm** e batidas do guia; timestamps e `audio_segment` vêm **do LLM** por segmento. Ajustes: `VISUAL_SCRIPT_SYSTEM`, `_visual_script_targets`, `_VISUAL_SCRIPT_MAX_TARGET_SCENES`, `_VISUAL_SCRIPT_SCENES_PER_LLM_CALL` (e limite de entrada), `_visual_script_max_tokens`, ou provedores no **hybrid LLM**.
 
 ---
 
@@ -81,7 +83,7 @@ A **quantidade alvo** segue a **tabela por duração estimada** (155 wpm + segun
 
 1. Gera o roteiro no Gerador de Conteúdo (Motor C).
 2. Abre a **Central do Kit Viral**.
-3. Em **“Guia Visual de Cenas”**, clica em **“Gerar guia visual de cenas”** (uma chamada à API).
+3. Em **“Guia Visual de Cenas”**, clica em **“Gerar guia visual de cenas”** (a API pode fazer vários pedidos LLM em sequência para roteiros longos).
 4. A tabela mostra tempo, resumo do áudio e prompt em inglês por cena.
 5. **“Prompt”** por linha → Midjourney ou DALL·E.
 

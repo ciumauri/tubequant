@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import { Link } from '@/components/link'
-import { Search, TrendingUp, Globe, BarChart3, Users, Eye, Clock, ScanLine, Lock, Sparkles, Zap, ExternalLink } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { Search, TrendingUp, Globe, BarChart3, Users, Eye, Clock, ScanLine, Lock, Sparkles, Zap, ExternalLink, Rocket } from 'lucide-react';
 
 const YOUTUBE_WATCH = 'https://www.youtube.com/watch?v=';
 const YOUTUBE_CHANNEL = 'https://www.youtube.com/channel/';
@@ -74,6 +75,8 @@ import { translateNicheName } from '@/lib/i18n/translate';
 import { useLocale } from '@/lib/contexts/locale-context';
 import { t } from '@/lib/i18n/translate';
 import { getLastSearch, setLastSearch } from '@/lib/utils/last-search-storage';
+import { bootstrapLaunchFromChannelModel } from '@/lib/utils/bootstrap-launch-from-channel-model';
+import { LaunchLimitError } from '@/lib/api/launch-limit-error';
 
 interface ChannelResult {
   channel_id: string;
@@ -100,6 +103,7 @@ interface NicheWithSubniches {
 
 export function ChannelDiscovery() {
   useLocale();
+  const router = useRouter();
   const { user } = useAuth();
   const [selectedNiche, setSelectedNiche] = useState('');
   const [minSubscribers, setMinSubscribers] = useState(10000);
@@ -113,6 +117,7 @@ export function ChannelDiscovery() {
 
   const [strategyLoading, setStrategyLoading] = useState(false);
   const [strategyTitles, setStrategyTitles] = useState<string[]>([]);
+  const [createLaunchLoading, setCreateLaunchLoading] = useState(false);
 
   const canUseChannelModel = CHANNEL_MODEL_PLANS.includes((user?.subscription_plan || 'starter').toLowerCase());
 
@@ -399,6 +404,66 @@ export function ChannelDiscovery() {
     }
   };
 
+  const handleCreateLaunchFromModel = async (referenceVideoId?: string | null) => {
+    if (!modelResult) return;
+    setCreateLaunchLoading(true);
+    try {
+      const r = await bootstrapLaunchFromChannelModel(modelResult);
+      const q = new URLSearchParams();
+      q.set('launch_id', r.launchId);
+      if (referenceVideoId) {
+        q.set('reference_video_id', referenceVideoId);
+        const v = modelResult.top_videos.find((x) => x.id === referenceVideoId);
+        if (v?.title) q.set('reference_video_title', v.title);
+      }
+      let nicheHint: string;
+      if (!r.nicheMatched) {
+        nicheHint = t(
+          'pages.channelDiscovery.createLaunchNicheManual',
+          'Escolha o nicho em Meu Lançamento se o sistema não encontrou correspondência automática.'
+        );
+      } else if (r.nicheMatchSource === 'opportunity_fallback' && r.nicheLabel) {
+        nicheHint = t(
+          'pages.channelDiscovery.createLaunchNicheOpportunity',
+          'Pouca sobreposição de texto com o catálogo; aplicamos o nicho com melhor score de mercado: {{label}}. Ajuste no Meu Lançamento se preferir.'
+        ).replace('{{label}}', r.nicheLabel);
+      } else if (r.nicheLabel) {
+        nicheHint = t('pages.channelDiscovery.createLaunchNicheMatched', 'Nicho sugerido: {{label}}.').replace(
+          '{{label}}',
+          r.nicheLabel
+        );
+      } else {
+        nicheHint = t(
+          'pages.channelDiscovery.createLaunchNicheMatchedShort',
+          'Nicho do catálogo aplicado ao lançamento.'
+        );
+      }
+      toast.success(
+        t('pages.channelDiscovery.createLaunchSuccess', 'Lançamento criado. Abrindo Meu Lançamento…'),
+        { description: nicheHint, duration: 6000 }
+      );
+      router.push(`/dashboard/my-launch?${q.toString()}`);
+    } catch (e) {
+      if (e instanceof LaunchLimitError) {
+        toast.error(
+          t('pages.channelDiscovery.createLaunchLimit', 'Limite de lançamentos do plano atingido.'),
+          {
+            description: t(
+              'pages.channelDiscovery.createLaunchLimitDesc',
+              'Arquive um lançamento antigo ou faça upgrade para criar outro slot.'
+            ),
+            duration: 7000,
+          }
+        );
+        return;
+      }
+      const msg = e instanceof Error ? e.message : String(e);
+      toast.error(msg);
+    } finally {
+      setCreateLaunchLoading(false);
+    }
+  };
+
   const handleModelChannelStrategy = async () => {
     if (!modelResult?.pillars?.length) return;
     setStrategyLoading(true);
@@ -599,6 +664,7 @@ export function ChannelDiscovery() {
                           <img
                             src={modelResult.channel_thumbnail_url}
                             alt=""
+                            referrerPolicy="no-referrer"
                             className="h-20 w-20 shrink-0 rounded-full object-cover ring-2 ring-border"
                           />
                         )}
@@ -663,6 +729,43 @@ export function ChannelDiscovery() {
                     </div>
                   </div>
 
+                  <div className="rounded-xl border border-brand/35 bg-brand/5 p-5">
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-foreground">
+                          {t(
+                            'pages.channelDiscovery.createLaunchTitle',
+                            'Criar lançamento a partir deste canal'
+                          )}
+                        </h3>
+                        <p className="mt-1 text-sm text-foreground-subtle">
+                          {t(
+                            'pages.channelDiscovery.createLaunchDesc',
+                            'Cria um lançamento em Meus Lançamentos, importa o canal no otimizador, sugere nicho/subnicho pelo Raio-X e pré-preenche a validação do Dia 1 (sem abrir o Gerador de Roteiro solto). Os roteiros ficam no fluxo do Meu Lançamento.'
+                          )}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        className="shrink-0 gap-2 sm:self-center"
+                        onClick={() => void handleCreateLaunchFromModel()}
+                        disabled={createLaunchLoading}
+                      >
+                        {createLaunchLoading ? (
+                          <>
+                            <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                            {t('pages.channelDiscovery.createLaunchWorking', 'Criando…')}
+                          </>
+                        ) : (
+                          <>
+                            <Rocket className="h-4 w-4" />
+                            {t('pages.channelDiscovery.createLaunchCta', 'Criar lançamento')}
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+
                   {modelResult.pillars.length > 0 && (
                     <div className="card-neon rounded-xl border bg-surface-raised p-5">
                       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -707,13 +810,14 @@ export function ChannelDiscovery() {
                           </h4>
                           <ul className="space-y-2">
                             {strategyTitles.map((title, i) => (
-                              <li key={i} className="flex items-center justify-between gap-2 rounded border border-amber-500/20 bg-surface px-2 py-1.5 text-sm">
+                              <li key={i} className="flex flex-col gap-1 rounded border border-amber-500/20 bg-surface px-2 py-1.5 text-sm sm:flex-row sm:items-center sm:justify-between">
                                 <span className="min-w-0 truncate text-foreground">{title}</span>
-                                <Button asChild size="sm" variant="ghost" className="shrink-0">
-                                  <Link href={`/dashboard/content-generator?title=${encodeURIComponent(title)}&channel=${encodeURIComponent(modelResult.channel_title)}&hook_style=descoberta`}>
-                                    {t('pages.channelDiscovery.generateScript', 'Gerar Roteiro')}
-                                  </Link>
-                                </Button>
+                                <p className="shrink-0 text-xs text-foreground-subtle">
+                                  {t(
+                                    'pages.channelDiscovery.titleUseInLaunch',
+                                    'Use no Meu Lançamento (Dias 9–18), não no gerador solto.'
+                                  )}
+                                </p>
                               </li>
                             ))}
                           </ul>
@@ -730,13 +834,14 @@ export function ChannelDiscovery() {
                       </h3>
                       <ul className="mt-3 space-y-2">
                         {modelResult.suggested_titles.map((title, i) => (
-                          <li key={i} className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/20 bg-surface px-3 py-2">
+                          <li key={i} className="flex flex-col gap-1 rounded-lg border border-amber-500/20 bg-surface px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
                             <span className="text-sm text-foreground">{title}</span>
-                            <Button asChild size="sm" variant="outline">
-                              <Link href={`/dashboard/content-generator?title=${encodeURIComponent(title)}&hook_style=descoberta`}>
-                                {t('pages.channelDiscovery.generateScript', 'Gerar Roteiro')}
-                              </Link>
-                            </Button>
+                            <p className="text-xs text-foreground-subtle">
+                              {t(
+                                'pages.channelDiscovery.titleUseInLaunch',
+                                'Use no Meu Lançamento (Dias 9–18), não no gerador solto.'
+                              )}
+                            </p>
                           </li>
                         ))}
                       </ul>
@@ -772,7 +877,7 @@ export function ChannelDiscovery() {
                                   className="flex min-h-0 flex-1 flex-col"
                                 >
                                   <div className="relative w-full shrink-0 bg-muted aspect-video">
-                                    <img src={thumb} alt="" className="h-full w-full object-cover" />
+                                    <img src={thumb} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
                                     {is2xAbove && (
                                       <span
                                         className={cn(
@@ -805,13 +910,19 @@ export function ChannelDiscovery() {
                                   </div>
                                 </a>
                                 <div className="border-t border-border px-3 py-2">
-                                  <Link
-                                    href={`/dashboard/my-launch?reference_video_id=${v.id}&reference_video_title=${encodeURIComponent(v.title ?? '')}`}
-                                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand/15 px-3 py-1.5 text-xs font-medium text-brand hover:bg-brand/25"
+                                  <button
+                                    type="button"
+                                    disabled={createLaunchLoading}
+                                    onClick={() => void handleCreateLaunchFromModel(v.id)}
+                                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand/15 px-3 py-1.5 text-xs font-medium text-brand hover:bg-brand/25 disabled:pointer-events-none disabled:opacity-60"
                                   >
-                                    <Sparkles className="size-3.5" />
-                                    {t('pages.videos.modelarEsteSucesso', 'Modelar este Sucesso')}
-                                  </Link>
+                                    {createLaunchLoading ? (
+                                      <span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                                    ) : (
+                                      <Rocket className="size-3.5" />
+                                    )}
+                                    {t('pages.channelDiscovery.createLaunchFromVideoCta', 'Lançamento com este vídeo')}
+                                  </button>
                                 </div>
                               </div>
                             );
@@ -978,6 +1089,7 @@ export function ChannelDiscovery() {
                   <img
                     src={channel.thumbnail_url}
                     alt={channel.title}
+                    referrerPolicy="no-referrer"
                     className="h-16 w-16 rounded-lg object-cover"
                     onError={(e) => {
                       e.currentTarget.src = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="64" height="64"%3E%3Crect width="64" height="64" fill="%23ccc"/%3E%3Ctext x="50%25" y="50%25" text-anchor="middle" dy=".3em"%3ENo Img%3C/text%3E%3C/svg%3E';

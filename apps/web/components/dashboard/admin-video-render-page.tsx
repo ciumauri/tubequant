@@ -13,6 +13,8 @@ import {
   Upload,
   ExternalLink,
   Copy,
+  Images,
+  Plug,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -51,6 +53,21 @@ import {
   uploadMetaAiPlaywrightStorageState,
   type MetaAiPlaywrightSettings,
 } from '@/lib/api/admin-meta-ai';
+import {
+  getAdminImageProvidersSettings,
+  updateAdminImageProvidersSettings,
+  type AdminImageProvidersSettings,
+} from '@/lib/api/admin-image-providers';
+import {
+  getProviderCatalog,
+  updateProviderCatalog,
+  type ProviderCatalogResponse,
+} from '@/lib/api/admin-provider-catalog';
+import {
+  getAdminScriptLocales,
+  updateAdminScriptLocales,
+  type ScriptLocalesAdminResponse,
+} from '@/lib/api/script-locales';
 import { useLocale } from '@/lib/contexts/locale-context';
 import { t } from '@/lib/i18n/translate';
 
@@ -223,6 +240,7 @@ export function AdminVideoRenderPage() {
   const [showRpScriptApiKey, setShowRpScriptApiKey] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savingCatalog, setSavingCatalog] = useState(false);
   const [savingRp, setSavingRp] = useState(false);
   const [stockInfo, setStockInfo] = useState<StockVideoPipelineSettings | null>(null);
   const [stockDraft, setStockDraft] = useState({
@@ -244,12 +262,23 @@ export function AdminVideoRenderPage() {
   const [showStockPixabayKey, setShowStockPixabayKey] = useState(false);
   const [showStockVecteezyKey, setShowStockVecteezyKey] = useState(false);
   const [savingStock, setSavingStock] = useState(false);
+  const [imageProviders, setImageProviders] = useState<AdminImageProvidersSettings | null>(null);
+  const [imageProvidersDraft, setImageProvidersDraft] = useState<{
+    cloudflare_enabled: boolean;
+    gemini_enabled: boolean;
+  }>({ cloudflare_enabled: true, gemini_enabled: true });
+  const [savingImageProviders, setSavingImageProviders] = useState(false);
   const [metaAi, setMetaAi] = useState<MetaAiPlaywrightSettings | null>(null);
   const [metaEnabledDraft, setMetaEnabledDraft] = useState(false);
   const [metaPathDraft, setMetaPathDraft] = useState('');
   const [savingMeta, setSavingMeta] = useState(false);
   const [uploadingMetaStorage, setUploadingMetaStorage] = useState(false);
   const metaStorageInputRef = useRef<HTMLInputElement>(null);
+  const [catalogDraft, setCatalogDraft] = useState<ProviderCatalogResponse | null>(null);
+  const [scriptLocalesDraft, setScriptLocalesDraft] = useState<ScriptLocalesAdminResponse | null>(
+    null
+  );
+  const [savingScriptLocales, setSavingScriptLocales] = useState(false);
 
   const loadAll = useCallback(() => {
     return Promise.all([
@@ -311,6 +340,35 @@ export function AdminVideoRenderPage() {
         .catch(() => {
           toast.error(t('adminMetaAi.loadError', 'Erro ao carregar Meta AI'));
           setMetaAi(null);
+        }),
+      getAdminImageProvidersSettings()
+        .then((p) => {
+          setImageProviders(p);
+          setImageProvidersDraft({
+            cloudflare_enabled: p.cloudflare_enabled,
+            gemini_enabled: p.gemini_enabled,
+          });
+        })
+        .catch(() => {
+          toast.error(t('adminImageProviders.loadError', ''));
+          setImageProviders(null);
+        }),
+      getProviderCatalog()
+        .then((c) => setCatalogDraft(c))
+        .catch(() => {
+          toast.error(
+            t(
+              'adminProviderCatalog.loadError',
+              'Erro ao carregar catálogo LLM/TTS'
+            )
+          );
+          setCatalogDraft(null);
+        }),
+      getAdminScriptLocales()
+        .then((s) => setScriptLocalesDraft(s))
+        .catch(() => {
+          toast.error(t('adminScriptLocales.loadError', 'Erro ao carregar idiomas de roteiro'));
+          setScriptLocalesDraft(null);
         }),
     ]);
   }, []);
@@ -439,6 +497,85 @@ export function AdminVideoRenderPage() {
     }
   };
 
+  const handleSaveImageProviders = async () => {
+    if (!imageProviders) return;
+    setSavingImageProviders(true);
+    try {
+      const next = await updateAdminImageProvidersSettings({
+        cloudflare_enabled: !!imageProvidersDraft.cloudflare_enabled,
+        gemini_enabled: !!imageProvidersDraft.gemini_enabled,
+      });
+      setImageProviders(next);
+      setImageProvidersDraft({
+        cloudflare_enabled: next.cloudflare_enabled,
+        gemini_enabled: next.gemini_enabled,
+      });
+      toast.success(t('adminImageProviders.saveSuccess', ''));
+    } catch (e) {
+      toast.error(t('adminImageProviders.saveError', ''), {
+        description: e instanceof Error ? e.message : undefined,
+      });
+    } finally {
+      setSavingImageProviders(false);
+    }
+  };
+
+  const handleSaveImagesTab = async () => {
+    const canSaveProviders = !!imageProviders && !savingImageProviders;
+    const canSaveMeta = !!metaAi && !savingMeta;
+    if (!canSaveProviders && !canSaveMeta) return;
+
+    setSavingImageProviders(canSaveProviders);
+    setSavingMeta(canSaveMeta);
+    try {
+      let providersOk = true;
+      let metaOk = true;
+
+      if (canSaveProviders) {
+        try {
+          const nextProviders = await updateAdminImageProvidersSettings({
+            cloudflare_enabled: !!imageProvidersDraft.cloudflare_enabled,
+            gemini_enabled: !!imageProvidersDraft.gemini_enabled,
+          });
+          setImageProviders(nextProviders);
+          setImageProvidersDraft({
+            cloudflare_enabled: nextProviders.cloudflare_enabled,
+            gemini_enabled: nextProviders.gemini_enabled,
+          });
+        } catch (err) {
+          providersOk = false;
+          toast.error(t('adminImageProviders.saveError', 'Erro ao guardar provedores de imagem'), {
+            description: err instanceof Error ? err.message : undefined,
+          });
+        }
+      }
+
+      if (canSaveMeta) {
+        try {
+          const nextMeta = await updateMetaAiPlaywrightSettings({
+            meta_ai_playwright_enabled: metaEnabledDraft,
+            meta_ai_storage_state_path: metaPathDraft.trim(),
+          });
+          setMetaAi(nextMeta);
+          setMetaEnabledDraft(nextMeta.meta_ai_playwright_enabled);
+          setMetaPathDraft(nextMeta.meta_ai_storage_state_path ?? '');
+        } catch (err) {
+          metaOk = false;
+          toast.error(t('adminMetaAi.saveError', 'Erro ao guardar Meta AI'), {
+            description: err instanceof Error ? err.message : undefined,
+          });
+        }
+      }
+
+      if ((canSaveProviders && providersOk) || (canSaveMeta && metaOk)) {
+        toast.success(t('adminImagesTab.saveSuccess', ''));
+      }
+    } finally {
+      if (canSaveProviders) setSavingImageProviders(false);
+      if (canSaveMeta) setSavingMeta(false);
+    }
+  };
+
   const handleMetaStorageFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     e.target.value = '';
@@ -524,20 +661,71 @@ export function AdminVideoRenderPage() {
     };
   }, [loadAll]);
 
-  const handleSave = async () => {
+  const handleSaveVideoRender = async () => {
     setSaving(true);
     try {
       const next = await updateVideoRenderSettings(draft, embedSubtitlesDraft);
       setData(next);
       setDraft(next.video_render_strategy);
       setEmbedSubtitlesDraft(next.embed_subtitles);
-      toast.success(t('adminVideoRender.saveSuccess', 'Estratégia salva no banco de dados.'));
+      toast.success(
+        t(
+          'adminVideoPage.saveVideoTabSuccess',
+          'Estratégia de renderização e legendas guardadas.',
+        ),
+      );
     } catch (err) {
-      toast.error(t('adminVideoRender.saveError', 'Erro ao salvar'), {
+      toast.error(t('adminVideoPage.saveVideoTabError', 'Erro ao guardar automação de vídeo'), {
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSaveProviderCatalog = async () => {
+    if (!catalogDraft) return;
+    setSavingCatalog(true);
+    try {
+      const hiddenLlm = catalogDraft.llm_providers.filter((p) => !p.visible).map((p) => p.id);
+      const hiddenTts = catalogDraft.tts_providers.filter((p) => !p.visible).map((p) => p.id);
+      const nextCatalog = await updateProviderCatalog({
+        hidden_llm_provider_ids: hiddenLlm,
+        hidden_audio_provider_ids: hiddenTts,
+      });
+      setCatalogDraft(nextCatalog);
+      toast.success(
+        t('adminVideoPage.saveCatalogSuccess', 'Catálogo LLM e TTS guardado.'),
+      );
+    } catch (err) {
+      toast.error(t('adminVideoPage.saveCatalogError', 'Erro ao guardar catálogo LLM/TTS'), {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setSavingCatalog(false);
+    }
+  };
+
+  const handleSaveScriptLocales = async () => {
+    if (!scriptLocalesDraft?.enabled_values?.length) {
+      toast.error(
+        t('adminScriptLocales.minOne', 'Ative pelo menos um idioma antes de guardar.')
+      );
+      return;
+    }
+    setSavingScriptLocales(true);
+    try {
+      const next = await updateAdminScriptLocales(scriptLocalesDraft.enabled_values);
+      setScriptLocalesDraft(next);
+      toast.success(
+        t('adminScriptLocales.saveSuccess', 'Idiomas de roteiro guardados.'),
+      );
+    } catch (err) {
+      toast.error(t('adminScriptLocales.saveError', 'Erro ao guardar idiomas'), {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setSavingScriptLocales(false);
     }
   };
 
@@ -586,107 +774,115 @@ export function AdminVideoRenderPage() {
     <div data-slot="admin-video-render-page" className="flex min-w-0 flex-col gap-4">
       <div className="min-w-0">
         <h1 className="text-lg font-semibold tracking-tight text-foreground">
-          {t('adminVideoPage.pageTitle', 'Vídeo (admin)')}
+          {t('adminVideoPage.pageTitle', '')}
         </h1>
         <p className="mt-1 text-xs text-foreground-subtle max-w-2xl">
-          {t(
-            'adminVideoPage.pageIntro',
-            'Configure tarefas independentes: onde o render corre, o pipeline de stock, a nuvem RunPod e a sessão Meta AI.'
-          )}
+          {t('adminVideoPage.pageIntro', '')}
         </p>
       </div>
 
       <Tabs defaultValue="render" className="w-full min-w-0">
         <TabsList
-          className="grid h-auto w-full min-h-11 flex-none grid-cols-2 gap-1.5 p-1.5 sm:grid-cols-4"
-          aria-label={t('adminVideoPage.tabsGroupLabel', 'Secções de configuração de vídeo')}
+          className="grid h-auto w-full min-h-11 flex-none grid-cols-2 gap-1.5 p-1.5 sm:grid-cols-3 lg:grid-cols-5"
+          aria-label={t('adminVideoPage.tabsGroupLabel', '')}
         >
           <TabsTrigger
             value="render"
             className="shrink-0 justify-center gap-2 text-xs sm:text-sm data-[state=active]:text-foreground"
           >
             <Film className="size-3.5 opacity-80" aria-hidden />
-            {t('adminVideoPage.tabRender', 'Estratégia')}
+            {t('adminVideoPage.tabRender', '')}
+          </TabsTrigger>
+          <TabsTrigger
+            value="providers"
+            className="shrink-0 justify-center gap-2 text-xs sm:text-sm data-[state=active]:text-foreground"
+          >
+            <Plug className="size-3.5 opacity-80" aria-hidden />
+            {t('adminVideoPage.tabProviders', 'LLM e TTS')}
           </TabsTrigger>
           <TabsTrigger
             value="stock"
             className="shrink-0 justify-center gap-2 text-xs sm:text-sm data-[state=active]:text-foreground"
           >
             <Clapperboard className="size-3.5 opacity-80" aria-hidden />
-            {t('adminVideoPage.tabStock', 'Stock (B-roll)')}
-          </TabsTrigger>
-          <TabsTrigger
-            value="runpod"
-            className="shrink-0 justify-center gap-2 text-xs sm:text-sm data-[state=active]:text-foreground"
-          >
-            <Server className="size-3.5 opacity-80" aria-hidden />
-            {t('adminVideoPage.tabRunpod', 'RunPod')}
+            {t('adminVideoPage.tabStock', '')}
           </TabsTrigger>
           <TabsTrigger
             value="meta"
             className="shrink-0 justify-center gap-2 text-xs sm:text-sm data-[state=active]:text-foreground"
           >
             <Sparkles className="size-3.5 opacity-80" aria-hidden />
-            {t('adminVideoPage.tabMeta', 'Meta AI')}
+            {t('adminVideoPage.tabMeta', '')}
+          </TabsTrigger>
+          <TabsTrigger
+            value="runpod"
+            className="shrink-0 justify-center gap-2 text-xs sm:text-sm data-[state=active]:text-foreground"
+          >
+            <Server className="size-3.5 opacity-80" aria-hidden />
+            {t('adminVideoPage.tabRunpod', '')}
           </TabsTrigger>
         </TabsList>
 
         <TabsContent value="render" className="mt-4 min-w-0">
+          <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="shrink-0 gap-2"
+              onClick={handleSaveVideoRender}
+              disabled={saving}
+            >
+              {saving ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  {t('adminVideoRender.saving', 'Salvando…')}
+                </>
+              ) : (
+                <>
+                  <CheckCircle className="size-4" />
+                  {t('adminVideoRender.saveButton', 'Salvar no banco')}
+                </>
+              )}
+            </Button>
+          </div>
           <div className="card-neon rounded-xl border bg-surface-raised p-6">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                  <Film className="size-4" />
-                  {t('adminVideoRender.title', 'Renderização de vídeo (JSON → MP4)')}
-                </h3>
-                <p className="mt-0.5 text-xs text-foreground-subtle max-w-xl">
-                  {t(
-                    'adminVideoRender.description',
-                    'Define onde o pipeline roda: servidor local (MoviePy), RunPod Serverless ou Pod criado por template. O valor é guardado no banco de dados.'
-                  )}
-                </p>
-                {data && (
-                  <div className="mt-2 space-y-1 text-xs text-muted-foreground">
-                    <p>
-                      {data.source === 'database'
-                        ? t(
-                            'adminVideoRender.sourceDatabase',
-                            'Origem: banco de dados (override ativo).'
-                          )
-                        : t(
-                            'adminVideoRender.sourceEnvironment',
-                            'Origem: variável de ambiente (sem registro no banco).'
-                          )}
-                    </p>
-                    <p>
-                      {data.embed_subtitles_source === 'database'
-                        ? t(
-                            'adminVideoRender.embedSubtitlesSourceDatabase',
-                            'Legendas: valor guardado no banco de dados.'
-                          )
-                        : t(
-                            'adminVideoRender.embedSubtitlesSourceEnvironment',
-                            'Legendas: variável de ambiente VIDEO_EMBED_SUBTITLES (sem registro no banco).'
-                          )}
-                    </p>
-                  </div>
+            <div>
+              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                <Film className="size-4" />
+                {t('adminVideoRender.title', 'Renderização de vídeo (JSON → MP4)')}
+              </h3>
+              <p className="mt-0.5 text-xs text-foreground-subtle max-w-xl">
+                {t(
+                  'adminVideoRender.description',
+                  'Define onde o pipeline roda: servidor local (MoviePy), RunPod Serverless ou Pod criado por template. O valor é guardado no banco de dados.'
                 )}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button onClick={handleSave} disabled={saving} size="sm" className="shrink-0 gap-2">
-                  {saving ? (
-                    <>
-                      <Loader2 className="size-4 animate-spin" />
-                      {t('adminVideoRender.saving', 'Salvando…')}
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle className="size-4" />
-                      {t('adminVideoRender.saveButton', 'Salvar no banco')}
-                    </>
-                  )}
-                </Button>
-              </div>
+              </p>
+              {data && (
+                <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+                  <p>
+                    {data.source === 'database'
+                      ? t(
+                          'adminVideoRender.sourceDatabase',
+                          'Origem: banco de dados (override ativo).'
+                        )
+                      : t(
+                          'adminVideoRender.sourceEnvironment',
+                          'Origem: variável de ambiente (sem registro no banco).'
+                        )}
+                  </p>
+                  <p>
+                    {data.embed_subtitles_source === 'database'
+                      ? t(
+                          'adminVideoRender.embedSubtitlesSourceDatabase',
+                          'Legendas: valor guardado no banco de dados.'
+                        )
+                      : t(
+                          'adminVideoRender.embedSubtitlesSourceEnvironment',
+                          'Legendas: variável de ambiente VIDEO_EMBED_SUBTITLES (sem registro no banco).'
+                        )}
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="mt-6 space-y-3">
@@ -731,8 +927,309 @@ export function AdminVideoRenderPage() {
           </div>
         </TabsContent>
 
+        <TabsContent value="providers" className="mt-4 min-w-0">
+          <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="shrink-0 gap-2"
+              onClick={handleSaveProviderCatalog}
+              disabled={savingCatalog || !catalogDraft}
+            >
+              {savingCatalog ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  {t('adminVideoRender.saving', 'Salvando…')}
+                </>
+              ) : (
+                <>
+                  <CheckCircle className="size-4" />
+                  {t('adminVideoRender.saveButton', 'Salvar no banco')}
+                </>
+              )}
+            </Button>
+          </div>
+          {catalogDraft ? (
+            <div className="card-neon rounded-xl border bg-surface-raised p-6">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                  <Plug className="size-4" />
+                  {t('adminProviderCatalog.title', 'Catálogo LLM e TTS (visibilidade)')}
+                </h3>
+                <p className="mt-0.5 text-xs text-foreground-subtle max-w-2xl">
+                  {t(
+                    'adminProviderCatalog.description',
+                    'Desligue um provedor para o ocultar nas configurações de utilizador (BYOK / narração). Útil se deixar de funcionar ou deixar de ser gratuito.',
+                  )}
+                </p>
+              </div>
+              <div className="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-2">
+                <div className="space-y-3 rounded-lg border border-border bg-muted/15 p-4">
+                  <p className="text-xs font-medium text-foreground">
+                    {t('adminProviderCatalog.llmSection', 'LLM (BYOK)')}
+                  </p>
+                  <div className="flex flex-col gap-3">
+                    {catalogDraft.llm_providers.map((p) => (
+                      <div
+                        key={p.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-surface px-3 py-2"
+                      >
+                        <span className="text-sm text-foreground">{p.display_name}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-muted-foreground">
+                            {p.visible
+                              ? t('adminProviderCatalog.visible', 'Visível')
+                              : t('adminProviderCatalog.hidden', 'Oculto')}
+                          </span>
+                          <Switch
+                            checked={p.visible}
+                            onCheckedChange={(checked) =>
+                              setCatalogDraft((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      llm_providers: prev.llm_providers.map((x) =>
+                                        x.id === p.id ? { ...x, visible: checked } : x,
+                                      ),
+                                    }
+                                  : prev,
+                              )
+                            }
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-3 rounded-lg border border-border bg-muted/15 p-4">
+                  <p className="text-xs font-medium text-foreground">
+                    {t('adminProviderCatalog.ttsSection', 'TTS (narração)')}
+                  </p>
+                  <div className="flex flex-col gap-3">
+                    {catalogDraft.tts_providers.map((p) => (
+                      <div
+                        key={p.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-surface px-3 py-2"
+                      >
+                        <span className="text-sm text-foreground">{p.name}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-muted-foreground">
+                            {p.visible
+                              ? t('adminProviderCatalog.visible', 'Visível')
+                              : t('adminProviderCatalog.hidden', 'Oculto')}
+                          </span>
+                          <Switch
+                            checked={p.visible}
+                            onCheckedChange={(checked) =>
+                              setCatalogDraft((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      tts_providers: prev.tts_providers.map((x) =>
+                                        x.id === p.id ? { ...x, visible: checked } : x,
+                                      ),
+                                    }
+                                  : prev,
+                              )
+                            }
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="card-neon rounded-xl border bg-surface-raised p-6 text-sm text-muted-foreground">
+              {t('adminProviderCatalog.loadError', 'Erro ao carregar catálogo LLM/TTS')}
+            </div>
+          )}
+          {scriptLocalesDraft ? (
+            <div className="card-neon rounded-xl border bg-surface-raised p-6 mt-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <Plug className="size-4" />
+                    {t('adminScriptLocales.title', 'Idiomas de roteiro e canal')}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-foreground-subtle max-w-2xl">
+                    {t(
+                      'adminScriptLocales.description',
+                      'Controla quais tags BCP-47 aparecem no Meu Lançamento e no Gerador de Conteúdo. Utilizadores só podem gerar e gravar lançamentos nos idiomas marcados.'
+                    )}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="shrink-0 gap-2"
+                  onClick={handleSaveScriptLocales}
+                  disabled={savingScriptLocales || !scriptLocalesDraft.enabled_values?.length}
+                >
+                  {savingScriptLocales ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      {t('adminVideoRender.saving', 'Salvando…')}
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle className="size-4" />
+                      {t('adminVideoRender.saveButton', 'Salvar no banco')}
+                    </>
+                  )}
+                </Button>
+              </div>
+              {!scriptLocalesDraft.restriction_active ? (
+                <p className="text-xs text-muted-foreground mb-3">
+                  {t(
+                    'adminScriptLocales.noRestrictionHint',
+                    'Sem restrição na base de dados: todos os idiomas do catálogo estão visíveis. Altere os interruptores e guarde para criar uma whitelist.'
+                  )}
+                </p>
+              ) : null}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {scriptLocalesDraft.catalog.map((o) => (
+                  <div
+                    key={o.value}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-surface px-3 py-2"
+                  >
+                    <span className="text-sm text-foreground">
+                      {o.label}{' '}
+                      <span className="text-xs text-muted-foreground font-mono">({o.value})</span>
+                    </span>
+                    <Switch
+                      checked={scriptLocalesDraft.enabled_values.includes(o.value)}
+                      onCheckedChange={(checked) => {
+                        setScriptLocalesDraft((prev) => {
+                          if (!prev) return prev;
+                          const next = new Set(prev.enabled_values);
+                          if (checked) {
+                            next.add(o.value);
+                          } else {
+                            if (next.size <= 1) {
+                              toast.error(
+                                t(
+                                  'adminScriptLocales.minOne',
+                                  'Ative pelo menos um idioma antes de guardar.'
+                                )
+                              );
+                              return prev;
+                            }
+                            next.delete(o.value);
+                          }
+                          return { ...prev, enabled_values: [...next] };
+                        });
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="card-neon rounded-xl border bg-surface-raised p-6 mt-6 text-sm text-muted-foreground">
+              {t('adminScriptLocales.loadError', 'Erro ao carregar idiomas de roteiro')}
+            </div>
+          )}
+        </TabsContent>
+
         <TabsContent value="meta" className="mt-4 min-w-0">
-          <div className="card-neon rounded-xl border bg-surface-raised p-6">
+          <div className="space-y-4">
+            <div className="card-neon rounded-xl border bg-surface-raised p-6">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <Images className="size-4" />
+                    {t('adminImageProviders.title', '')}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-foreground-subtle max-w-2xl">
+                    {t('adminImageProviders.description', '')}
+                  </p>
+                  {imageProviders ? (
+                    <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+                      <p>
+                        {t('adminImageProviders.cloudflareSource', '')}
+                        <span className="font-medium text-foreground">
+                          {imageProviders.cloudflare_enabled_source === 'database'
+                            ? t('adminImageProviders.sourceDb', '')
+                            : t('adminImageProviders.sourceEnv', '')}
+                        </span>
+                      </p>
+                      <p>
+                        {t('adminImageProviders.geminiSource', '')}
+                        <span className="font-medium text-foreground">
+                          {imageProviders.gemini_enabled_source === 'database'
+                            ? t('adminImageProviders.sourceDb', '')
+                            : t('adminImageProviders.sourceEnv', '')}
+                        </span>
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+                <Button
+                  onClick={handleSaveImagesTab}
+                  disabled={
+                    (savingImageProviders && savingMeta) ||
+                    (!imageProviders && !metaAi) ||
+                    savingImageProviders ||
+                    savingMeta
+                  }
+                  size="sm"
+                  className="shrink-0 gap-2"
+                >
+                  {savingImageProviders || savingMeta ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      {t('adminImagesTab.saving', '')}
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle className="size-4" />
+                      {t('adminImagesTab.saveButton', '')}
+                    </>
+                  )}
+                </Button>
+              </div>
+
+              {imageProviders ? (
+                <div className="mt-6 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-4 py-3">
+                    <div className="space-y-0.5">
+                      <Label className="text-sm font-medium text-foreground">
+                        {t('adminImageProviders.cloudflareLabel', '')}
+                      </Label>
+                      <p className="text-xs text-foreground-subtle">
+                        {t('adminImageProviders.cloudflareHint', '')}
+                      </p>
+                    </div>
+                    <Switch
+                      checked={!!imageProvidersDraft.cloudflare_enabled}
+                      onCheckedChange={(v) =>
+                        setImageProvidersDraft((p) => ({ ...p, cloudflare_enabled: !!v }))
+                      }
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-4 py-3">
+                    <div className="space-y-0.5">
+                      <Label className="text-sm font-medium text-foreground">
+                        {t('adminImageProviders.geminiLabel', '')}
+                      </Label>
+                      <p className="text-xs text-foreground-subtle">
+                        {t('adminImageProviders.geminiHint', '')}
+                      </p>
+                    </div>
+                    <Switch
+                      checked={!!imageProvidersDraft.gemini_enabled}
+                      onCheckedChange={(v) =>
+                        setImageProvidersDraft((p) => ({ ...p, gemini_enabled: !!v }))
+                      }
+                    />
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="card-neon rounded-xl border bg-surface-raised p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
@@ -786,24 +1283,7 @@ export function AdminVideoRenderPage() {
                   </div>
                 ) : null}
               </div>
-              <Button
-                onClick={handleSaveMeta}
-                disabled={savingMeta || !metaAi}
-                size="sm"
-                className="shrink-0 gap-2"
-              >
-                {savingMeta ? (
-                  <>
-                    <Loader2 className="size-4 animate-spin" />
-                    {t('adminMetaAi.saving', 'A guardar…')}
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle className="size-4" />
-                    {t('adminMetaAi.saveButton', 'Guardar no banco')}
-                  </>
-                )}
-              </Button>
+              {/* Salvar fica no botão único do topo (Provedores). */}
             </div>
             {metaAi ? (
               <div className="mt-6 space-y-4">
@@ -943,6 +1423,7 @@ export function AdminVideoRenderPage() {
                 </div>
               </div>
             ) : null}
+          </div>
           </div>
         </TabsContent>
 

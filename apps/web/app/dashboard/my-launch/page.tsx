@@ -42,6 +42,10 @@ import {
   type ScriptEngineByokOption,
   type ScriptEngineOptionsResponse,
 } from '@/lib/api/starter';
+import { createLaunchFromChannelUrlLikeDiscovery } from '@/lib/utils/bootstrap-launch-from-channel-model';
+import { DAY1_OUTLIER_FAVORITES_REQUIRED } from '@/lib/utils/niche-video-modeling';
+import { type ChannelScriptLocale } from '@/lib/channel-languages';
+import { useScriptLocaleOptions } from '@/lib/hooks/use-script-locale-options';
 
 /** Frase para overlay: sempre máx. 4 palavras (fonte única Meu Lançamento → Kit Viral). Nunca usar título longo. */
 function toShortOverlay(text: string | undefined, maxWords = 4): string {
@@ -531,7 +535,7 @@ function Day1ValidationStepper({
 }) {
   const alertViewed = validationProgress?.alert_viewed ?? false;
   const searchesOk = (validationProgress?.keyword_favorites_count ?? 0) >= 3;
-  const favoritesOk = (validationProgress?.favorites_count ?? 0) >= 3;
+  const favoritesOk = (validationProgress?.favorites_count ?? 0) >= DAY1_OUTLIER_FAVORITES_REQUIRED;
 
   return (
     <div className="mt-4 space-y-4 rounded-lg border border-border bg-muted/20 p-4">
@@ -607,8 +611,12 @@ function Day1ValidationStepper({
             {t('myLaunchExt.day1Task3Title', '1.3 Salvar Outliers')}
           </p>
           <p className="mt-0.5 text-sm text-foreground-subtle">
-            {t('myLaunchExt.day1Task3Desc', 'Favorite pelo menos 3 vídeos com selo 🔥 OUTLIER.')} (
-            {validationProgress?.favorites_count ?? 0}/3).{' '}
+            {t(
+              'myLaunchExt.day1Task3Desc',
+              `Favorite pelo menos ${DAY1_OUTLIER_FAVORITES_REQUIRED} vídeos com selo 🔥 OUTLIER.`
+            )}{' '}
+            (
+            {validationProgress?.favorites_count ?? 0}/{DAY1_OUTLIER_FAVORITES_REQUIRED}).{' '}
             <button type="button" onClick={onProgressChange} className="text-brand hover:underline">
               {t('myLaunchExt.refreshProgress', 'Atualizar')}
             </button>
@@ -625,6 +633,7 @@ function Day1ValidationStepper({
 }
 
 function MyLaunchPageContent() {
+  const scriptLocaleOptions = useScriptLocaleOptions();
   const { user, isLoading } = useAuth();
   const { locale: appLocale } = useLocale(); // re-render ao trocar idioma + formatação numérica
   const router = useRouter();
@@ -655,11 +664,14 @@ function MyLaunchPageContent() {
   const [isResettingLaunch, setIsResettingLaunch] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [newLaunchName, setNewLaunchName] = useState('');
+  const [newLaunchChannel, setNewLaunchChannel] = useState('');
   const [newLaunchTargetMarket, setNewLaunchTargetMarket] = useState<'BR' | 'GLOBAL'>('BR');
+  const [newScriptLocale, setNewScriptLocale] = useState<ChannelScriptLocale>('pt-BR');
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editLaunchName, setEditLaunchName] = useState('');
   const [editTargetMarket, setEditTargetMarket] = useState<'BR' | 'GLOBAL'>('BR');
+  const [editScriptLocale, setEditScriptLocale] = useState<ChannelScriptLocale>('pt-BR');
   const [isUpdatingLaunch, setIsUpdatingLaunch] = useState(false);
   /** IDs das tarefas com card expandido (quando concluído, inicia recolhido). */
   const [expandedTasks, setExpandedTasks] = useState<Set<string>>(new Set());
@@ -1014,12 +1026,28 @@ function MyLaunchPageContent() {
 
   const handleCreateNewLaunch = () => {
     setNewLaunchName('');
+    setNewLaunchChannel('');
+    setNewScriptLocale(newLaunchTargetMarket === 'GLOBAL' ? 'en-US' : 'pt-BR');
     setCreateModalOpen(true);
   };
 
   const handleEditLaunch = () => {
     setEditLaunchName(data?.launch_name || '');
     setEditTargetMarket((data?.target_market === 'GLOBAL' ? 'GLOBAL' : 'BR') as 'BR' | 'GLOBAL');
+    const loc = data?.script_locale;
+    const fromList =
+      loc && scriptLocaleOptions.some((o) => o.value === loc)
+        ? (loc as ChannelScriptLocale)
+        : null;
+    const fallbackMarket =
+      data?.target_market === 'GLOBAL'
+        ? ('en-US' as ChannelScriptLocale)
+        : ('pt-BR' as ChannelScriptLocale);
+    const fb =
+      scriptLocaleOptions.some((o) => o.value === fallbackMarket)
+        ? fallbackMarket
+        : ((scriptLocaleOptions[0]?.value ?? 'pt-BR') as ChannelScriptLocale);
+    setEditScriptLocale(fromList ?? fb);
     setEditModalOpen(true);
   };
 
@@ -1027,11 +1055,10 @@ function MyLaunchPageContent() {
     if (!data?.launch_id) return;
     setIsUpdatingLaunch(true);
     try {
-      const scriptLocale = editTargetMarket === 'GLOBAL' ? 'en-US' : 'pt-BR';
       await updateLaunch(data.launch_id, {
         name: editLaunchName.trim() || undefined,
         target_market: editTargetMarket,
-        script_locale: scriptLocale,
+        script_locale: editScriptLocale,
       });
       const fresh = await getLaunchRoadmap();
       setData(fresh);
@@ -1049,14 +1076,25 @@ function MyLaunchPageContent() {
   const handleConfirmCreateNewLaunch = async () => {
     setIsResettingLaunch(true);
     try {
-      const newLaunch = await createLaunch({
-        name: newLaunchName.trim() || undefined,
-        target_market: newLaunchTargetMarket,
-        script_locale: newLaunchTargetMarket === 'GLOBAL' ? 'en-US' : 'pt-BR',
-      });
+      const channel = newLaunchChannel.trim();
+      let launchId: string;
+      if (channel) {
+        const r = await createLaunchFromChannelUrlLikeDiscovery(channel, {
+          name: newLaunchName.trim() || undefined,
+          target_market: newLaunchTargetMarket,
+        });
+        launchId = r.launchId;
+      } else {
+        const newLaunch = await createLaunch({
+          name: newLaunchName.trim() || undefined,
+          target_market: newLaunchTargetMarket,
+          script_locale: newScriptLocale,
+        });
+        launchId = newLaunch.id;
+      }
       toast.success(t('myLaunchExt.launchCreated', 'Lançamento criado!'));
       setCreateModalOpen(false);
-      router.push(`/dashboard/my-launch?launch_id=${newLaunch.id}`);
+      router.push(`/dashboard/my-launch?launch_id=${launchId}`);
     } catch (e) {
       if (e instanceof LaunchLimitError) {
         setCreateModalOpen(false);
@@ -1954,7 +1992,7 @@ function MyLaunchPageContent() {
                       isDay1Niche &&
                       (vp?.alert_viewed ?? false) &&
                       (vp?.keyword_favorites_count ?? 0) >= 3 &&
-                      (vp?.favorites_count ?? 0) >= 3;
+                      (vp?.favorites_count ?? 0) >= DAY1_OUTLIER_FAVORITES_REQUIRED;
                     const canCompleteDay2Choice = isDay2Niche && hasNicheChosen;
                     return (
                       <div
@@ -2968,11 +3006,19 @@ function MyLaunchPageContent() {
                                           const canGenerateThisVideo =
                                             !isLocked &&
                                             Boolean(planDay.ideas && planDay.ideas.length >= num);
-                                          const rawScriptForBlocks = v?.script
-                                            ? Array.isArray(v.script)
+                                          const rawScriptForBlocks = (() => {
+                                            const fs = v?.formatted_script
+                                            if (
+                                              typeof fs === 'string' &&
+                                              fs.trim().length > 0
+                                            ) {
+                                              return fs.trim()
+                                            }
+                                            if (!v?.script) return ''
+                                            return Array.isArray(v.script)
                                               ? v.script.join('\n')
                                               : String(v.script)
-                                            : '';
+                                          })()
                                           const hasScriptText =
                                             rawScriptForBlocks.trim().length > 0;
                                           const displayScriptForBlocks = rawScriptForBlocks
@@ -3654,24 +3700,43 @@ function MyLaunchPageContent() {
               </SelectTrigger>
               <SelectContent position="popper" className="z-100">
                 <SelectItem value="BR">
-                  {t('myLaunchExt.marketNational', 'BR — volume Brasil, roteiros em PT-BR')}
+                  {t('myLaunchExt.marketNational', 'BR — tendências e volume no Brasil')}
                 </SelectItem>
                 <SelectItem value="GLOBAL">
-                  {t('myLaunchExt.marketGlobal', 'Global — CPM alto (USA/UK), roteiros em EN-US')}
+                  {t('myLaunchExt.marketGlobal', 'Global — tendências EUA/UK (CPM típico mais alto)')}
                 </SelectItem>
               </SelectContent>
             </Select>
-            <p
-              className="mt-1 text-xs text-muted-foreground"
-              title={t(
-                'myLaunchExt.tooltipScript',
-                "Selecione 'Inglês (US)' para que a IA gere um roteiro com gírias e ganchos nativos dos EUA."
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t(
+                'myLaunchExt.marketHint',
+                'O mercado define as fontes de tendências; o idioma do roteiro é escolhido abaixo.'
               )}
-            >
-              {editTargetMarket === 'GLOBAL'
-                ? t('myLaunchExt.scriptLanguageEn', 'Idioma dos roteiros: Inglês (EN-US)')
-                : t('myLaunchExt.scriptLanguagePt', 'Idioma dos roteiros: Português (PT-BR)')}
             </p>
+          </div>
+          <div>
+            <label
+              htmlFor="edit-script-locale-my"
+              className="block text-sm font-medium text-foreground mb-1"
+            >
+              {t('myLaunchExt.scriptLocaleLabel', 'Idioma dos roteiros (geração por IA)')}
+            </label>
+            <Select
+              value={editScriptLocale}
+              onValueChange={(v) => setEditScriptLocale(v as ChannelScriptLocale)}
+              disabled={isUpdatingLaunch}
+            >
+              <SelectTrigger id="edit-script-locale-my" className="h-9 w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper" className="z-100">
+                {scriptLocaleOptions.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label} ({o.value})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="flex justify-end gap-2">
             <Button
@@ -3701,12 +3766,29 @@ function MyLaunchPageContent() {
         title={t('myLaunchExt.createNewLaunch', 'Criar novo lançamento')}
         description={t(
           'myLaunchExt.createNewLaunchDesc',
-          'Dê um nome ao seu lançamento para identificá-lo depois.'
+          'Crie um lançamento vazio ou informe um canal para importar nicho e otimizador automaticamente.'
         )}
         loading={isResettingLaunch}
         preventCloseOnLoading
       >
         <div className="space-y-4">
+          <div>
+            <label
+              htmlFor="launch-channel-my"
+              className="block text-sm font-medium text-foreground mb-1"
+            >
+              {t('myLaunchExt.launchChannelOptional', 'Canal do YouTube (opcional)')}
+            </label>
+            <Input
+              id="launch-channel-my"
+              type="text"
+              placeholder={t('myLaunchExt.launchChannelPlaceholder', 'Ex: https://www.youtube.com/@CazeTV')}
+              value={newLaunchChannel}
+              onChange={(e) => setNewLaunchChannel(e.target.value)}
+              disabled={isResettingLaunch}
+              className="w-full"
+            />
+          </div>
           <div>
             <label
               htmlFor="launch-name-my"
@@ -3746,24 +3828,43 @@ function MyLaunchPageContent() {
               </SelectTrigger>
               <SelectContent position="popper" className="z-100">
                 <SelectItem value="BR">
-                  {t('myLaunchExt.marketNational', 'BR — volume Brasil, roteiros em PT-BR')}
+                  {t('myLaunchExt.marketNational', 'BR — tendências e volume no Brasil')}
                 </SelectItem>
                 <SelectItem value="GLOBAL">
-                  {t('myLaunchExt.marketGlobal', 'Global — CPM alto (USA/UK), roteiros em EN-US')}
+                  {t('myLaunchExt.marketGlobal', 'Global — tendências EUA/UK (CPM típico mais alto)')}
                 </SelectItem>
               </SelectContent>
             </Select>
-            <p
-              className="mt-1 text-xs text-muted-foreground"
-              title={t(
-                'myLaunchExt.tooltipScript',
-                "Selecione 'Inglês (US)' para que a IA gere um roteiro com gírias e ganchos nativos dos EUA."
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t(
+                'myLaunchExt.marketHint',
+                'O mercado define as fontes de tendências; o idioma do roteiro é escolhido abaixo.'
               )}
-            >
-              {newLaunchTargetMarket === 'GLOBAL'
-                ? t('myLaunchExt.scriptLanguageEn', 'Idioma dos roteiros: Inglês (EN-US)')
-                : t('myLaunchExt.scriptLanguagePt', 'Idioma dos roteiros: Português (PT-BR)')}
             </p>
+          </div>
+          <div>
+            <label
+              htmlFor="new-script-locale-my"
+              className="block text-sm font-medium text-foreground mb-1"
+            >
+              {t('myLaunchExt.scriptLocaleLabel', 'Idioma do canal (roteiros e narração)')}
+            </label>
+            <Select
+              value={newScriptLocale}
+              onValueChange={(v) => setNewScriptLocale(v as ChannelScriptLocale)}
+              disabled={isResettingLaunch}
+            >
+              <SelectTrigger id="new-script-locale-my" className="h-9 w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper" className="z-100">
+                {scriptLocaleOptions.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label} ({o.value})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="flex justify-end gap-2">
             <Button

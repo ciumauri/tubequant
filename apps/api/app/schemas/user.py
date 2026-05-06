@@ -61,6 +61,10 @@ class AdminUserResponse(BaseModel):
     role: UserRole
     subscription_plan: str = "starter"
     trial_ends_at: datetime | None = None
+    trial_active: bool = False
+    billing_sessions_total: int = 0
+    billing_fulfilled_count: int = 0
+    last_fulfilled_payment_at: datetime | None = None
     created_at: datetime
 
     class Config:

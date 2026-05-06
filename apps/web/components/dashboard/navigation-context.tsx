@@ -26,7 +26,9 @@ export type PageId =
   | 'admin-scrapers'
   | 'admin-users'
   | 'admin-modules'
-  | 'admin-video'
+  | 'admin-config'
+  | 'admin-gateways'
+  | 'admin-payments'
   | 'help'
   | 'settings'
   | 'llm-configs'
@@ -56,7 +58,8 @@ export const PATH_TO_PAGE: Record<string, PageId> = {
   '/dashboard/admin-scrapers': 'admin-scrapers',
   '/dashboard/admin-users': 'admin-users',
   '/dashboard/admin-modules': 'admin-modules',
-  '/dashboard/admin-video': 'admin-video',
+  '/dashboard/admin-config': 'admin-config',
+  '/dashboard/admin-gateways': 'admin-gateways',
   '/dashboard/help': 'help',
   '/dashboard/settings': 'settings',
   '/dashboard/llm-configs': 'llm-configs',
@@ -118,17 +121,25 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
     subtitle: 'Estimativa de receitas para canais do YouTube',
   },
   'admin-scrapers': {
-    title: 'Admin – Scrapers',
+    title: 'Scrapers',
     subtitle: 'Status e execução manual dos scrapers',
   },
-  'admin-users': { title: 'Admin – Usuários', subtitle: 'Controle de usuários do sistema' },
+  'admin-users': { title: 'Usuários', subtitle: 'Controle de usuários do sistema' },
   'admin-modules': {
-    title: 'Admin – Módulos do menu',
+    title: 'Módulos do menu',
     subtitle: 'Exibir ou ocultar itens do sidebar (modo teste ou ativo)',
   },
-  'admin-video': {
-    title: 'Admin – Vídeo',
-    subtitle: 'Onde renderizar vídeos (local, RunPod Serverless ou Pod)',
+  'admin-config': {
+    title: 'Configurações gerais',
+    subtitle: 'Render, stock, RunPod e geradores de imagens',
+  },
+  'admin-gateways': {
+    title: 'Gateways de pagamento',
+    subtitle: 'Stripe, Mercado Pago e encaminhamento PIX / cartão',
+  },
+  'admin-payments': {
+    title: 'Pagamentos',
+    subtitle: 'Todos os pagamentos da plataforma (MP e Stripe) num só lugar',
   },
   help: {
     title: 'Central de Ajuda',

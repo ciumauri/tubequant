@@ -1,6 +1,6 @@
 """
 API endpoints para geração de áudio (TTS).
-ElevenLabs, AWS Polly, Noiz.ai, MeloTTS — BYOK.
+ElevenLabs, AWS Polly, Noiz.ai — BYOK.
 Múltiplas configs por provedor (várias chaves).
 """
 import logging
@@ -8,7 +8,7 @@ import os
 import uuid
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -24,10 +24,13 @@ from app.audio.application.use_cases.generate_narration_use_case import _concat_
 from app.audio.application.services import TextSplitterService
 from app.audio.domain import AudioProviderError
 from app.audio.utils import ensure_audio_output_dir
+from app.audio.infrastructure.providers.noiz_ai_provider import fetch_all_noiz_voices
+from app.audio.infrastructure.providers.aws_polly_catalog import fetch_all_polly_voices
 from app.services.generated_narration_storage import (
     finalize_narration_storage,
     get_narration_bytes_from_r2,
 )
+from app.services.platform_settings_service import get_hidden_audio_provider_ids
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +48,12 @@ class GenerateNarrationRequest(BaseModel):
     text: str = Field(..., min_length=1, description="Texto/roteiro a ser narrado")
     project_id: Optional[str] = Field(None, description="ID do projeto para organizar no storage")
     config_id: Optional[str] = Field(None, description="ID da config de áudio. Se omitido, usa a primária.")
+    # Overrides de TTS (responsabilidade do Kit Viral / execução), não da config BYOK.
+    voice_id: Optional[str] = Field(None, description="Override: ID/nome da voz para o provider")
+    model_id: Optional[str] = Field(None, description="Override: modelo (ElevenLabs)")
+    voice_settings: Optional[Dict[str, Any]] = Field(
+        None, description="Override: parâmetros específicos (ex.: kokoro lang_code/speed, polly engine)"
+    )
 
 
 class GenerateNarrationResponse(BaseModel):
@@ -84,6 +93,9 @@ def _run_narration_background(
     user_id: str,
     config_id: str,
     project_id: Optional[str],
+    voice_id: Optional[str] = None,
+    model_id: Optional[str] = None,
+    voice_settings: Optional[Dict[str, Any]] = None,
 ) -> None:
     """
     Worker que roda em background: divide texto por sentenças, gera cada chunk,
@@ -106,6 +118,14 @@ def _run_narration_background(
             task.error_message = "Config de áudio não encontrada."
             db.commit()
             return
+        # Overrides vindos do Kit Viral (runtime)
+        if voice_id is not None:
+            settings_dict["voice_id"] = voice_id
+        if model_id:
+            settings_dict["model_id"] = model_id
+        if isinstance(voice_settings, dict) and voice_settings:
+            settings_dict.update(voice_settings)
+
         splitter = TextSplitterService()
         chunks = splitter.split_by_sentences(text, max_chars=1500)
         task.total_chunks = len(chunks)
@@ -245,14 +265,106 @@ def test_audio_connection(
     raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Use elevenlabs ou noiz_ai.")
 
 
-# Vozes Noiz.ai em inglês (guest/built-in — NoizAI/skills)
-NOIZ_VOICES = [
-    {"id": "95814add", "name": "Science Narration", "type": "built-in"},
-    {"id": "883b6b7c", "name": "The Mentor (Alex)", "type": "built-in"},
-    {"id": "a845c7de", "name": "The Naturalist (Silas)", "type": "built-in"},
-    {"id": "5a68d66b", "name": "The Healer (Serena)", "type": "built-in"},
-    {"id": "0e4ab6ec", "name": "The Mentor (Maya)", "type": "built-in"},
-]
+# Noiz.ai: lista completa vem da API (built-in + custom). Ver GET /api/audio/noiz/voices e
+# https://docs.noiz.ai/api-documentation/voices
+NOIZ_VOICES_PLACEHOLDER: List[Dict[str, Any]] = []
+
+# Kokoro-82M — vozes = ficheiros em hexgrad/Kokoro-82M (Hugging Face) voices/*.pt
+# Prefixo da voz → lang_code do KPipeline: pf/pm→p, af/am→a, bf/bm→b, ef/em→e, ff→f, hf/hm→h, if/im→i, jf/jm→j, zf/zm→z
+_KOKORO_VOICE_IDS: Dict[str, List[str]] = {
+    "p": [
+        "pf_dora",
+        "pm_alex",
+        "pm_santa",
+    ],
+    "a": [
+        "af_alloy",
+        "af_aoede",
+        "af_bella",
+        "af_heart",
+        "af_jessica",
+        "af_kore",
+        "af_nicole",
+        "af_nova",
+        "af_river",
+        "af_sarah",
+        "af_sky",
+        "am_adam",
+        "am_echo",
+        "am_eric",
+        "am_fenrir",
+        "am_liam",
+        "am_michael",
+        "am_onyx",
+        "am_puck",
+        "am_santa",
+    ],
+    "b": [
+        "bf_alice",
+        "bf_emma",
+        "bf_isabella",
+        "bf_lily",
+        "bm_daniel",
+        "bm_fable",
+        "bm_george",
+        "bm_lewis",
+    ],
+    "e": [
+        "ef_dora",
+        "em_alex",
+        "em_santa",
+    ],
+    "f": [
+        "ff_siwis",
+    ],
+    "h": [
+        "hf_alpha",
+        "hf_beta",
+        "hm_omega",
+        "hm_psi",
+    ],
+    "i": [
+        "if_sara",
+        "im_nicola",
+    ],
+    "j": [
+        "jf_alpha",
+        "jf_gongitsune",
+        "jf_nezumi",
+        "jf_tebukuro",
+        "jm_kumo",
+    ],
+    "z": [
+        "zf_xiaobei",
+        "zf_xiaoni",
+        "zf_xiaoxiao",
+        "zf_xiaoyi",
+        "zm_yunjian",
+        "zm_yunxi",
+        "zm_yunxia",
+        "zm_yunyang",
+    ],
+}
+_KOKORO_REGION_LABEL = {
+    "p": "PT-BR",
+    "a": "EN-US",
+    "b": "EN-GB",
+    "e": "ES",
+    "f": "FR",
+    "h": "HI",
+    "i": "IT",
+    "j": "JA",
+    "z": "ZH",
+}
+
+KOKORO_VOICES: List[Dict[str, str]] = []
+for _hint, _ids in _KOKORO_VOICE_IDS.items():
+    _region = _KOKORO_REGION_LABEL[_hint]
+    for _vid in _ids:
+        _tail = _vid.split("_", 1)[1].replace("_", " ").title()
+        KOKORO_VOICES.append(
+            {"id": _vid, "name": f"{_tail} ({_region})", "lang_hint": _hint}
+        )
 
 TEST_AUDIO_PHRASE = "Olá, este é um teste de voz."
 
@@ -267,15 +379,28 @@ def test_audio_generation(
     Não salva config. Útil para validar voz antes de salvar.
     """
     provider = (body.provider_id or "").strip().lower()
-    if provider not in ("elevenlabs", "noiz_ai", "aws_polly"):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Use elevenlabs, noiz_ai ou aws_polly.")
+    if provider not in ("elevenlabs", "noiz_ai", "aws_polly", "kokoro"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Use elevenlabs, noiz_ai, aws_polly ou kokoro.",
+        )
 
     creds = body.credentials or {}
     voice_id = (body.voice_id or "").strip()
     credentials: Dict[str, Any]
     settings: Dict[str, Any]
 
-    if provider == "aws_polly":
+    if provider == "kokoro":
+        credentials = {}
+        dev = (creds.get("device") or "").strip().lower()
+        if dev and dev not in ("auto", "default"):
+            credentials["device"] = dev
+        settings = {
+            "voice_id": voice_id or "pf_dora",
+            "lang_code": (body.voice_settings or {}).get("lang_code") or "p",
+            "speed": float((body.voice_settings or {}).get("speed") or 1.0),
+        }
+    elif provider == "aws_polly":
         access_key = (creds.get("access_key") or "").strip()
         secret_key = (creds.get("secret_key") or "").strip()
         if not access_key or not secret_key:
@@ -352,46 +477,138 @@ ELEVENLABS_MODELS = [
     {"id": "eleven_turbo_v2_5", "name": "Turbo v2.5", "free": False},
 ]
 
-# Vozes AWS Polly (PT-BR e en-US). IDs oficiais: https://docs.aws.amazon.com/polly/latest/dg/voicelist.html
-AWS_POLLY_VOICES = [
-    {"id": "Camila", "name": "Camila (PT-BR)"},
-    {"id": "Vitoria", "name": "Vitória (PT-BR)"},
-    {"id": "Ricardo", "name": "Ricardo (PT-BR)"},
-    {"id": "Joanna", "name": "Joanna (en-US)"},
-    {"id": "Matthew", "name": "Matthew (en-US)"},
-]
+# Polly: vozes completas via GET /api/audio/polly/voices (DescribeVoices na região da config).
+AWS_POLLY_VOICES_PLACEHOLDER: List[Dict[str, Any]] = []
 AWS_POLLY_ENGINES = [
+    {"id": "generative", "name": "Generative"},
     {"id": "neural", "name": "Neural (recomendado)"},
+    {"id": "long-form", "name": "Long-form"},
     {"id": "standard", "name": "Standard"},
 ]
 
 
 @router.get("/providers")
-def list_providers():
+def list_providers(db: Session = Depends(get_db)):
     """
     Lista provedores de áudio disponíveis.
     ElevenLabs inclui vozes e modelos (free/paid). Polly inclui vozes e engines.
     """
+    hidden = get_hidden_audio_provider_ids(db)
+    all_providers = [
+        {
+            "id": "elevenlabs",
+            "name": "ElevenLabs",
+            "docs": "https://elevenlabs.io/docs",
+            "voices": ELEVENLABS_VOICES,
+            "models": ELEVENLABS_MODELS,
+        },
+        {
+            "id": "aws_polly",
+            "name": "AWS Polly",
+            "docs": "https://docs.aws.amazon.com/polly/",
+            "voices": AWS_POLLY_VOICES_PLACEHOLDER,
+            "voices_dynamic": True,
+            "engines": AWS_POLLY_ENGINES,
+        },
+        {
+            "id": "noiz_ai",
+            "name": "Noiz.ai",
+            "docs": "https://docs.noiz.ai/api-documentation/voices",
+            "voices": NOIZ_VOICES_PLACEHOLDER,
+            "voices_dynamic": True,
+        },
+        {
+            "id": "kokoro",
+            "name": "Kokoro (local)",
+            "docs": "https://github.com/hexgrad/kokoro",
+            "voices": KOKORO_VOICES,
+            "languages": [
+                {"id": "p", "name": "PT-BR"},
+                {"id": "a", "name": "EN-US"},
+                {"id": "b", "name": "EN-GB"},
+                {"id": "e", "name": "ES"},
+                {"id": "f", "name": "FR"},
+                {"id": "h", "name": "Hindi"},
+                {"id": "i", "name": "IT"},
+                {"id": "j", "name": "JA"},
+                {"id": "z", "name": "ZH"},
+            ],
+        },
+    ]
     return {
-        "providers": [
-            {
-                "id": "elevenlabs",
-                "name": "ElevenLabs",
-                "docs": "https://elevenlabs.io/docs",
-                "voices": ELEVENLABS_VOICES,
-                "models": ELEVENLABS_MODELS,
-            },
-            {
-                "id": "aws_polly",
-                "name": "AWS Polly",
-                "docs": "https://docs.aws.amazon.com/polly/",
-                "voices": AWS_POLLY_VOICES,
-                "engines": AWS_POLLY_ENGINES,
-            },
-            {"id": "noiz_ai", "name": "Noiz.ai", "docs": "https://docs.noiz.ai", "voices": NOIZ_VOICES},
-            {"id": "melo_tts", "name": "MeloTTS", "docs": "https://github.com/myshell-ai/MeloTTS"},
-        ]
+        "providers": [p for p in all_providers if p["id"] not in hidden],
     }
+
+
+@router.get("/noiz/voices")
+def list_noiz_voices_catalog(
+    config_id: str = Query(..., description="Config de áudio do usuário (provider noiz_ai)"),
+    current_user: User = Depends(get_current_user),
+    audio_svc: AudioConfigService = Depends(get_audio_config_service),
+):
+    """
+    Lista todas as vozes Noiz.ai disponíveis para a API key da config (built-in + custom),
+    com paginação na API conforme https://docs.noiz.ai/api-documentation/voices
+    """
+    try:
+        provider, credentials, _ = audio_svc.get_user_audio_credentials(
+            str(current_user.id), config_id
+        )
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Config de áudio não encontrada.")
+    if provider != "noiz_ai":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Esta configuração não é Noiz.ai.",
+        )
+    api_key = (credentials.get("api_key") or "").strip()
+    if not api_key:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="API key do Noiz.ai não configurada nesta config.",
+        )
+    try:
+        voices = fetch_all_noiz_voices(api_key)
+    except AudioProviderError as e:
+        code = status.HTTP_401_UNAUTHORIZED if e.status_code == 401 else status.HTTP_502_BAD_GATEWAY
+        raise HTTPException(status_code=code, detail=e.message)
+    return {"voices": voices, "total": len(voices)}
+
+
+@router.get("/polly/voices")
+def list_polly_voices_catalog(
+    config_id: str = Query(..., description="Config de áudio do usuário (provider aws_polly)"),
+    current_user: User = Depends(get_current_user),
+    audio_svc: AudioConfigService = Depends(get_audio_config_service),
+):
+    """
+    Lista todas as vozes AWS Polly da região da config (DescribeVoices com paginação).
+    """
+    try:
+        provider, credentials, _ = audio_svc.get_user_audio_credentials(
+            str(current_user.id), config_id
+        )
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Config de áudio não encontrada.")
+    if provider != "aws_polly":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Esta configuração não é AWS Polly.",
+        )
+    access_key = (credentials.get("access_key") or "").strip()
+    secret_key = (credentials.get("secret_key") or "").strip()
+    region = (credentials.get("region") or "us-east-1").strip()
+    if not access_key or not secret_key:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="access_key e secret_key são obrigatórios nesta config.",
+        )
+    try:
+        payload = fetch_all_polly_voices(access_key, secret_key, region)
+    except AudioProviderError as e:
+        code = status.HTTP_401_UNAUTHORIZED if e.status_code == 401 else status.HTTP_502_BAD_GATEWAY
+        raise HTTPException(status_code=code, detail=e.message)
+    return payload
 
 
 # ---------------------------------------------------------------------------
@@ -412,7 +629,7 @@ class AudioConfigResponse(BaseModel):
 
 
 class AudioConfigCreate(BaseModel):
-    provider_id: str = Field(..., description="elevenlabs, aws_polly, noiz_ai, melo_tts")
+    provider_id: str = Field(..., description="elevenlabs, aws_polly, noiz_ai, kokoro")
     display_name: Optional[str] = None
     credentials: Dict[str, Any] = Field(..., description="api_key, access_key/secret_key, api_url, etc.")
     voice_id: Optional[str] = None
@@ -642,6 +859,9 @@ def generate_narration_async(
         str(current_user.id),
         config_id,
         request.project_id,
+        request.voice_id,
+        request.model_id,
+        request.voice_settings,
     )
     return GenerateNarrationAsyncResponse(
         task_id=str(task.id),
@@ -700,7 +920,7 @@ def generate_narration(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
                 "Configure o áudio em Configurações de Áudio: "
-                "adicione pelo menos uma config (ElevenLabs, AWS Polly, Noiz.ai ou MeloTTS) "
+                "adicione pelo menos uma config (ElevenLabs, AWS Polly, Noiz.ai ou Kokoro) "
                 "e cadastre suas API keys."
             ),
         )
@@ -714,6 +934,14 @@ def generate_narration(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Config de áudio não encontrada.",
         )
+
+    # Overrides vindos do Kit Viral (runtime)
+    if request.voice_id is not None:
+        settings["voice_id"] = request.voice_id
+    if request.model_id:
+        settings["model_id"] = request.model_id
+    if isinstance(request.voice_settings, dict) and request.voice_settings:
+        settings.update(request.voice_settings)
 
     use_case = _get_use_case()
     try:

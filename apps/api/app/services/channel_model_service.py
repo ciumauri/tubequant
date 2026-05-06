@@ -2,6 +2,8 @@
 Motor D: Channel Intelligence — Modelagem profunda de canal.
 Recebe URL ou ID do canal e devolve Raio-X: top vídeos, pilares de conteúdo, tendência e ideias de títulos via IA.
 """
+import asyncio
+import logging
 import re
 from collections import Counter
 from datetime import datetime, timedelta
@@ -11,9 +13,78 @@ import httpx
 
 from app.services.youtube_resolve import is_channel_id, resolve_handle_to_channel_id
 
+logger = logging.getLogger(__name__)
+
 SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
 VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
 CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels"
+
+_YOUTUBE_ASYNC_ATTEMPTS = 4
+_YOUTUBE_ASYNC_BACKOFF_START = 1.2
+
+
+def parse_youtube_content_duration(iso: str | None) -> int | None:
+    """
+    Converte YouTube data API contentDetails.duration (ISO 8601) para segundos.
+    Ex.: PT8M15S, PT1H, P0DT0S, P1DT2H, P1W, P1D, PT45S
+    """
+    s = (iso or "").strip()
+    if not s or not s.startswith("P"):
+        return None
+    t_idx = s.find("T")
+    dpart = s[:t_idx] if t_idx != -1 else s
+    tpart = s[t_idx + 1 :] if t_idx != -1 else ""
+    days = 0
+    mw = re.search(r"(\d+)W", dpart)
+    if mw:
+        days += int(mw.group(1)) * 7
+    md = re.search(r"(\d+)D", dpart)
+    if md:
+        days += int(md.group(1))
+    h = 0
+    mnt = 0
+    secf = 0.0
+    if tpart:
+        a = re.search(r"(\d+)H", tpart)
+        b = re.search(r"(\d+)M", tpart)
+        c = re.search(r"(\d+(?:\.\d+)?)S", tpart)
+        if a:
+            h = int(a.group(1))
+        if b:
+            mnt = int(b.group(1))
+        if c:
+            secf = float(c.group(1))
+    return int(days * 86400 + h * 3600 + mnt * 60 + secf)
+
+
+async def _http_get_async_with_retries(
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    params: dict,
+) -> httpx.Response:
+    """GET assíncrono com retries (rede Docker / YouTube intermitente)."""
+    delay = _YOUTUBE_ASYNC_BACKOFF_START
+    last_exc: BaseException | None = None
+    for attempt in range(_YOUTUBE_ASYNC_ATTEMPTS):
+        try:
+            return await client.get(url, params=params)
+        except (httpx.ConnectError, httpx.ReadTimeout, httpx.WriteTimeout, httpx.ConnectTimeout) as e:
+            last_exc = e
+            logger.warning(
+                "channel_model_service: GET %s falhou (%s), tentativa %s/%s",
+                url,
+                type(e).__name__,
+                attempt + 1,
+                _YOUTUBE_ASYNC_ATTEMPTS,
+            )
+            if attempt < _YOUTUBE_ASYNC_ATTEMPTS - 1:
+                await asyncio.sleep(delay)
+                delay = min(delay * 1.65, 10.0)
+    raise RuntimeError(
+        "Não foi possível ligar à YouTube Data API (rede temporariamente indisponível). "
+        "Tente novamente em alguns segundos."
+    ) from last_exc
 
 
 def resolve_channel_input(channel_url_or_id: str, api_key: str) -> str:
@@ -75,7 +146,7 @@ async def get_channel_top_videos(
     }
 
     async with httpx.AsyncClient(timeout=25.0) as client:
-        search_resp = await client.get(SEARCH_URL, params=search_params)
+        search_resp = await _http_get_async_with_retries(client, SEARCH_URL, params=search_params)
 
     if search_resp.status_code != 200:
         err = search_resp.json().get("error", {}) if search_resp.headers.get("content-type", "").startswith("application/json") else {}
@@ -92,17 +163,17 @@ async def get_channel_top_videos(
     if not video_ids:
         return []
 
-    # 2) videos.list: snippet + statistics (lotes de 50)
+    # 2) videos.list: snippet + statistics + topicDetails (lotes de 50)
     results = []
     for i in range(0, len(video_ids), 50):
         batch = video_ids[i : i + 50]
         vid_params = {
-            "part": "snippet,statistics",
+            "part": "snippet,statistics,topicDetails,contentDetails",
             "id": ",".join(batch),
             "key": api_key,
         }
         async with httpx.AsyncClient(timeout=25.0) as client:
-            vid_resp = await client.get(VIDEOS_URL, params=vid_params)
+            vid_resp = await _http_get_async_with_retries(client, VIDEOS_URL, params=vid_params)
         if vid_resp.status_code != 200:
             continue
         vid_data = vid_resp.json()
@@ -112,18 +183,27 @@ async def get_channel_top_videos(
                 continue
             snippet = v.get("snippet") or {}
             stats = v.get("statistics") or {}
+            topic = v.get("topicDetails") or {}
+            cdetails = v.get("contentDetails") or {}
             thumbnails = snippet.get("thumbnails") or {}
             thumb = thumbnails.get("medium") or thumbnails.get("default") or thumbnails.get("high") or {}
             try:
                 view_count = int(stats.get("viewCount") or 0)
             except (TypeError, ValueError):
                 view_count = 0
+            raw_dur = (cdetails.get("duration") or "").strip()
+            dur_sec = parse_youtube_content_duration(raw_dur) if raw_dur else None
             results.append({
                 "id": sid,
                 "title": (snippet.get("title") or "").strip() or "",
+                "description": (snippet.get("description") or "").strip() or "",
+                "category_id": (snippet.get("categoryId") or "").strip() or "",
+                "tags": list(snippet.get("tags") or []),
+                "topic_categories": list(topic.get("topicCategories") or []),
                 "published_at": (snippet.get("publishedAt") or "").strip(),
                 "thumbnail_url": (thumb.get("url") or "").strip(),
                 "view_count": view_count,
+                "duration_seconds": dur_sec,
             })
 
     return results
@@ -188,6 +268,53 @@ def aggregate_topics(videos: List[Dict[str, Any]], top_n: int = 3) -> List[Dict[
     return pillars
 
 
+# IDs YouTube (video.snippet.categoryId) → termos em inglês para alinhar ao catálogo (subnichos seed em EN).
+_YT_VIDEO_CATEGORY_KEYWORDS: dict[str, str] = {
+    "1": "film animation movies",
+    "2": "automotive cars vehicles",
+    "10": "music",
+    "15": "pets animals",
+    "17": "sports soccer football athletic game highlights competition",
+    "19": "travel tourism",
+    "20": "gaming video games",
+    "22": "vlogs lifestyle people blogs",
+    "23": "comedy humor",
+    "24": "entertainment",
+    "25": "news politics",
+    "26": "how to tutorials diy style fashion",
+    "27": "education learning",
+    "28": "science technology",
+    "29": "nonprofit activism charity",
+}
+
+
+def youtube_video_category_primary_hints(
+    videos: List[Dict[str, Any]],
+    *,
+    min_fraction: float = 0.28,
+) -> List[str]:
+    """
+    Quando uma categoria de vídeo domina a amostra, retorna hints textuais (inglês) para o match
+    de nicho — útil quando títulos estão em português e os subnichos do catálogo estão em inglês.
+    """
+    if not videos:
+        return []
+    counts: Counter = Counter()
+    for v in videos:
+        cid = str((v.get("category_id") or "")).strip()
+        if cid:
+            counts[cid] += 1
+    if not counts:
+        return []
+    top_id, top_n = counts.most_common(1)[0]
+    if top_n / len(videos) < min_fraction:
+        return []
+    hint = _YT_VIDEO_CATEGORY_KEYWORDS.get(top_id)
+    if not hint:
+        return []
+    return [hint]
+
+
 def compute_trend(videos: List[Dict[str, Any]], last_n: int = 5) -> str:
     """
     Compara média de views dos últimos N vídeos com o restante.
@@ -214,20 +341,37 @@ def compute_trend(videos: List[Dict[str, Any]], last_n: int = 5) -> str:
 async def get_channel_info(channel_id: str, api_key: str) -> Dict[str, Any]:
     """Retorna título, thumbnail e estatísticas do canal (inscritos, vídeos, visualizações totais)."""
     params = {
-        "part": "snippet,statistics",
+        "part": "snippet,statistics,topicDetails",
         "id": channel_id,
         "key": api_key.strip(),
     }
     async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.get(CHANNELS_URL, params=params)
+        resp = await _http_get_async_with_retries(client, CHANNELS_URL, params=params)
     if resp.status_code != 200:
-        return {"title": "", "thumbnail_url": "", "subscriber_count": 0, "video_count": 0, "view_count": 0}
+        return {
+            "title": "",
+            "thumbnail_url": "",
+            "description": "",
+            "topic_categories": [],
+            "subscriber_count": 0,
+            "video_count": 0,
+            "view_count": 0,
+        }
     data = resp.json()
     items = data.get("items") or []
     if not items:
-        return {"title": "", "thumbnail_url": "", "subscriber_count": 0, "video_count": 0, "view_count": 0}
+        return {
+            "title": "",
+            "thumbnail_url": "",
+            "description": "",
+            "topic_categories": [],
+            "subscriber_count": 0,
+            "video_count": 0,
+            "view_count": 0,
+        }
     s = items[0].get("snippet") or {}
     stats = items[0].get("statistics") or {}
+    topic = items[0].get("topicDetails") or {}
     thumb = (s.get("thumbnails") or {}).get("medium") or {}
     try:
         subscriber_count = int(stats.get("subscriberCount") or 0)
@@ -244,6 +388,8 @@ async def get_channel_info(channel_id: str, api_key: str) -> Dict[str, Any]:
     return {
         "title": (s.get("title") or "").strip(),
         "thumbnail_url": (thumb.get("url") or "").strip(),
+        "description": (s.get("description") or "").strip(),
+        "topic_categories": list(topic.get("topicCategories") or []),
         "subscriber_count": subscriber_count,
         "video_count": video_count,
         "view_count": view_count,

@@ -29,7 +29,9 @@ from app.services.generated_image_storage import (
     get_generated_image_content,
     save_generated_image,
 )
-from app.services.image_service import apply_text_overlay_safe_zone
+from app.services.hybrid_llm_service import HybridLLMService
+from app.services.image_service import ImageGenerationError, apply_text_overlay_safe_zone
+from app.thumbnail.application.thumbnail_quality_guard_service import ThumbnailQualityGuardService
 
 logger = logging.getLogger("meta_ai.celery")
 
@@ -91,7 +93,7 @@ def _meta_ai_apply_thumbnail_overlay(
     out_url = apply_text_overlay_safe_zone(
         data_url,
         overlay_text,
-        position_mode="top_left",
+        position_mode="bottom_center",
     )
     out_bytes, ext = data_url_to_bytes(out_url)
     uid_save: int | str = _parse_user_uuid(user_id)
@@ -105,6 +107,68 @@ def _meta_ai_apply_thumbnail_overlay(
     if not new_id:
         raise RuntimeError("save_thumb_falhou")
     return new_id
+
+
+def _meta_ai_apply_thumbnail_with_quality_guard(
+    *,
+    user_id: str,
+    scene_storage_id: str,
+    overlay_text: str,
+    project_id: str | None,
+    niche: str | None,
+) -> tuple[str, dict[str, Any] | None]:
+    """
+    Igual a Cloudflare/Pro: overlay (PIL) + Thumbnail Auto-Score (Groq) + auto-fix se nota < 80.
+    Sem chave Groq, só overlay (audit None). Em falha, cai no overlay simples.
+    """
+    raw = get_generated_image_content(scene_storage_id, user_id)
+    if not raw:
+        raise RuntimeError("imagem_meta_nao_encontrada")
+    body, mt = raw
+    data_url = f"data:{mt};base64,{base64.standard_b64encode(body).decode('ascii')}"
+    enc = (getattr(settings, "encryption_key", None) or "") or "default-encryption-key-change-in-production"
+    db = SessionLocal()
+    try:
+        llm = HybridLLMService(db, enc)
+        groq_key = llm.get_user_groq_api_key(user_id)
+    finally:
+        db.close()
+    try:
+        guard = ThumbnailQualityGuardService(groq_key)
+        out_url, audit = guard.run(
+            data_url,
+            overlay_text.strip(),
+            niche=(niche or "").strip() or None,
+            archetype="",
+            emotion="",
+        )
+    except (ImageGenerationError, Exception) as exc:
+        logger.exception("meta_ai: QualityGuard thumbnail: %s", exc)
+        return _meta_ai_apply_thumbnail_overlay(
+            user_id=user_id,
+            scene_storage_id=scene_storage_id,
+            overlay_text=overlay_text,
+            project_id=project_id,
+        ), None
+    if not (out_url or "").strip():
+        return _meta_ai_apply_thumbnail_overlay(
+            user_id=user_id,
+            scene_storage_id=scene_storage_id,
+            overlay_text=overlay_text,
+            project_id=project_id,
+        ), None
+    out_bytes, ext = data_url_to_bytes(out_url)
+    uid_save: int | str = _parse_user_uuid(user_id)
+    new_id = save_generated_image(
+        out_bytes,
+        uid_save,
+        "thumb",
+        extension=ext,
+        project_id=project_id,
+    )
+    if not new_id:
+        raise RuntimeError("save_thumb_falhou")
+    return new_id, audit
 
 
 def _record_meta_thumbnail_history(
@@ -351,13 +415,20 @@ def meta_ai_generate_image_task(
         meta_extra: dict[str, Any] | None = None
         if r.ok and (thumbnail_overlay_text or "").strip() and (r.storage_id or "").strip():
             try:
-                final_storage_id = _meta_ai_apply_thumbnail_overlay(
+                tex0 = thumbnail_extras if isinstance(thumbnail_extras, dict) else {}
+                niche_for_guard = None
+                if isinstance(tex0.get("niche"), str) and (tex0.get("niche") or "").strip():
+                    niche_for_guard = (tex0.get("niche") or "").strip()
+                final_storage_id, thumb_audit = _meta_ai_apply_thumbnail_with_quality_guard(
                     user_id=user_id,
                     scene_storage_id=r.storage_id.strip(),
                     overlay_text=thumbnail_overlay_text.strip(),
                     project_id=project_id,
+                    niche=niche_for_guard,
                 )
-                tex = thumbnail_extras if isinstance(thumbnail_extras, dict) else {}
+                tex = dict(tex0)
+                if thumb_audit is not None:
+                    tex["thumbnail_audit"] = thumb_audit
                 meta_extra = {k: v for k, v in tex.items() if not str(k).startswith("_")}
                 if meta_extra:
                     _record_meta_thumbnail_history(

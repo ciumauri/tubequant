@@ -159,7 +159,7 @@ export function BancoTitulos() {
           <p className="mt-1 text-xs text-foreground-subtle max-w-md mx-auto">
             {titles.length === 0 && !loading
               ? t('pages.bancoTitulos.noTitlesWithFilters', 'Nenhum título encontrado com os Filtros atuais')
-              : t('pages.bancoTitulos.noTitlesHint', 'Os títulos vêm dos canais que você adicionou no Rastreador de Canais (vídeos que viralizaram). Use "Atualizar dados" no Dashboard ou aguarde o próximo processamento.')}
+              : t('pages.bancoTitulos.noTitlesHint', 'Os títulos vêm dos canais que adicionou no Rastreador de Canais (vídeos que viralizaram). Os dados são atualizados automaticamente; se estiver vazio, aguarde o próximo processamento.')}
           </p>
           {channels.length === 0 && (
             <p className="mt-3 text-xs text-brand font-medium">

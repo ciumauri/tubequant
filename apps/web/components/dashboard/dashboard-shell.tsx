@@ -1,9 +1,9 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { useState, useEffect } from 'react'
+import { useEffect } from 'react'
 import { usePathname, useSearchParams } from 'next/navigation'
-import { Menu, RefreshCw } from 'lucide-react'
+import { Menu } from 'lucide-react'
 import { SidebarProvider, useSidebar } from '@/components/dashboard/sidebar-context'
 import { NavigationProvider, useNavigation, PATH_TO_PAGE, type PageId } from '@/components/dashboard/navigation-context'
 import { NotificationProvider } from '@/components/dashboard/notification-context'
@@ -13,11 +13,10 @@ import { DashboardHeader } from '@/components/dashboard/dashboard-header'
 import { DashboardHeaderActions } from '@/components/dashboard/dashboard-header-actions'
 import { SummaryCards } from '@/components/dashboard/summary-cards'
 import { OutlierTable } from '@/components/dashboard/outlier-table'
-import { refreshDashboard } from '@/lib/api/dashboard'
+import { DashboardMarketPulse } from '@/components/dashboard/dashboard-market-pulse'
 import { toast } from '@/lib/utils/toast'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
-import { cn } from '@/lib/utils'
 import { ExplorarNichos } from '@/components/dashboard/explorar-nichos'
 import { RastreadorCanais } from '@/components/dashboard/rastreador-canais'
 import { Configuracoes } from '@/components/dashboard/configuracoes'
@@ -38,15 +37,12 @@ import { KeywordAnalyzer } from '@/components/dashboard/keyword-analyzer'
 import { AdminScrapersPage } from '@/components/dashboard/admin-scrapers-page'
 import { AdminUsersPage } from '@/components/dashboard/admin-users-page'
 import { LLMConfigs } from '@/components/dashboard/llm-configs'
-import { Link } from '@/components/link'
 
 function PageContent() {
   useLocale()
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const { currentPage, navigateTo } = useNavigation()
-  const [refreshTrigger, setRefreshTrigger] = useState(0)
-  const [refreshing, setRefreshing] = useState(false)
 
   const pageFromUrl = pathname && (PATH_TO_PAGE[pathname] as PageId | undefined)
   const effectivePage = pageFromUrl || currentPage
@@ -58,40 +54,23 @@ function PageContent() {
   // Enable outlier notifications
   useOutlierNotifications({ checkInterval: 60000, enabled: true })
 
-  const handleRefresh = async () => {
-    setRefreshing(true)
-    try {
-      const res = await refreshDashboard()
-      const desc = t('dashboard.refreshSuccessDescription', '')
-        .replace('{{channels}}', String(res.channels_processed))
-        .replace('{{videos}}', String(res.videos_updated))
-        .replace('{{outliers}}', String(res.outliers_set))
-      toast.success(t('dashboard.refreshSuccess', 'Dados atualizados'), { description: desc || undefined })
-      setRefreshTrigger((t) => t + 1)
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : t('dashboard.refreshError', 'Erro ao atualizar dados'))
-    } finally {
-      setRefreshing(false)
-    }
-  }
-
   switch (effectivePage) {
     case 'dashboard':
       return (
         <div data-slot="dashboard-page" className="flex flex-col gap-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <button
-              type="button"
-              onClick={handleRefresh}
-              disabled={refreshing}
-              className="flex w-fit items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-            >
-              <RefreshCw className={cn('size-4', refreshing && 'animate-spin')} />
-              {refreshing ? t('dashboard.refreshing', 'Atualizando…') : t('dashboard.refreshButton', 'Atualizar dados')}
-            </button>
+          <DashboardMarketPulse />
+          <div className="space-y-3">
+            <div>
+              <h2 className="text-base font-semibold text-foreground">
+                {t('dashboard.yourChannelsSection', 'Os seus canais')}
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                {t('dashboard.yourChannelsSectionHint', 'Resumo e outliers dos canais que acompanha no rastreador.')}
+              </p>
+            </div>
+            <SummaryCards />
           </div>
-          <SummaryCards refreshTrigger={refreshTrigger} />
-          <OutlierTable refreshTrigger={refreshTrigger} />
+          <OutlierTable />
         </div>
       )
     case 'starter-wizard':
@@ -166,7 +145,7 @@ function InnerShell({ content }: { content?: ReactNode }) {
       <Sidebar />
       <div
         data-slot="dashboard-main"
-        className="ml-0 flex min-w-0 flex-1 flex-col transition-all duration-300 md:ml-(--sidebar-width)"
+        className="ml-0 flex min-h-0 min-w-0 flex-1 flex-col transition-all duration-300 md:ml-(--sidebar-width)"
         style={{ '--sidebar-width': `${sidebarWidth}px`, minWidth: 0 } as React.CSSProperties}
       >
         <div className="flex items-center justify-between border-b border-border bg-surface px-3 py-2 md:hidden">
@@ -181,8 +160,11 @@ function InnerShell({ content }: { content?: ReactNode }) {
           <DashboardHeaderActions />
         </div>
         <DashboardHeader />
-        <main data-slot="dashboard-content" className="flex min-w-0 flex-1 flex-col p-2 sm:p-4 md:p-6">
-          <div className="min-w-0 flex flex-1 flex-col overflow-x-auto w-full">
+        <main
+          data-slot="dashboard-content"
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-2 sm:p-4 md:p-6"
+        >
+          <div className="min-h-0 min-w-0 flex flex-1 flex-col overflow-x-auto overflow-y-auto w-full">
             {content ?? <PageContent />}
           </div>
         </main>

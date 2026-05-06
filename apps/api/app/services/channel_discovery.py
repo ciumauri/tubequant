@@ -14,6 +14,18 @@ CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels"
 VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
 
 
+def _best_thumbnail_url_from_snippet(snippet: dict) -> str:
+    """URL do avatar/capa do recurso (channels, etc.): high → medium → default."""
+    thumbs = snippet.get("thumbnails") or {}
+    for key in ("high", "medium", "default", "standard", "maxres"):
+        entry = thumbs.get(key)
+        if isinstance(entry, dict):
+            url = (entry.get("url") or "").strip()
+            if url:
+                return url
+    return ""
+
+
 async def search_channels_by_keyword(
     keyword: str,
     max_results: int = 50,
@@ -122,7 +134,7 @@ async def get_channels_details(
                     "channel_id": channel.get("id"),
                     "title": snippet.get("title", ""),
                     "description": snippet.get("description", ""),
-                    "thumbnail_url": snippet.get("thumbnails", {}).get("high", {}).get("url", ""),
+                    "thumbnail_url": _best_thumbnail_url_from_snippet(snippet),
                     "published_at": snippet.get("publishedAt", ""),
                     "country": snippet.get("country", "BR"),
                     "subscriber_count": subscriber_count,
@@ -198,7 +210,7 @@ async def get_trending_channels(
             if channel_id:
                 channel_ids.add(channel_id)
         
-        return await get_channels_details(list(channel_ids))
+        return await get_channels_details(list(channel_ids), api_key)
     else:
         # Busca geral de canais populares
         async with httpx.AsyncClient(timeout=20.0) as client:

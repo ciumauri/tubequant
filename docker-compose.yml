@@ -254,7 +254,7 @@ services:
       redis:
         condition: service_started
     stop_grace_period: 600s
-    command: celery -A app.video.worker.video_tasks.celery_app worker -l info --concurrency=1 --max-tasks-per-child=5
+    command: celery -A app.video.worker.video_tasks.celery_app worker -l info --concurrency=1 --max-tasks-per-child=1
     networks:
       - tubequant-network
     mem_limit: ${VIDEO_WORKER_MEM_LIMIT:-4096m}

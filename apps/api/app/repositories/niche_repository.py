@@ -349,6 +349,16 @@ class UserLaunchRepository:
         self.db.refresh(launch)
         return launch
 
+    def unarchive(self, launch_id: str, user_id: str) -> Optional[UserLaunch]:
+        """Desarquiva um lançamento (volta a ocupar um slot do plano)."""
+        launch = self.get_by_id(launch_id, user_id)
+        if not launch:
+            return None
+        launch.is_archived = False
+        self.db.commit()
+        self.db.refresh(launch)
+        return launch
+
     def create(
         self,
         user_id: str,

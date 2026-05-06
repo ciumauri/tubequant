@@ -19,7 +19,7 @@ class UserAudioConfig(Base):
 
     id = Column(CompatUUID(), primary_key=True, default=uuid.uuid4)
     user_id = Column(CompatUUID(), nullable=False, index=True)
-    provider_id = Column(String(50), nullable=False)  # elevenlabs, aws_polly, noiz_ai, melo_tts
+    provider_id = Column(String(50), nullable=False)  # elevenlabs, aws_polly, noiz_ai
     display_name = Column(String(100))  # ex.: "Conta Free 1", "ElevenLabs Pro"
     credentials_encrypted = Column(Text, nullable=False)  # JSON criptografado
     voice_id = Column(String(100))  # ID da voz (específico por provedor)

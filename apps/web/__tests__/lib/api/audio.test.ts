@@ -17,6 +17,8 @@ import {
   getNarrationStatus,
   getAudioDownloadUrl,
   fetchAudioAsBlobUrl,
+  listNoizVoices,
+  listPollyVoices,
   type AudioConfig,
   type AudioProvider,
 } from '@/lib/api/audio'
@@ -333,6 +335,64 @@ describe('audio API', () => {
     it('adds leading slash if path does not start with /', () => {
       const url = getAudioDownloadUrl('api/audio/file/x.mp3')
       expect(url).toBe('http://api.test/api/audio/file/x.mp3')
+    })
+  })
+
+  describe('listNoizVoices', () => {
+    it('returns voices on success', async () => {
+      ;(global.fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            voices: [{ id: 'a', name: 'Voice A', type: 'built-in' }],
+            total: 1,
+          }),
+      })
+      const result = await listNoizVoices('cfg-n1')
+      expect(result.total).toBe(1)
+      expect(result.voices[0].id).toBe('a')
+      expect(global.fetch).toHaveBeenCalledWith(
+        'http://api.test/api/audio/noiz/voices?config_id=cfg-n1',
+        expect.any(Object),
+      )
+    })
+
+    it('throws on non-ok', async () => {
+      ;(global.fetch as jest.Mock).mockResolvedValueOnce({
+        ok: false,
+        json: () => Promise.resolve({ detail: 'bad' }),
+      })
+      await expect(listNoizVoices('x')).rejects.toThrow('bad')
+    })
+  })
+
+  describe('listPollyVoices', () => {
+    it('returns voices and engines on success', async () => {
+      ;(global.fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            voices: [{ id: 'Camila', name: 'Camila', language_code: 'pt-BR' }],
+            engines: [{ id: 'neural', name: 'Neural' }],
+            total: 1,
+          }),
+      })
+      const result = await listPollyVoices('cfg-p1')
+      expect(result.total).toBe(1)
+      expect(result.voices[0].id).toBe('Camila')
+      expect(result.engines[0].id).toBe('neural')
+      expect(global.fetch).toHaveBeenCalledWith(
+        'http://api.test/api/audio/polly/voices?config_id=cfg-p1',
+        expect.any(Object),
+      )
+    })
+
+    it('throws on non-ok', async () => {
+      ;(global.fetch as jest.Mock).mockResolvedValueOnce({
+        ok: false,
+        json: () => Promise.resolve({ detail: 'denied' }),
+      })
+      await expect(listPollyVoices('x')).rejects.toThrow('denied')
     })
   })
 

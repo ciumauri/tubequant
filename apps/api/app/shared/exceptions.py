@@ -49,3 +49,10 @@ class ValidationError(DomainException):
 
 class NotEligibleError(DomainException):
     """Usuário ou recurso não elegível para a operação."""
+
+
+# --- Gateway / infraestrutura externa (503) ---
+
+
+class ServiceUnavailableError(DomainException):
+    """Gateway de pagamento ou serviço externo temporariamente indisponível."""

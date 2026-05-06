@@ -1,0 +1,235 @@
+{
+  "common": {
+    "backToHome": "Volver al inicio"
+  },
+  "terms": {
+    "metaTitle": "Términos de uso | TubeQuant",
+    "metaDescription": "Términos y condiciones de uso de la plataforma TubeQuant para análisis de YouTube.",
+    "title": "Términos de uso",
+    "updated": "Última actualización: 3 de mayo de 2026",
+    "sections": [
+      {
+        "heading": "1. Aceptación",
+        "paragraphs": [
+          "Al acceder o usar el sitio web, aplicaciones o servicios de TubeQuant (“Servicios”), declaras haber leído, comprendido y aceptado estos Términos de uso y la Política de privacidad.",
+          "Si no estás de acuerdo, no debes utilizar los Servicios. El uso continuado tras cambios publicados implica la aceptación de las nuevas condiciones, según lo permita la ley aplicable."
+        ]
+      },
+      {
+        "heading": "2. Descripción de los Servicios",
+        "paragraphs": [
+          "TubeQuant ofrece herramientas de análisis, métricas y funciones relacionadas con el contenido y el rendimiento en plataformas de vídeo (incluidos, cuando corresponda, datos públicos o autorizados por el usuario). Las funciones pueden variar según el plan, la región o la evolución del producto.",
+          "Los Servicios se proporcionan “tal cual”. Realizamos esfuerzos razonables para la disponibilidad, pero no garantizamos un funcionamiento ininterrumpido o libre de errores."
+        ]
+      },
+      {
+        "heading": "3. Cuenta y elegibilidad",
+        "paragraphs": [
+          "Algunas funciones pueden requerir crear una cuenta, proporcionar datos veraces y mantener la confidencialidad de tus credenciales. Eres responsable de toda actividad en tu cuenta.",
+          "Debes tener capacidad legal para contratar en tu jurisdicción. Los menores solo deben usar los Servicios con el consentimiento y la supervisión de los titulares de la patria potestad cuando la ley lo exija."
+        ]
+      },
+      {
+        "heading": "4. Uso aceptable",
+        "paragraphs": [
+          "Está prohibido utilizar los Servicios de forma ilícita, vulnerar derechos de terceros, eludir límites técnicos, realizar ingeniería inversa no permitida, distribuir malware o spam, o sobrecargar la infraestructura.",
+          "Respeta los términos de terceros (por ejemplo, plataformas de vídeo y APIs). Eres responsable del cumplimiento de las políticas aplicables al uso de datos obtenidos a través de TubeQuant."
+        ]
+      },
+      {
+        "heading": "5. Planes, pagos y cancelación",
+        "paragraphs": [
+          "Las suscripciones y pagos, cuando existan, se rigen por las condiciones mostradas al contratar y pueden procesarse a través de socios de pago.",
+          "Salvo que la ley u oferta específica disponga lo contrario, los precios no garantizan resultados concretos de audiencia o ingresos. Cancelaciones y reembolsos siguen la legislación del consumidor aplicable y las reglas informadas en la contratación."
+        ]
+      },
+      {
+        "heading": "6. Propiedad intelectual",
+        "paragraphs": [
+          "El nombre TubeQuant, la marca, el diseño, el software y los contenidos propietarios están protegidos. Te concedemos una licencia limitada, no exclusiva y revocable para usar los Servicios conforme a estos Términos.",
+          "Los comentarios que envíes pueden utilizarse para mejorar el producto sin obligación de compensación, salvo acuerdo escrito distinto."
+        ]
+      },
+      {
+        "heading": "7. Limitación de responsabilidad",
+        "paragraphs": [
+          "En la máxima medida permitida por la ley, TubeQuant y sus representantes no responden por lucro cesante, datos indirectos o daños consecuentes derivados del uso o la imposibilidad de usar los Servicios.",
+          "Las estimaciones, clasificaciones y análisis tienen carácter informativo y no constituyen garantía de resultados futuros. Las decisiones de negocio basadas en los Servicios son tu exclusiva responsabilidad."
+        ]
+      },
+      {
+        "heading": "8. Suspensión y terminación",
+        "paragraphs": [
+          "Podemos suspender o cerrar el acceso por incumplimiento de estos Términos, riesgos para la seguridad o exigencias legales. Puedes dejar de usar los Servicios en cualquier momento, con los efectos sobre los datos descritos en la Política de privacidad."
+        ]
+      },
+      {
+        "heading": "9. Ley aplicable y fuero",
+        "paragraphs": [
+          "Para usuarios en Brasil, estos Términos se rigen por las leyes brasileñas. Puede aplicarse el fuero del domicilio del consumidor u otro previsto en la normativa del consumidor.",
+          "Para litigios con empresas o fuera del ámbito específico del consumidor, se elige el fuero de los tribunales de São Paulo, Estado de São Paulo, Brasil, salvo norma imperativa en contrario."
+        ]
+      },
+      {
+        "heading": "10. Contacto",
+        "paragraphs": [
+          "Las dudas sobre estos Términos pueden enviarse por el canal de contacto o el correo institucional indicados en el sitio."
+        ]
+      }
+    ]
+  },
+  "privacy": {
+    "metaTitle": "Política de privacidad | TubeQuant",
+    "metaDescription": "Cómo TubeQuant recopila, usa y protege los datos personales, en conformidad con la LGPD.",
+    "title": "Política de privacidad",
+    "updated": "Última actualización: 3 de mayo de 2026",
+    "sections": [
+      {
+        "heading": "1. Quiénes somos",
+        "paragraphs": [
+          "Esta Política describe cómo tratamos los datos personales en el marco de los Servicios TubeQuant. El tratamiento observa la Ley General de Protección de Datos de Brasil (Ley n.º 13.709/2018 — LGPD) y las legislaciones aplicables.",
+          "Al usar los Servicios, reconoces esta Política. Los detalles sobre cookies están también en la página dedicada a Cookies."
+        ]
+      },
+      {
+        "heading": "2. Datos que podemos recopilar",
+        "paragraphs": [
+          "Datos de registro y cuenta: nombre, correo electrónico, identificadores de inicio de sesión y preferencias.",
+          "Datos de uso: registros, dispositivo, navegador, IP aproximada, páginas visitadas e interacciones con el producto.",
+          "Datos necesarios para la facturación: información de pago tratada por procesadores según sus políticas.",
+          "Contenido y consultas que introduces voluntariamente para usar las funciones."
+        ]
+      },
+      {
+        "heading": "3. Finalidades y bases legales (LGPD)",
+        "paragraphs": [
+          "Prestación de los Servicios y ejecución del contrato; cumplimiento de obligaciones legales o regulatorias; interés legítimo (seguridad, mejora del producto, métricas agregadas), cuando sea compatible con tus derechos;",
+          "Consentimiento, cuando sea necesario para fines específicos (por ejemplo, ciertas comunicaciones o cookies no esenciales), según se indique en el momento de la recopilación."
+        ]
+      },
+      {
+        "heading": "4. Compartición",
+        "paragraphs": [
+          "Podemos compartir datos con proveedores de infraestructura, pago, analítica y soporte, en virtud de contratos y medidas de seguridad adecuadas.",
+          "También podemos divulgar información si lo exige una autoridad competente o para proteger derechos, seguridad y cumplimiento legal."
+        ]
+      },
+      {
+        "heading": "5. Transferencia internacional",
+        "paragraphs": [
+          "Algunos proveedores pueden estar fuera de Brasil. En esos casos adoptamos salvaguardas compatibles con la LGPD, como cláusulas contractuales y evaluación del nivel de protección."
+        ]
+      },
+      {
+        "heading": "6. Seguridad y conservación",
+        "paragraphs": [
+          "Aplicamos medidas técnicas y organizativas proporcionadas al riesgo. Ningún sistema es totalmente seguro; ayuda protegiendo tu contraseña y dispositivos.",
+          "Conservamos los datos el tiempo necesario para los fines descritos, resolución de litigios y obligaciones legales, eliminándolos o anonimizándolos cuando corresponda."
+        ]
+      },
+      {
+        "heading": "7. Tus derechos",
+        "paragraphs": [
+          "En los términos de la LGPD, puedes solicitar confirmación del tratamiento, acceso, corrección, anonimización, portabilidad, eliminación de datos innecesarios, información sobre comparticiones y revocación del consentimiento cuando aplique.",
+          "Para ejercer derechos, utiliza el canal de contacto indicado en el sitio. Podemos solicitar información para confirmar tu identidad."
+        ]
+      },
+      {
+        "heading": "8. Cambios",
+        "paragraphs": [
+          "Podemos actualizar esta Política. La fecha en la parte superior indica la versión vigente. Los cambios relevantes se comunicarán por medios razonables cuando sea necesario."
+        ]
+      },
+      {
+        "heading": "9. Delegado de protección de datos (DPO)",
+        "paragraphs": [
+          "El delegado puede contactarse por correo o formulario publicados en la página LGPD o Contacto. Usa ese canal también para dudas sobre el tratamiento de datos."
+        ]
+      }
+    ]
+  },
+  "lgpd": {
+    "metaTitle": "LGPD | TubeQuant",
+    "metaDescription": "Información sobre la Ley General de Protección de Datos de Brasil y tus derechos como titular en TubeQuant.",
+    "title": "LGPD — Ley General de Protección de Datos (Brasil)",
+    "updated": "Última actualización: 3 de mayo de 2026",
+    "sections": [
+      {
+        "heading": "Compromiso con la LGPD",
+        "paragraphs": [
+          "TubeQuant trata datos personales en conformidad con la Ley n.º 13.709/2018 (LGPD), respetando los principios de finalidad, adecuación, necesidad, acceso libre, seguridad y responsabilidad."
+        ]
+      },
+      {
+        "heading": "Derechos de los titulares",
+        "paragraphs": [
+          "La LGPD garantiza al titular, entre otros: confirmación de la existencia de tratamiento; acceso a los datos; corrección de datos incompletos, inexactos o desactualizados;",
+          "anonimización, bloqueo o eliminación de datos innecesarios o tratados irregularmente; portabilidad de los datos a otro proveedor;",
+          "eliminación de datos personales tratados con consentimiento, cuando aplique; información sobre entidades con las que compartimos datos;",
+          "información sobre la posibilidad de no otorgar consentimiento y las consecuencias de la negativa; revocación del consentimiento."
+        ]
+      },
+      {
+        "heading": "Cómo ejercer tus derechos",
+        "paragraphs": [
+          "Envía una solicitud por el canal oficial de privacidad o contacto indicado en el sitio. Indica nombre completo, correo de la cuenta y describe el pedido con claridad.",
+          "Responderemos en el plazo previsto en la LGPD. Podemos pedir comprobación de identidad para protección contra fraudes."
+        ]
+      },
+      {
+        "heading": "Delegado de protección de datos (DPO)",
+        "paragraphs": [
+          "El delegado es el punto de comunicación entre TubeQuant, los titulares y la Autoridad Nacional de Protección de Datos (ANPD) de Brasil. El contacto está disponible en la sección Contacto o Privacidad del sitio."
+        ]
+      },
+      {
+        "heading": "Autoridad supervisora",
+        "paragraphs": [
+          "Si las dudas no se resuelven directamente con nosotros, puedes acudir a la ANPD conforme a los procedimientos publicados en https://www.gov.br/anpd."
+        ]
+      }
+    ]
+  },
+  "cookies": {
+    "metaTitle": "Política de cookies | TubeQuant",
+    "metaDescription": "Cómo TubeQuant utiliza cookies y tecnologías similares.",
+    "title": "Política de cookies",
+    "updated": "Última actualización: 3 de mayo de 2026",
+    "sections": [
+      {
+        "heading": "Qué son las cookies",
+        "paragraphs": [
+          "Las cookies son pequeños archivos almacenados en tu navegador o dispositivo que ayudan a recordar preferencias, mantener sesiones seguras y entender cómo se utiliza el servicio."
+        ]
+      },
+      {
+        "heading": "Tipos que podemos usar",
+        "paragraphs": [
+          "Esenciales: necesarias para el funcionamiento básico (p. ej., seguridad, autenticación, balanceo de carga).",
+          "Preferencias: idioma, tema o configuraciones guardadas.",
+          "Análisis y rendimiento: métricas agregadas sobre el uso (pueden implicar a terceros según su política).",
+          "Marketing: solo cuando aplique y con base legal adecuada (por ejemplo, consentimiento)."
+        ]
+      },
+      {
+        "heading": "Gestión de cookies",
+        "paragraphs": [
+          "Puedes bloquear o borrar cookies en la configuración del navegador. Esto puede afectar partes del sitio (por ejemplo, permanecer conectado).",
+          "Cuando sea necesario, mostramos banner o controles para el consentimiento de cookies no esenciales."
+        ]
+      },
+      {
+        "heading": "Terceros",
+        "paragraphs": [
+          "Herramientas de analítica, alojamiento o pago pueden establecer sus propias cookies. Consulta las políticas de esos proveedores para más detalles."
+        ]
+      },
+      {
+        "heading": "Actualizaciones",
+        "paragraphs": [
+          "Esta política puede actualizarse. Verifica la fecha indicada arriba. Para el tratamiento de datos personales en general, consulta también la Política de privacidad."
+        ]
+      }
+    ]
+  }
+}

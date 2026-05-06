@@ -51,17 +51,24 @@ celery_app = Celery(
 # WorkerLostError / ``signal 9 (SIGKILL)`` no processo fork quase sempre é OOM do kernel ou limite
 # do Docker (``VIDEO_WORKER_MEM_LIMIT``): o encode MoviePy+libx264 após um stock grande ainda pode
 # precisar de 4GB+; o download de stock usa streaming para não duplicar o ficheiro inteiro em RAM.
+#
+# worker_max_tasks_per_child=1: após cada tarefa o processo filho do pool prefork termina e outro
+# é criado — MoviePy/FFmpeg/Whisper retêm RSS alto no processo; ``gc`` não devolve RAM ao kernel.
+# Sem reciclar, o mesmo worker fica com centenas de MB “ociosos” até atingir o limite de tarefas.
 celery_app.conf.update(
     task_track_started=True,
     task_time_limit=_VIDEO_HARD,
     task_soft_time_limit=_VIDEO_SOFT,
+    worker_max_tasks_per_child=1,
 )
 
 
 @task_postrun.connect
-def _gc_after_video_task(**_kwargs: Any) -> None:
-    """Libera referências retidas por MoviePy/ffmpeg/OpenCV após cada job."""
-    gc.collect()
+def _gc_after_video_task(sender: Any | None = None, **_kwargs: Any) -> None:
+    """Libera referências Python após o render pesado (nativo continua só com recycle do worker)."""
+    name = getattr(sender, "name", None) if sender is not None else None
+    if name == "tubequant.video.generate_from_json":
+        gc.collect()
 
 
 @celery_app.task(

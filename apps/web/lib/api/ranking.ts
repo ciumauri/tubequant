@@ -109,13 +109,28 @@ export async function getGlobalRanking(limit: number = 100): Promise<ChannelRank
   }).then(r => r.channels);
 }
 
+/** Itens de /api/channels/rankings/growth (canais rastreados pelo utilizador, ordenados por views 7d). */
+export interface GrowthRankingsItem {
+  channel_id: string
+  title: string | null
+  thumbnail_url: string | null
+  category: string | null
+  views_gained_7d: number
+  subscribers_gained_7d: number
+  total_views: number | null
+  total_subs: number | null
+}
+
 /**
- * Busca ranking de crescimento (maiores crescimentos)
+ * Relação de crescimento (views/subs 7d) entre os canais rastreados.
  */
-export async function getGrowthRanking(days: number = 30, limit: number = 100): Promise<ChannelRanking[]> {
-  const res = await fetch(`${getApiBaseUrl()}/api/channels/ranking/growth?days=${days}&limit=${limit}`, {
+export async function getGrowthRanking(limit: number = 20): Promise<GrowthRankingsItem[]> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/channels/rankings/growth?limit=${encodeURIComponent(String(limit))}`,
+    {
     headers: getAuthHeaders(),
-  });
+  }
+  );
 
   if (!res.ok) {
     throw new Error('Erro ao buscar ranking de crescimento');

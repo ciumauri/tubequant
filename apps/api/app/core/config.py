@@ -60,6 +60,14 @@ class Settings(BaseSettings):
     # para /docs e /redoc carregarem o openapi.json no caminho correto
     root_path: str = ""
 
+    # Produção: hosts permitidos no header Host (ex.: api.tubequant.com,localhost para health interno).
+    # Vazio = middleware desligado. Ver TrustedHostMiddleware no Starlette.
+    trusted_hosts: str = ""
+    # Cabeçalhos X-Content-Type-Options, X-Frame-Options, Referrer-Policy nas respostas.
+    enable_security_headers: bool = True
+    # Em produção costuma ser false atrás de gateway ou para não expor superfície de ataque.
+    expose_api_docs: bool = True
+
     # Feature Flags para Starter AI
     enable_starter_ai: bool = True
     enable_llm_assist: bool = False
@@ -169,6 +177,13 @@ class Settings(BaseSettings):
     feature_scraper_broll: bool = False
     asset_scraper_http_timeout_seconds: float = 30.0
     asset_scraper_user_agent: str = "TubeQuant-AssetScraper/1.0"
+
+    @property
+    def trusted_hosts_list(self) -> list[str]:
+        raw = (self.trusted_hosts or "").strip()
+        if not raw:
+            return []
+        return [h.strip() for h in raw.split(",") if h.strip()]
 
     @property
     def cors_origins_list(self) -> list[str]:

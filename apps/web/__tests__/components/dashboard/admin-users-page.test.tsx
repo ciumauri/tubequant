@@ -19,6 +19,10 @@ const mockUsers = [
     role: 'USER' as const,
     subscription_plan: 'free',
     trial_ends_at: null,
+    trial_active: false,
+    billing_sessions_total: 2,
+    billing_fulfilled_count: 1,
+    last_fulfilled_payment_at: '2025-06-01T12:00:00Z',
     created_at: '2024-01-15T10:00:00Z',
   },
   {
@@ -27,6 +31,10 @@ const mockUsers = [
     role: 'ADMIN' as const,
     subscription_plan: 'pro',
     trial_ends_at: null,
+    trial_active: false,
+    billing_sessions_total: 0,
+    billing_fulfilled_count: 0,
+    last_fulfilled_payment_at: null,
     created_at: '2024-01-01T00:00:00Z',
   },
 ]
@@ -61,7 +69,8 @@ describe('AdminUsersPage', () => {
     expect(screen.getByText('Usuário')).toBeInTheDocument()
     expect(screen.getByText('Administrador')).toBeInTheDocument()
     expect(screen.getByText('free')).toBeInTheDocument()
-    expect(screen.getByText('pro')).toBeInTheDocument()
+    expect(screen.getByText(/Pro/i)).toBeInTheDocument()
+    expect(screen.getByText(/1 ok · 2 sessões/i)).toBeInTheDocument()
   })
 
   it('renders role filter with combobox', async () => {
@@ -121,6 +130,10 @@ describe('AdminUsersPage', () => {
       ...mockUsers[0],
       id: `u${i}`,
       email: `user${i}@test.com`,
+      trial_active: false,
+      billing_sessions_total: 0,
+      billing_fulfilled_count: 0,
+      last_fulfilled_payment_at: null,
     }))
     mockListUsers.mockResolvedValue({ items: many.slice(0, 20), total: 25, skip: 0, limit: 20 })
     render(<AdminUsersPage />)

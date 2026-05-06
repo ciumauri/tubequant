@@ -30,9 +30,19 @@ const mockProviders = [
     voices: [{ id: 'adam', name: 'Adam' }],
     models: [{ id: 'eleven_multilingual_v2', name: 'Multilingual v2', free: true }],
   },
-  { id: 'aws_polly', name: 'AWS Polly' },
+  {
+    id: 'aws_polly',
+    name: 'AWS Polly',
+    voices: [{ id: 'Camila', name: 'Camila (PT-BR)' }],
+    engines: [{ id: 'neural', name: 'Neural' }],
+  },
   { id: 'noiz_ai', name: 'Noiz.ai', voices: [{ id: 'v1', name: 'Voz 1' }] },
-  { id: 'melo_tts', name: 'MeloTTS' },
+  {
+    id: 'kokoro',
+    name: 'Kokoro',
+    voices: [{ id: 'pf_dora', name: 'Dora', lang_hint: 'p' }],
+    languages: [{ id: 'p', name: 'PT-BR' }],
+  },
 ]
 
 const mockConfig: audioApi.AudioConfig = {
@@ -50,7 +60,6 @@ describe('AudioConfigs', () => {
     jest.clearAllMocks()
     mockListAudioProviders.mockResolvedValue({ providers: mockProviders })
     mockListAudioConfigs.mockResolvedValue([mockConfig])
-    // Mock Audio for test audio playback
     window.HTMLMediaElement.prototype.play = jest.fn().mockResolvedValue(undefined)
     Object.defineProperty(window, 'URL', {
       value: { createObjectURL: jest.fn(() => 'blob:mock'), revokeObjectURL: jest.fn() },
@@ -88,7 +97,7 @@ describe('AudioConfigs', () => {
     })
   })
 
-  it('shows provider select and credentials for elevenlabs in add form', async () => {
+  it('shows provider select and API key for elevenlabs in add form', async () => {
     render(<AudioConfigs />)
     await waitFor(() => expect(screen.getByText('Minha Config')).toBeInTheDocument())
     fireEvent.click(screen.getByText('Adicionar configuração'))
@@ -97,34 +106,36 @@ describe('AudioConfigs', () => {
     expect(select).toBeInTheDocument()
     fireEvent.change(select!, { target: { value: 'elevenlabs' } })
     await waitFor(() => {
-      expect(screen.getByPlaceholderText(/Cole o voice_id da sua conta ElevenLabs/)).toBeInTheDocument()
+      expect(screen.getByPlaceholderText('API Key')).toBeInTheDocument()
     })
   })
 
-  it('calls createAudioConfig when saving new config with valid data', async () => {
+  it('calls createAudioConfig when saving new config with API key only', async () => {
     mockCreateAudioConfig.mockResolvedValueOnce(mockConfig)
     render(<AudioConfigs />)
     await waitFor(() => expect(screen.getByText('Minha Config')).toBeInTheDocument())
     fireEvent.click(screen.getByText('Adicionar configuração'))
     await waitFor(() => expect(screen.getByText('Provedor')).toBeInTheDocument())
     fireEvent.change(document.querySelector('select')!, { target: { value: 'elevenlabs' } })
-    await waitFor(() => expect(screen.getByPlaceholderText(/Cole o voice_id/)).toBeInTheDocument())
-    const apiKeyInput = document.querySelector('input[type="password"]') || document.querySelectorAll('input')[1]
-    const voiceInput = screen.getByPlaceholderText(/Cole o voice_id/)
-    fireEvent.change(apiKeyInput!, { target: { value: 'sk-test' } })
-    fireEvent.change(voiceInput, { target: { value: 'adam' } })
+    await waitFor(() => expect(screen.getByPlaceholderText('API Key')).toBeInTheDocument())
+    const apiKeyInput = screen.getByPlaceholderText('API Key')
+    fireEvent.change(apiKeyInput, { target: { value: 'sk-test' } })
     const saveBtn = screen.getByRole('button', { name: 'Salvar' })
     expect(saveBtn).not.toBeDisabled()
     fireEvent.click(saveBtn)
-    await waitFor(() => expect(mockCreateAudioConfig).toHaveBeenCalled())
+    await waitFor(() =>
+      expect(mockCreateAudioConfig).toHaveBeenCalledWith({
+        provider_id: 'elevenlabs',
+        display_name: undefined,
+        credentials: { api_key: 'sk-test' },
+      }),
+    )
   })
 
   it('opens edit form and loads credentials when editing', async () => {
     mockGetAudioConfigCredentials.mockResolvedValueOnce({
       ...mockConfig,
       credentials: { api_key: 'sk-secret' },
-      voice_id: 'adam',
-      voice_settings: { model_id: 'eleven_multilingual_v2' },
     })
     render(<AudioConfigs />)
     await waitFor(() => expect(screen.getByText('Minha Config')).toBeInTheDocument())
@@ -136,8 +147,6 @@ describe('AudioConfigs', () => {
     mockGetAudioConfigCredentials.mockResolvedValue({
       ...mockConfig,
       credentials: { api_key: 'sk-x' },
-      voice_id: 'adam',
-      voice_settings: {},
     })
     mockUpdateAudioConfig.mockResolvedValueOnce({ ...mockConfig, display_name: 'Updated' })
     render(<AudioConfigs />)
@@ -146,7 +155,16 @@ describe('AudioConfigs', () => {
     await waitFor(() => expect(screen.getByDisplayValue('Minha Config')).toBeInTheDocument())
     fireEvent.change(screen.getByDisplayValue('Minha Config'), { target: { value: 'Updated' } })
     fireEvent.click(screen.getByRole('button', { name: 'Atualizar' }))
-    await waitFor(() => expect(mockUpdateAudioConfig).toHaveBeenCalledWith('cfg-1', expect.any(Object)))
+    await waitFor(() =>
+      expect(mockUpdateAudioConfig).toHaveBeenCalledWith(
+        'cfg-1',
+        expect.objectContaining({
+          display_name: 'Updated',
+          voice_id: '',
+          voice_settings: {},
+        }),
+      ),
+    )
   })
 
   it('opens delete modal and calls deleteAudioConfig on confirm', async () => {
@@ -193,13 +211,13 @@ describe('AudioConfigs', () => {
     await waitFor(() => expect(document.querySelector('select')).toBeInTheDocument())
     fireEvent.change(document.querySelector('select')!, { target: { value: 'elevenlabs' } })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Testar conexão' })).toBeInTheDocument())
-    const apiKeyInput = document.querySelector('input[type="password"]') || document.querySelectorAll('input')[1]
-    fireEvent.change(apiKeyInput!, { target: { value: 'sk-test' } })
+    const apiKeyInput = screen.getByPlaceholderText('API Key')
+    fireEvent.change(apiKeyInput, { target: { value: 'sk-test' } })
     fireEvent.click(screen.getByRole('button', { name: 'Testar conexão' }))
     await waitFor(() => expect(mockTestAudioConnection).toHaveBeenCalled())
   })
 
-  it('calls testAudioGeneration and fetchAudioAsBlobUrl for test audio', async () => {
+  it('calls testAudioGeneration with catalog defaults (no voice in form)', async () => {
     mockTestAudioGeneration.mockResolvedValueOnce({
       download_url: '/api/audio/out.mp3',
       file_path: '/tmp/out.mp3',
@@ -212,25 +230,30 @@ describe('AudioConfigs', () => {
     await waitFor(() => expect(document.querySelector('select')).toBeInTheDocument())
     fireEvent.change(document.querySelector('select')!, { target: { value: 'elevenlabs' } })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar áudio de teste' })).toBeInTheDocument())
-    const apiKeyInput = document.querySelector('input[type="password"]') || document.querySelectorAll('input')[1]
-    fireEvent.change(apiKeyInput!, { target: { value: 'sk-x' } })
-    fireEvent.change(screen.getByPlaceholderText(/Cole o voice_id/), { target: { value: 'adam' } })
+    const apiKeyInput = screen.getByPlaceholderText('API Key')
+    fireEvent.change(apiKeyInput, { target: { value: 'sk-x' } })
     fireEvent.click(screen.getByRole('button', { name: 'Gerar áudio de teste' }))
-    await waitFor(() => expect(mockTestAudioGeneration).toHaveBeenCalled())
+    await waitFor(() =>
+      expect(mockTestAudioGeneration).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider_id: 'elevenlabs',
+          voice_id: 'adam',
+          model_id: 'eleven_multilingual_v2',
+        }),
+      ),
+    )
     await waitFor(() => expect(mockFetchAudioAsBlobUrl).toHaveBeenCalled())
   })
 
-  it('shows validation error when saving without voice_id for elevenlabs', async () => {
+  it('disables save for elevenlabs until API key is filled', async () => {
     render(<AudioConfigs />)
     await waitFor(() => expect(screen.getByText('Minha Config')).toBeInTheDocument())
     fireEvent.click(screen.getByText('Adicionar configuração'))
     await waitFor(() => expect(document.querySelector('select')).toBeInTheDocument())
     fireEvent.change(document.querySelector('select')!, { target: { value: 'elevenlabs' } })
-    await waitFor(() => expect(screen.getByPlaceholderText(/Cole o voice_id/)).toBeInTheDocument())
-    const apiKeyInput = document.querySelector('input[type="password"]') || document.querySelectorAll('input')[1]
-    fireEvent.change(apiKeyInput!, { target: { value: 'sk-test' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }))
-    await waitFor(() => expect(screen.getByText('Voice ID é obrigatório para ElevenLabs')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByPlaceholderText('API Key')).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Salvar' })).toBeDisabled()
+    expect(mockCreateAudioConfig).not.toHaveBeenCalled()
   })
 
   it('closes add form on cancel', async () => {

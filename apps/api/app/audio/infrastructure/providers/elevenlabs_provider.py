@@ -73,12 +73,12 @@ class ElevenLabsProvider(IAudioProvider):
             if resp.status_code == 429:
                 detail = (
                     "Limite de cota atingido (10k chars/mês no plano free). "
-                    "Tente MeloTTS em Configurações → Áudio (100% gratuito) ou aguarde o próximo mês."
+                    "Configure AWS Polly ou Noiz.ai em Configurações → Áudio ou aguarde o próximo mês."
                 )
             elif resp.status_code == 422:
                 detail = (
                     "Cota de caracteres esgotada ou parâmetros inválidos. "
-                    "Use MeloTTS (gratuito) em Configurações → Áudio ou aguarde renovação da cota."
+                    "Use outro provedor em Configurações → Áudio ou aguarde renovação da cota."
                 )
             elif resp.status_code == 401:
                 detail = "API key inválida ou expirada. Verifique em Configurações → Áudio (TTS) e cadastre uma chave válida do ElevenLabs."

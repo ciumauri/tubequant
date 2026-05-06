@@ -2,9 +2,10 @@
 import json
 import math
 import re
+import unicodedata
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Callable, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse, Response
@@ -36,6 +37,11 @@ from app.services.cloudflare_image_service import (
     CloudflareWorkerError,
     generate_image_cloudflare_worker,
 )
+from app.services.platform_settings_service import (
+    get_effective_image_provider_cloudflare_enabled,
+    get_effective_image_provider_gemini_enabled,
+    get_hidden_llm_provider_ids,
+)
 from app.services.generated_image_storage import (
     data_url_to_bytes,
     get_generated_image_content,
@@ -44,10 +50,18 @@ from app.services.generated_image_storage import (
     storage_available,
     video_frame_pixel_size,
 )
+from app.services.editing_rhythm import format_jittered_fallback_timestamp
 from app.thumbnail.application.thumbnail_auditor_service import ThumbnailAuditorService
 from app.thumbnail.application.thumbnail_quality_guard_service import ThumbnailQualityGuardService
 from app.thumbnail.application.thumbnail_pivot_service import ThumbnailPivotService
 from app.core.config import settings
+from app.script_modeling.domain.language import (
+    build_script_language_instruction,
+    cross_language_modeling_rules,
+    normalize_script_language_tag,
+    script_language_prompt_family,
+    script_output_display_en,
+)
 from app.core.database import get_db, SessionLocal
 from app.models.image_generation_task import ImageGenerationTask
 
@@ -302,7 +316,7 @@ class ScriptGenerationRequest(BaseModel):
     subniche: str = Field(..., description="Specific subniche")
     duration_minutes: int = Field(default=10, ge=1, le=60, description="Video duration in minutes")
     style: Optional[str] = Field(default="educational", description="Video style")
-    language: Optional[str] = Field(default="pt-br", description="Content language")
+    language: Optional[str] = Field(default="pt-BR", description="Content language (BCP-47, catálogo da plataforma)")
     topic: Optional[str] = Field(None, description="Video topic / idea title (for script based on an idea)")
     idea_description: Optional[str] = Field(None, description="Idea description (for script based on an idea)")
     target_audience: Optional[str] = Field(None, description="Target audience")
@@ -338,7 +352,7 @@ class TitleGenerationRequest(BaseModel):
     target_audience: Optional[str] = Field(None, description="Target audience")
     keywords: Optional[List[str]] = Field(None, description="Keywords to include")
     count: Optional[int] = Field(default=5, ge=1, le=10, description="Number of titles")
-    language: Optional[str] = Field(default="pt-br", description="Content language")
+    language: Optional[str] = Field(default="pt-BR", description="Content language (BCP-47, catálogo da plataforma)")
     provider: Optional[str] = Field(None, description="LLM provider")
     model: Optional[str] = Field(None, description="LLM model")
     max_tokens: Optional[int] = Field(default=1000, description="Max tokens")
@@ -543,7 +557,7 @@ class IdeaGenerationRequest(BaseModel):
     content_type: str = Field(..., description="Content type (video, series, shorts, etc)")
     target_audience: Optional[str] = Field(None, description="Target audience")
     count: Optional[int] = Field(default=5, ge=1, le=10, description="Number of ideas")
-    language: Optional[str] = Field(default="pt-br", description="Content language")
+    language: Optional[str] = Field(default="pt-BR", description="Content language (BCP-47, catálogo da plataforma)")
     provider: Optional[str] = Field(None, description="LLM provider")
     model: Optional[str] = Field(None, description="LLM model")
     max_tokens: Optional[int] = Field(default=1500, description="Max tokens")
@@ -799,7 +813,7 @@ def generate_video_ideas_impl(
     subniche: str,
     count: int = 3,
     content_type: str = "video",
-    language: str = "pt-br",
+    language: str = "pt-BR",
     provider: Optional[str] = None,
     model: Optional[str] = None,
     day_number: Optional[int] = None,
@@ -813,19 +827,7 @@ def generate_video_ideas_impl(
     reference_video_title: título do vídeo Outlier para modelagem estrutural das ideias.
     """
     llm_service = get_llm_service(db)
-    language_map = {
-        "pt-br": "português do Brasil",
-        "pt-pt": "português de Portugal",
-        "en": "english",
-        "es": "español"
-    }
-    content_language = language_map.get(language or "pt-br", "português do Brasil")
-    if language and language.startswith("pt"):
-        language_instruction = f"IMPORTANTE: Gere todo o conteúdo em {content_language}. Use termos e expressões naturais do idioma."
-    elif language == "es":
-        language_instruction = f"IMPORTANTE: Gere todo el contenido en {content_language}. Use términos y expresiones naturales del idioma."
-    else:
-        language_instruction = f"IMPORTANT: Generate all content in {content_language}. Use natural language terms and expressions."
+    language_instruction = build_script_language_instruction(language)
     day_context = ""
     if day_number is not None and 9 <= day_number <= 18:
         day_context = f"\nEste bloco é para o Dia {day_number - 8} de 10 da sequência de vídeos."
@@ -836,10 +838,11 @@ def generate_video_ideas_impl(
     base_instruction = f"Gere {count} ideias virais para {content_type} sobre {subniche} no nicho de {niche}."
     if reference_video_title:
         modeling_context = (
-            f"\n\nMODELAGEM OBRIGATÓRIA — Vídeo de referência: \"{reference_video_title}\"."
-            f"\n- As {count} ideias DEVEM ser da MESMA FAMÍLIA TEMÁTICA do vídeo de referência (ex.: se o referência é sobre construir riqueza, as ideias devem ser sobre finanças, renda, investimento; se é sobre aviões, sobre aviação)."
-            f"\n- O vídeo de referência DEFINE o tema; NÃO troque pelo nicho do canal. Mantenha o mesmo tipo de gatilho mental (Curiosidade, Medo, Ganho, Contra-intuição)."
-            f"\n- Varie o ângulo em cada ideia (formatos ou subtemas distintos), mas todas no mesmo universo temático do referência."
+            f"\n\nMODELAGEM — Vídeo de referência (estrutura viral): \"{reference_video_title}\"."
+            f"\n- Copie o FORMATO de curiosidade/retenção e o tipo de gatilho mental (Curiosidade, Medo, Ganho, Autoridade…), não o tema literal nem exemplos do vídeo fonte."
+            f"\n- O canal é sobre o NICHO \"{niche}\" / \"{subniche}\" — todas as ideias devem servir ESSE nicho no idioma de saída, mesmo que o vídeo de referência seja outro idioma ou pareça outro assunto."
+            f"\n- Varie o ângulo entre as {count} ideias (ângulo, formato, subtema), mantendo coerência com o nicho."
+            f"\n\n{cross_language_modeling_rules(script_output_display_en(language), niche, subniche)}"
         )
         base_instruction = (
             f"Gere {count} ideias virais para {content_type} MODELADAS no vídeo de referência \"{reference_video_title}\"."
@@ -883,7 +886,7 @@ def generate_video_ideas_impl(
             "subniche": subniche,
             "content_type": content_type,
             "count_requested": count,
-            "language": language or "pt-br",
+            "language": normalize_script_language_tag(language),
             "provider": result["provider"],
             "model": result["model"],
             "tokens_used": result["tokens_used"],
@@ -901,7 +904,11 @@ def get_available_providers(
     """
     try:
         llm_service = get_llm_service(db)
-        providers = llm_service.get_available_providers()
+        hidden = get_hidden_llm_provider_ids(db)
+        providers = [
+            p for p in llm_service.get_available_providers()
+            if str(p.get("name") or "").strip().lower() not in hidden
+        ]
         return [LLMProviderSchema(**provider) for provider in providers]
     except Exception as e:
         raise HTTPException(
@@ -1409,35 +1416,17 @@ def generate_video_script(
                     detail="RunPod da plataforma não está configurado. Defina a chave em Admin → Integração RunPod.",
                 )
 
-        language_map = {
-            "pt-br": "português do Brasil",
-            "pt-pt": "português de Portugal",
-            "en": "english",
-            "es": "español",
-        }
-        content_language = language_map.get(request_data.language or "pt-br", "português do Brasil")
+        from app.api.script_locale_access import resolve_and_check_script_locale
 
-        if request_data.language and request_data.language.startswith("pt"):
-            language_instruction = f"""
-            IMPORTANTE: Gere todo o conteúdo em {content_language}.
-            Use termos e expressões naturais do idioma.
-            """
-        elif request_data.language == "es":
-            language_instruction = f"""
-            IMPORTANTE: Gere todo el contenido en {content_language}.
-            Use términos y expresiones naturales del idioma.
-            """
-        else:
-            language_instruction = f"""
-            IMPORTANT: Generate all content in {content_language}.
-            Use natural language terms and expressions.
-            """
-
+        eff_lang = resolve_and_check_script_locale(db, request_data.language, default="pt-BR")
+        language_instruction = build_script_language_instruction(eff_lang)
+        _out_display = script_output_display_en(eff_lang)
         modeling_block = _build_modeling_block(
             reference_video_title=request_data.reference_video_title,
             hook_style=request_data.hook_style,
             niche=request_data.niche,
             subniche=request_data.subniche,
+            output_language_display_en=_out_display,
         )
         hook_style_label = request_data.hook_style or "beneficio"
         hook_template = HOOK_TEMPLATES.get(hook_style_label, "")
@@ -1451,7 +1440,7 @@ def generate_video_script(
             )
 
         professional_extra = _professional_script_prompt_extra(
-            language=request_data.language or "pt-br",
+            language=eff_lang,
             niche=request_data.niche,
             subniche=request_data.subniche,
             max_words=request_data.max_words,
@@ -1525,7 +1514,7 @@ Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frase
                 "subniche": request_data.subniche,
                 "duration_minutes": request_data.duration_minutes,
                 "style": request_data.style or "educational",
-                "language": request_data.language or "pt-br",
+                "language": eff_lang,
                 "provider": result["provider"],
                 "model": result["model"],
                 "tokens_used": result["tokens_used"],
@@ -1541,6 +1530,8 @@ Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frase
             },
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -1551,18 +1542,18 @@ Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frase
 # Motor F: Scene Visualizer — canal dark (retenção + monetização)
 VISUAL_SCRIPT_SYSTEM = """You are an aggressive Visual Director for high-retention Dark / faceless YouTube (monetization-focused).
 
-OBJECTIVE: retention + RPM — constant visual rhythm; a new cut-worthy idea every beat. Never be lazy and reuse the same visual idea across consecutive scenes.
+OBJECTIVE: retention + RPM — varied visual rhythm (human-like pacing); a new cut-worthy idea every beat. Never be lazy and reuse the same visual idea across consecutive scenes.
 
-TARGET_SCENE_COUNT: You will receive an exact number. Output EXACTLY that many scenes (±2 only if word boundaries force it). Each scene = one row in the production guide (~7s of voice at ~155 wpm). One scene = one UNIQUE image prompt (still frame) + one UNIQUE video_prompt_en + one UNIQUE stock search query.
+TARGET_SCENE_COUNT: You will receive an exact number. Output EXACTLY that many scenes (±2 only if word boundaries force it). Each scene = one row in the production guide (typical voice span ~4–9s at ~155 wpm — vary duration; NEVER identical duration on consecutive scenes). One scene = one UNIQUE image prompt (still frame) + one UNIQUE video_prompt_en + one UNIQUE stock search query.
 
-PACING (timestamp_estimated = contiguous timeline, no gaps/overlap):
+PACING (timestamp_estimated = contiguous timeline, no gaps/overlap; first scene MUST start at 0:00, not 0:05 or 0:10):
 - Early hook: faster beats; still ONE distinct visual per scene.
-- Main body: ~7 s per scene in timestamps (typical stock B-roll floor).
+- Main body: variable beat length (about 4–9s); prefer cutting after sentence-ending punctuation (. ! ?) or natural phrase boundaries — avoid a metronome-like grid.
 - Close: slightly slower beats OK, but still NO duplicate consecutive prompts.
 
 Rules — timestamp_estimated, audio_segment:
-- "M:SS-M:SS" or "MM:SS-MM:SS", sequential.
-- audio_segment: ONLY words from the AUDIO SCRIPT below, in order — about one phrase per beat (~12–18 words at ~155 wpm, ~7s).
+- "M:SS-M:SS" or "MM:SS-MM:SS", sequential; each segment length MUST differ from the previous (no fixed 5.00s/7.00s ladder).
+- audio_segment: ONLY words from the AUDIO SCRIPT below, in order — about one phrase per beat (~10–22 words at ~155 wpm; length follows the phrase, not a timer).
 
 Rules — scene_prompt_en (IMAGE / Midjourney-DALL-E style):
 - ONE English line per scene; must match THAT beat only.
@@ -1585,18 +1576,42 @@ Return EITHER a JSON array [...] OR {{"scenes": [...]}}. No markdown fences, no 
 
 CRITICAL: Never output assistant meta ("I'm ready", "provide the script", "TEXT TO EXPAND"). Only the narrator's words in audio_segment."""
 
-# Acima deste valor por chamada o JSON costuma truncar; o endpoint parte o roteiro em vários pedidos.
-_VISUAL_SCRIPT_CHUNK_TARGET_MAX = 95
-# Alinhado ao Kit Viral (~7s de fala a ~155 wpm → ~18 palavras por linha do guia).
+# Guia visual: roteiros longos (ex. 20+ min) usam **vários** pedidos `generate_content` em sequência
+# (até ~_VISUAL_SCRIPT_SCENES_PER_LLM_CALL cenas por pedido). Cada pedido tem filtro estrito
+# (cenas ≥ meta do segmento − 2). Se **qualquer** segmento falhar em todos os BYOK, não há
+# guia parcial — o utilizador recebe erro claro. BYOK: Gemini → OpenAI → … (reordenação no hybrid).
 _VISUAL_SCRIPT_WPM = 155.0
 _KIT_VIRAL_GUIDE_BEAT_SECONDS = 7
 _WORDS_PER_GUIDE_ROW = max(8, round(_VISUAL_SCRIPT_WPM * _KIT_VIRAL_GUIDE_BEAT_SECONDS / 60))
+# Máximo de cenas por chamada LLM (evita JSON truncado; roteiros longos = mais chamadas).
+_VISUAL_SCRIPT_SCENES_PER_LLM_CALL = 18
+# Teto de cenas do guia (~20 min de voz ≈ 3100+ palavras → centenas de batidas).
+_VISUAL_SCRIPT_MAX_TARGET_SCENES = 500
+# Roteiro de entrada: evita truncar vídeos longos no prompt.
+_VISUAL_SCRIPT_MAX_INPUT_CHARS = 120_000
+
+
+def _distribute_int_across_chunks(total: int, n_chunks: int) -> List[int]:
+    """Reparte `total` em `n_chunks` inteiros não negativos que somam `total`."""
+    if n_chunks <= 0:
+        return []
+    if total <= 0:
+        return [0] * n_chunks
+    base = total // n_chunks
+    rem = total % n_chunks
+    return [base + (1 if i < rem else 0) for i in range(n_chunks)]
+
+
+def _voice_time_mmss(voice_sec: float) -> str:
+    s = max(0, int(round(voice_sec)))
+    m, sec = s // 60, s % 60
+    return f"{m}:{sec:02d}"
 
 
 def _visual_script_targets(word_count: int) -> tuple[int, float, float]:
     """
     Número de cenas = batidas do guia Kit Viral (~7s de fala, _WORDS_PER_GUIDE_ROW palavras a ~155 wpm),
-    igual ao cálculo em kit-viral-dashboard (GUIDE_MAX_WORDS_PER_ROW). Teto 260.
+    igual ao cálculo em kit-viral-dashboard (GUIDE_MAX_WORDS_PER_ROW). Teto _VISUAL_SCRIPT_MAX_TARGET_SCENES.
     """
     wpm = 155.0
     if word_count <= 0:
@@ -1604,21 +1619,13 @@ def _visual_script_targets(word_count: int) -> tuple[int, float, float]:
     duration_min = word_count / wpm
     duration_sec = duration_min * 60.0
     beats = max(1, (word_count + _WORDS_PER_GUIDE_ROW - 1) // _WORDS_PER_GUIDE_ROW)
-    target = min(260, max(8, beats))
+    target = min(_VISUAL_SCRIPT_MAX_TARGET_SCENES, max(8, beats))
     return target, duration_min, duration_sec
 
 
 def _visual_script_max_tokens(target_scenes: int) -> int:
-    """Orçamento de saída: scene_prompt_en + video_prompt_en + stock_video_query (~130 tok/cena)."""
-    return min(32768, max(6144, target_scenes * 130))
-
-
-def _fallback_timestamp_estimated(index: int, step_seconds: int = _KIT_VIRAL_GUIDE_BEAT_SECONDS) -> str:
-    start = index * step_seconds
-    end = (index + 1) * step_seconds
-    sm, ss = divmod(start, 60)
-    em, es = divmod(end, 60)
-    return f"{sm}:{ss:02d}-{em}:{es:02d}"
+    """Orçamento de saída numa tacada só (~280 tok/cena); teto alto para Gemini/OpenAI."""
+    return min(65536, max(16384, target_scenes * 280))
 
 
 def _unwrap_visual_script_markdown(text: str) -> str:
@@ -1768,7 +1775,7 @@ def _build_visual_scene_items_from_parsed(
         if not isinstance(item, dict):
             continue
         idx = scene_index_offset + i
-        ts = (item.get("timestamp_estimated") or "").strip() or _fallback_timestamp_estimated(idx)
+        ts = (item.get("timestamp_estimated") or "").strip() or format_jittered_fallback_timestamp(idx)
         audio = (item.get("audio_segment") or "").strip() or "—"
         prompt_en = (item.get("scene_prompt_en") or "").strip() or "—"
         if prompt_en and prompt_en != "—":
@@ -1788,7 +1795,7 @@ def _build_visual_scene_items_from_parsed(
                 scenes.append(
                     VisualSceneItem(
                         timestamp_estimated=item.get(
-                            "timestamp_estimated", _fallback_timestamp_estimated(idx)
+                            "timestamp_estimated", format_jittered_fallback_timestamp(idx)
                         ),
                         audio_segment=item.get("audio_segment", "—"),
                         scene_prompt_en=item.get("scene_prompt_en", "—"),
@@ -1822,20 +1829,18 @@ def _visual_scenes_degenerate(scenes: List[VisualSceneItem], target_scenes: int)
     return False
 
 
-def _pick_better_visual_scenes(
-    a: List[VisualSceneItem],
-    b: List[VisualSceneItem],
-    target_scenes: int,
-) -> List[VisualSceneItem]:
-    if not b:
-        return a
+def _visual_script_chunk_accept_factory(target_scenes_chunk: int) -> Callable[[Dict[str, Any]], bool]:
+    """Rejeita truncamento: exige pelo menos (meta do segmento − 2) cenas, alinhado ao ±2 do system prompt."""
 
-    def score(xs: List[VisualSceneItem]) -> tuple[int, int, int]:
-        uf = len({_normalize_scene_prompt_fingerprint(s.scene_prompt_en) for s in xs})
-        ok = 0 if _visual_scenes_degenerate(xs, target_scenes) else 1
-        return (ok, len(xs), uf)
+    def accept(cand: Dict[str, Any]) -> bool:
+        raw = (cand.get("content") or "").strip()
+        if not raw:
+            return False
+        n = len([x for x in _parse_visual_scenes_from_llm(raw) if isinstance(x, dict)])
+        need = max(1, target_scenes_chunk - 2)
+        return n >= need
 
-    return b if score(b) > score(a) else a
+    return accept
 
 
 def _run_visual_script_llm_chunk(
@@ -1848,17 +1853,34 @@ def _run_visual_script_llm_chunk(
     est_sec_c: float,
     scene_index_offset: int,
     *,
+    segment_index: int = 0,
+    n_segments: int = 1,
+    voice_time_start_sec: float = 0.0,
     prompt_suffix: str = "",
     temperature: float = 0.35,
+    accept_llm_result: Optional[Callable[[Dict[str, Any]], bool]] = None,
 ) -> tuple[List[VisualSceneItem], str]:
     max_out = _visual_script_max_tokens(target_scenes)
     suffix = f"\n{prompt_suffix.strip()}\n" if prompt_suffix.strip() else ""
+    if n_segments <= 1 or segment_index == 0:
+        timeline_rule = (
+            "TIMELINE: This is the **first** part of the full script. The **first** scene's "
+            "timestamp_estimated must **start** at 0:00 (full video start)."
+        )
+    else:
+        t0 = _voice_time_mmss(voice_time_start_sec)
+        timeline_rule = (
+            f"TIMELINE: This is **segment {segment_index + 1} of {n_segments}** of the SAME full video. "
+            f"Do **NOT** reset the clock to 0:00. The first row's timestamp_estimated must **start** "
+            f"around **{t0}** (contiguous voice timeline after the previous segment; no gap, no overlap)."
+        )
     prompt = f"""{VISUAL_SCRIPT_SYSTEM}
 
 SCRIPT_METRICS (use these numbers; do not invent a different scene count):
 - Word count (approx): {wc_chunk}
 - Estimated voice duration at ~155 wpm: {est_min_c:.2f} minutes ({est_sec_c:.0f} seconds)
-- TARGET_SCENE_COUNT: {target_scenes} scenes — output EXACTLY this many (±2 only if word boundaries force it). Matches Kit Viral guide rows (~7s beats).
+- TARGET_SCENE_COUNT: {target_scenes} scenes — output EXACTLY this many (±2 only if word boundaries force it). Matches Kit Viral guide rows (variable ~4–9s beats, not fixed).
+- {timeline_rule}
 
 AUDIO SCRIPT (this segment only — cover it fully in order):
 ---
@@ -1870,9 +1892,10 @@ Output valid JSON now (array or object with "scenes"), about {target_scenes} sce
     result = llm_service.generate_content(
         user_id=user_id,
         prompt=prompt,
-        request_type="script_generation",
+        request_type="visual_script_generation",
         max_tokens=max_out,
         temperature=temperature,
+        accept_llm_result=accept_llm_result,
     )
     raw = result.get("content") or ""
     parsed = _parse_visual_scenes_from_llm(raw)
@@ -1894,75 +1917,60 @@ def generate_visual_script(
     """
     try:
         llm_service = get_llm_service(db)
-        script_body = (request_data.script or "")[:12000].strip()
+        script_body = (request_data.script or "")[:_VISUAL_SCRIPT_MAX_INPUT_CHARS].strip()
         words = script_body.split()
         wc = len(words)
         if wc == 0:
             return VisualScriptResponse(scenes=[])
 
         target_scenes, est_min, est_sec = _visual_script_targets(wc)
+        n_chunks = max(1, math.ceil(target_scenes / float(_VISUAL_SCRIPT_SCENES_PER_LLM_CALL)))
+        word_counts = _distribute_int_across_chunks(wc, n_chunks)
+        scene_targets = _distribute_int_across_chunks(target_scenes, n_chunks)
+
         scenes: List[VisualSceneItem] = []
         last_raw = ""
         base_idx = 0
-
-        if target_scenes <= _VISUAL_SCRIPT_CHUNK_TARGET_MAX:
+        w_offset = 0
+        for ci in range(n_chunks):
+            wc_c = word_counts[ci] if ci < len(word_counts) else 0
+            t_c = scene_targets[ci] if ci < len(scene_targets) else 0
+            if wc_c < 1 or t_c < 1:
+                w_offset += wc_c
+                continue
+            chunk_words = words[w_offset : w_offset + wc_c]
+            w_offset += wc_c
+            script_chunk = " ".join(chunk_words)
+            est_min_c = wc_c / _VISUAL_SCRIPT_WPM
+            est_sec_c = est_min_c * 60.0
+            cum_words_before = w_offset - wc_c
+            voice_time_start_sec = (cum_words_before / _VISUAL_SCRIPT_WPM) * 60.0
+            accept = _visual_script_chunk_accept_factory(t_c)
             part, last_raw = _run_visual_script_llm_chunk(
                 llm_service,
                 str(current_user.id),
-                script_body,
-                target_scenes,
-                wc,
-                est_min,
-                est_sec,
+                script_chunk,
+                t_c,
+                wc_c,
+                est_min_c,
+                est_sec_c,
                 base_idx,
+                segment_index=ci,
+                n_segments=n_chunks,
+                voice_time_start_sec=voice_time_start_sec,
+                accept_llm_result=accept,
             )
             scenes.extend(part)
-            if _visual_scenes_degenerate(scenes, target_scenes):
-                retry_suffix = (
-                    f"CRITICAL: Output EXACTLY {target_scenes} scenes. Each row MUST have a DISTINCT "
-                    "scene_prompt_en, a DISTINCT video_prompt_en (motion/camera, not a copy of the image line), "
-                    "and a DISTINCT stock_video_query. Do NOT copy scene 1's prompts or stock phrase into scenes 2, 3, …"
-                )
-                part2, last_raw = _run_visual_script_llm_chunk(
-                    llm_service,
-                    str(current_user.id),
-                    script_body,
-                    target_scenes,
-                    wc,
-                    est_min,
-                    est_sec,
-                    base_idx,
-                    prompt_suffix=retry_suffix,
-                    temperature=0.55,
-                )
-                scenes = _pick_better_visual_scenes(scenes, part2, target_scenes)
-        else:
-            n_chunks = math.ceil(target_scenes / _VISUAL_SCRIPT_CHUNK_TARGET_MAX)
-            for ci in range(n_chunks):
-                w_start = (ci * wc) // n_chunks
-                w_end = wc if ci == n_chunks - 1 else ((ci + 1) * wc) // n_chunks
-                chunk_text = " ".join(words[w_start:w_end])
-                wc_c = w_end - w_start
-                if wc_c < 1:
-                    continue
-                est_min_c = wc_c / 155.0
-                est_sec_c = est_min_c * 60.0
-                base_t = target_scenes // n_chunks
-                rem = target_scenes % n_chunks
-                t_c = base_t + (1 if ci < rem else 0)
-                t_c = max(12, min(_VISUAL_SCRIPT_CHUNK_TARGET_MAX, t_c))
-                part, last_raw = _run_visual_script_llm_chunk(
-                    llm_service,
-                    str(current_user.id),
-                    chunk_text,
-                    t_c,
-                    wc_c,
-                    est_min_c,
-                    est_sec_c,
-                    base_idx,
-                )
-                scenes.extend(part)
-                base_idx += len(part)
+            base_idx += len(part)
+
+        if _visual_scenes_degenerate(scenes, target_scenes):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "Não foi possível gerar um guia visual completo com variedade suficiente entre cenas. "
+                    "Tente novamente em instantes ou ajuste o roteiro."
+                ),
+            )
 
         if not scenes and last_raw.strip():
             import logging
@@ -2134,11 +2142,16 @@ def get_generated_image(
     )
 
 
-def _execute_generate_image(user_id: str, request_data: GenerateImageRequest) -> GenerateImageResponse:
+def _execute_generate_image(db: Session, user_id: str, request_data: GenerateImageRequest) -> GenerateImageResponse:
     """
     Lógica de geração de imagem via Cloudflare. Usada pelo endpoint síncrono e pelo worker assíncrono.
     Levanta HTTPException em falha.
     """
+    if not get_effective_image_provider_cloudflare_enabled(db):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Geração de imagens (TubeQuant AI) está desativada pelo Admin.",
+        )
     if not (settings.cloudflare_image_worker_url or "").strip() or not (settings.cloudflare_image_worker_api_key or "").strip():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -2194,12 +2207,13 @@ def _execute_generate_image(user_id: str, request_data: GenerateImageRequest) ->
 def generate_image(
     request_data: GenerateImageRequest,
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
     Gera imagem a partir de um prompt usando o Cloudflare Image Worker (Workers AI).
     Se GENERATED_IMAGES_STORAGE_PATH estiver configurado, salva a imagem e retorna download_url.
     """
-    return _execute_generate_image(str(current_user.id), request_data)
+    return _execute_generate_image(db, str(current_user.id), request_data)
 
 
 def _thumbnail_visual_context_and_text(
@@ -2270,6 +2284,11 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
 
     # Etapa 2: gerar imagem
     if use_cloudflare:
+        if not get_effective_image_provider_cloudflare_enabled(db):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Geração de imagens (TubeQuant AI) está desativada pelo Admin.",
+            )
         if not (settings.cloudflare_image_worker_url or "").strip() or not (settings.cloudflare_image_worker_api_key or "").strip():
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -2305,7 +2324,9 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
             )
         except Exception:
             try:
-                image_url = apply_text_overlay_safe_zone(data_url, thumbnail_text, position_mode="top_left")
+                image_url = apply_text_overlay_safe_zone(
+                    data_url, thumbnail_text, position_mode="bottom_center"
+                )
             except ImageGenerationError:
                 image_url = data_url
             thumbnail_audit = None
@@ -2354,6 +2375,11 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"model_tier inválido: {raw_tier!r}. Use pro, cloudflare ou meta_ai.",
+        )
+    if not get_effective_image_provider_gemini_enabled(db):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Geração de imagens (Gemini Pro) está desativada pelo Admin.",
         )
     gemini_key = llm_service.get_user_gemini_api_key(user_id_str)
     if not gemini_key:
@@ -2415,7 +2441,7 @@ def _execute_generate_thumbnail(db: Session, user: User, request_data: Thumbnail
         except Exception:
             try:
                 image_url = apply_text_overlay_safe_zone(
-                    raw_data_url, thumbnail_text, position_mode="top_left"
+                    raw_data_url, thumbnail_text, position_mode="bottom_center"
                 )
             except ImageGenerationError:
                 pass
@@ -2843,7 +2869,7 @@ def _run_thumbnail_background(task_id: str, user_id: str, request_data_dict: Dic
                     "thumbnail_concept_used": visual_context.strip(),
                     "model_used": "Meta AI",
                     "tier_at_generation": "meta_ai",
-                    "thumbnail_audit": None,
+                    "niche": (request_data.niche or "").strip() or None,
                 },
             }
             db.commit()
@@ -2979,7 +3005,7 @@ def _run_image_background(task_id: str, user_id: str, request_data_dict: Dict[st
         db.commit()
 
         request_data = GenerateImageRequest(**request_data_dict)
-        result = _execute_generate_image(user_id, request_data)
+        result = _execute_generate_image(db, user_id, request_data)
 
         task.status = "completed"
         task.progress = 100
@@ -3049,14 +3075,38 @@ def get_thumbnail_quota(
     can_use_pro = plan in THUMBNAIL_PRO_PLANS
     llm_service = get_llm_service(db)
     has_gemini_key = bool(llm_service.get_user_gemini_api_key(user_id_str))
+    gemini_enabled = get_effective_image_provider_gemini_enabled(db)
     return {
         "free": {"used": 0, "limit": 0, "remaining": 0},
         "pro": {
             "used": pro_used,
             "limit": THUMBNAIL_QUOTA_PRO_PER_DAY,
             "remaining": THUMBNAIL_QUOTA_PRO_PER_DAY - pro_used,
-            "available": can_use_pro and has_gemini_key,
+            "available": gemini_enabled and can_use_pro and has_gemini_key,
         },
+    }
+
+
+@router.get("/image-providers")
+def get_image_providers(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Disponibilidade de provedores de imagem para UI (Kit Viral)."""
+    from app.api.meta_ai_kit import _meta_ai_kit_availability_payload
+
+    user_id_str = str(current_user.id)
+    llm_service = get_llm_service(db)
+    has_gemini_key = bool(llm_service.get_user_gemini_api_key(user_id_str))
+    plan = (current_user.subscription_plan or SubscriptionPlan.STARTER.value).lower()
+    can_use_pro = plan in THUMBNAIL_PRO_PLANS
+    gemini_enabled = get_effective_image_provider_gemini_enabled(db)
+    cloudflare_enabled = get_effective_image_provider_cloudflare_enabled(db)
+    meta = _meta_ai_kit_availability_payload(db)
+    return {
+        "cloudflare": {"enabled": cloudflare_enabled},
+        "pro": {"enabled": gemini_enabled, "available": gemini_enabled and can_use_pro and has_gemini_key},
+        "meta_ai": {"enabled": bool(meta.feature_enabled), "available": bool(meta.available), "erro_codigo": meta.erro_codigo},
     }
 
 
@@ -3406,43 +3456,26 @@ def generate_video_titles(
     """
     try:
         llm_service = get_llm_service(db)
-        
-        # Determinar idioma para o prompt
-        language_map = {
-            "pt-br": "português do Brasil",
-            "pt-pt": "português de Portugal", 
-            "en": "english",
-            "es": "español"
-        }
-        content_language = language_map.get(request_data.language or "pt-br", "português do Brasil")
-        
-        # Instrução de idioma baseada no selecionado
-        if request_data.language and request_data.language.startswith("pt"):
-            language_instruction = f"""
-            IMPORTANTE: Gere todo o conteúdo em {content_language}. 
-            Use termos e expressões naturais do idioma.
-            """
-        elif request_data.language == "es":
-            language_instruction = f"""
-            IMPORTANTE: Gere todo el contenido en {content_language}.
-            Use términos y expresiones naturales del idioma.
-            """
-        else:
-            language_instruction = f"""
-            IMPORTANT: Generate all content in {content_language}.
-            Use natural language terms and expressions.
-            """
-        
+        from app.api.script_locale_access import resolve_and_check_script_locale
+
+        eff_lang = resolve_and_check_script_locale(db, request_data.language, default="pt-BR")
+        language_instruction = build_script_language_instruction(eff_lang)
         niche_context = f"{request_data.niche}" + (f" / {request_data.subniche}" if request_data.subniche else "")
 
         title_modeling_block = ""
         if request_data.reference_video_title:
+            cross = cross_language_modeling_rules(
+                script_output_display_en(eff_lang),
+                request_data.niche,
+                request_data.subniche or "",
+            )
             title_modeling_block = f"""
         MODELAGEM DE TÍTULO ATIVADA:
         - Analise o gatilho mental do título original: "{request_data.reference_video_title}"
         - Identifique o tipo de gatilho (Curiosidade / Medo / Ganho / Autoridade / Contra-intuição)
         - Mantenha EXATAMENTE o mesmo tipo de gatilho, adaptado ao nicho "{request_data.niche}"
         - NÃO copie palavras do original; copie a estrutura psicológica
+        {cross}
         """
 
         prompt = f"""
@@ -3494,7 +3527,7 @@ def generate_video_titles(
                 "topic": request_data.topic,
                 "niche": request_data.niche,
                 "count_requested": request_data.count or 5,
-                "language": request_data.language or "pt-br",
+                "language": eff_lang,
                 "provider": result["provider"],
                 "model": result["model"],
                 "tokens_used": result["tokens_used"],
@@ -3504,6 +3537,8 @@ def generate_video_titles(
             }
         }
         
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -3521,6 +3556,9 @@ def generate_video_ideas(
     Gera ideias para vídeo usando LLM do usuário.
     """
     try:
+        from app.api.script_locale_access import resolve_and_check_script_locale
+
+        eff_lang = resolve_and_check_script_locale(db, request_data.language, default="pt-BR")
         result = generate_video_ideas_impl(
             db=db,
             user_id=str(current_user.id),
@@ -3528,12 +3566,14 @@ def generate_video_ideas(
             subniche=request_data.subniche,
             count=request_data.count or 5,
             content_type=request_data.content_type,
-            language=request_data.language or "pt-br",
+            language=eff_lang,
             provider=request_data.provider,
             model=request_data.model,
         )
         result["ideas"] = result["ideas"][: request_data.count or 5]
         return result
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -3552,7 +3592,8 @@ def _professional_script_prompt_extra(
     Instruções para roteiro profissional na geração (proporção por bloco, aderência ao nicho, fechamento sem repetir lista).
     Não substitui pós-processamento de rebalanceamento — orienta o modelo na origem.
     """
-    lang = (language or "pt-br").lower()
+    family = script_language_prompt_family(language)
+    display_target = script_output_display_en(language)
     n = (niche or "").strip() or "o nicho do usuário"
     sn = (subniche or "").strip() or "o subnicho do usuário"
 
@@ -3610,7 +3651,7 @@ def _professional_script_prompt_extra(
             "PROPORCIONES: gancho breve; desarrollo ligero; casi todo el contenido en [CONTEÚDO PRINCIPAL]; [FECHAMENTO] solo síntesis + CTA.",
         ]
 
-    if lang.startswith("pt"):
+    if family in ("pt-br", "pt-pt"):
         head = [
             "DISCIPLINA DE ROTEIRO PROFISSIONAL (qualidade na geração, sem inflar um único bloco):",
             f'- Exemplos, analogias e histórias devem fazer sentido em "{n}" / "{sn}".',
@@ -3619,7 +3660,7 @@ def _professional_script_prompt_extra(
             "- Texto puro para narração: sem markdown (**negrito**), sem # títulos.",
         ]
         return "\n".join(head + _budget_lines_pt()) + "\n\n"
-    if lang == "es":
+    if family == "es":
         head = [
             "GUION PROFESIONAL (calidad al generar, sin hinchar un solo bloque):",
             f'- Ejemplos y analogías deben encajar en "{n}" / "{sn}".',
@@ -3628,7 +3669,6 @@ def _professional_script_prompt_extra(
             "- Texto plano: sin markdown (**negrita**), sin títulos con #.",
         ]
         return "\n".join(head + _budget_lines_es()) + "\n\n"
-    # en e default
     head = [
         "PROFESSIONAL SCRIPT DISCIPLINE (quality at generation—do not stuff one section with everything):",
         f'- Examples and metaphors MUST fit "{n}" / "{sn}".',
@@ -3636,7 +3676,13 @@ def _professional_script_prompt_extra(
         "- Do not invent unrelated industries to pad the script.",
         "- Plain narration text only: no markdown (**bold**), no # headings.",
     ]
-    return "\n".join(head + _budget_lines_en()) + "\n\n"
+    if family == "generic":
+        head.append(
+            f"- LANGUAGE LOCK: every narration line must be in {display_target} under the structural markers; "
+            "the markers [GANCHO]/[DESENVOLVIMENTO]/… are labels only."
+        )
+    out = "\n".join(head + _budget_lines_en()) + "\n\n"
+    return out
 
 
 def _build_modeling_block(
@@ -3644,6 +3690,8 @@ def _build_modeling_block(
     hook_style: Optional[str],
     niche: str = "",
     subniche: str = "",
+    *,
+    output_language_display_en: Optional[str] = None,
 ) -> str:
     """Monta o bloco de instrução de modelagem para injetar no prompt quando há vídeo de referência."""
     if not reference_video_title:
@@ -3659,6 +3707,9 @@ def _build_modeling_block(
             f'\n- Analogias e exemplos devem soar naturais em "{niche.strip()}" / "{subniche.strip()}". '
             "Evite metáforas de aviação ou setores que não combinem com esse nicho.\n"
         )
+    cross = ""
+    if output_language_display_en:
+        cross = "\n" + cross_language_modeling_rules(output_language_display_en, niche, subniche) + "\n"
     return f"""
 MODO DE MODELAGEM ATIVADO:
 Você é um Roteirista Sênior com foco em retenção extrema.
@@ -3666,7 +3717,7 @@ Sua tarefa: MODELAR o vídeo de sucesso "{reference_video_title}".
 - NÃO copie o conteúdo; copie a ESPINHA DORSAL (como o criador organiza as informações).
 - Mantenha o Gatilho Mental do título original (Curiosidade, Medo, Ganho, Autoridade).{hook_instruction}
 - Use PUNCHLINE (quebra de padrão ou curiosidade) a cada ~30 segundos.
-- O CTA final deve criar loop para o próximo vídeo.{niche_line}
+- O CTA final deve criar loop para o próximo vídeo.{niche_line}{cross}
 """
 
 
@@ -3679,7 +3730,7 @@ def generate_script_impl(
     idea_description: Optional[str] = None,
     duration_minutes: int = 10,
     style: str = "educational",
-    language: str = "pt-br",
+    language: str = "pt-BR",
     provider: Optional[str] = None,
     model: Optional[str] = None,
     reference_video_title: Optional[str] = None,
@@ -3695,30 +3746,19 @@ def generate_script_impl(
     Quando reference_video_title é fornecido, ativa o modo de modelagem estrutural.
     Retorna {"script": str, "metadata": {...}}.
     """
+    from app.api.script_locale_access import resolve_and_check_script_locale
+
     llm_service = get_llm_service(db)
-    language_map = {
-        "pt-br": "português do Brasil",
-        "pt-pt": "português de Portugal",
-        "en": "english",
-        "es": "español",
-    }
-    content_language = language_map.get(language or "pt-br", "português do Brasil")
-    if language and language.startswith("pt"):
-        language_instruction = f"IMPORTANTE: Gere todo o conteúdo em {content_language}. Use termos e expressões naturais do idioma."
-    elif language == "es":
-        language_instruction = f"IMPORTANTE: Gere todo el contenido en {content_language}. Use términos y expresiones naturales del idioma."
-    else:
-        language_instruction = (
-            "You are a Native US Ghostwriter. Translate the essence of the modeled video into fluent, dynamic English focused on retention.\n"
-            "RULES:\n"
-            "1. Use natural expressions: 'Here's the kicker', 'Game changer', 'The catch is'.\n"
-            "2. Adapt cultural references for an American audience.\n"
-            "3. Format the script to be read by AI voice tools (ElevenLabs, Play.ht).\n"
-            "IMPORTANT: Generate all content in English (US). Use natural language terms and expressions."
-        )
+    language = resolve_and_check_script_locale(db, language, default="pt-BR")
+    language_instruction = build_script_language_instruction(language)
+    _out_display = script_output_display_en(language)
 
     modeling_block = _build_modeling_block(
-        reference_video_title, hook_style, niche=niche, subniche=subniche
+        reference_video_title,
+        hook_style,
+        niche=niche,
+        subniche=subniche,
+        output_language_display_en=_out_display,
     )
     hook_template = HOOK_TEMPLATES.get(hook_style or "beneficio", "")
 
@@ -3740,7 +3780,7 @@ def generate_script_impl(
         word_limit_instruction = f"LIMITE MÁXIMO DE PALAVRAS: {max_words}. NÃO ULTRAPASSE ESTE LIMITE. Seja conciso e direto.\n"
 
     professional_extra = _professional_script_prompt_extra(
-        language=language or "pt-br",
+        language=language,
         niche=niche,
         subniche=subniche,
         max_words=max_words,
@@ -3768,9 +3808,17 @@ def generate_script_impl(
         f"[DESENVOLVIMENTO]\n(contexto e credibilidade — ~60s. Onde o espectador sofre hoje? Sem enumerar todos os itens; isso fica no bloco principal.)\n\n"
         f"[CONTEÚDO PRINCIPAL]\n({content_instruction})\n\n"
         f"[FECHAMENTO]\n(síntese breve + CTA com loop. NÃO repita a lista completa do conteúdo principal nem reenumere todos os itens.)\n\n"
+        "CRÍTICO: cada bloco deve ter texto de narração real e substancial. "
+        "É inválido deixar [DESENVOLVIMENTO], [CONTEÚDO PRINCIPAL] ou [FECHAMENTO] vazios ou só com espaços.\n"
+        "Use só estes quatro rótulos em português, grafia fixa: não inventes [DESENVOLOPPEMENT], [FERMETURE], "
+        "[DESENVOLVEMENT] nem um segundo [DESENVOLVIMENTO] vazio.\n"
         f"Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frases) para narração.\n"
     )
     script_max_tokens = max(2000, list_count * 300) if list_count >= 4 else 2000
+    if max_words:
+        script_max_tokens = max(script_max_tokens, min(12000, int(max_words * 2.8) + 1000))
+    # Pavimento baixo: Gemini (thinking) + línguas aglutinantes cortavam só no [GANCHO].
+    script_max_tokens = max(script_max_tokens, 4096)
 
     allow_rp = subscription_allows_platform_script_runpod(subscription_plan)
     if use_platform_runpod:
@@ -3797,7 +3845,124 @@ def generate_script_impl(
         use_platform_runpod=bool(use_platform_runpod),
         allow_platform_runpod=allow_rp,
     )
-    raw_script = result["content"] or ""
+    raw_script = _normalize_script_text_for_markers(
+        normalize_typo_marked_script_markers((result.get("content") or "").strip())
+    )
+    script_completion_retries = 0
+    max_completion_rounds = 2
+    for _completion_round in range(max_completion_rounds):
+        need_rest = _marked_script_needs_completion_attempt(raw_script, max_words)
+        need_hook = _marked_gancho_truncated(raw_script)
+        if not need_rest and not need_hook:
+            break
+        comp_max = min(
+            16384,
+            max(script_max_tokens, int((max_words or 800) * 3.2) + 2000),
+        )
+        comp_prompt = _build_marked_script_completion_prompt(
+            language_instruction=language_instruction,
+            modeling_block=modeling_block,
+            word_limit_instruction=word_limit_instruction,
+            professional_extra=professional_extra,
+            niche=niche,
+            subniche=subniche,
+            topic=topic,
+            idea_description=idea_description,
+            duration_minutes=duration_minutes,
+            style=style,
+            hook_style=hook_style,
+            raw_incomplete=raw_script,
+            max_words=max_words,
+            gancho_truncated=need_hook,
+            body_sections_empty=need_rest,
+        )
+        try:
+            result2 = llm_service.generate_content(
+                user_id=user_id,
+                prompt=comp_prompt,
+                request_type="script_generation",
+                max_tokens=comp_max,
+                temperature=0.62 if _completion_round == 0 else 0.58,
+                provider=provider,
+                model=model,
+                preferred_llm_config_id=(None if use_platform_runpod else llm_config_id),
+                use_platform_runpod=bool(use_platform_runpod),
+                allow_platform_runpod=allow_rp,
+            )
+            raw2 = (result2.get("content") or "").strip()
+            if raw2:
+                raw_script = _merge_marked_sections_from_completion(raw_script, raw2)
+                script_completion_retries += 1
+                result["tokens_used"] = int(result.get("tokens_used") or 0) + int(
+                    result2.get("tokens_used") or 0
+                )
+                if result2.get("cost_usd") is not None and result.get("cost_usd") is not None:
+                    try:
+                        result["cost_usd"] = float(result["cost_usd"]) + float(result2["cost_usd"])
+                    except (TypeError, ValueError):
+                        pass
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "script completion retry failed (keeping current LLM output)",
+                exc_info=True,
+            )
+            break
+
+    # Fallback: muitos modelos só devolvem [GANCHO] + marcadores vazios — gera só os 3 blocos do corpo.
+    if _marked_script_needs_completion_attempt(raw_script, max_words) or _marked_gancho_truncated(
+        raw_script
+    ):
+        bodies_fb = _parse_marked_script_bodies(raw_script)
+        gancho_fb = (bodies_fb.get("[GANCHO]") or "").strip()
+        if gancho_fb:
+            solo_prompt = _build_standalone_body_sections_prompt(
+                language_instruction=language_instruction,
+                modeling_block=modeling_block,
+                niche=niche,
+                subniche=subniche,
+                topic=topic,
+                idea_description=idea_description,
+                max_words=max_words,
+                gancho_reference=gancho_fb,
+            )
+            solo_max = min(16384, max(6000, int((max_words or 800) * 3.5) + 2500))
+            try:
+                result_solo = llm_service.generate_content(
+                    user_id=user_id,
+                    prompt=solo_prompt,
+                    request_type="script_generation",
+                    max_tokens=solo_max,
+                    temperature=0.52,
+                    provider=provider,
+                    model=model,
+                    preferred_llm_config_id=(None if use_platform_runpod else llm_config_id),
+                    use_platform_runpod=bool(use_platform_runpod),
+                    allow_platform_runpod=allow_rp,
+                )
+                raw_solo = _normalize_script_text_for_markers(
+                    normalize_typo_marked_script_markers((result_solo.get("content") or "").strip())
+                )
+                if raw_solo:
+                    raw_script = _merge_marked_sections_from_completion(raw_script, raw_solo)
+                    script_completion_retries += 1
+                    result["tokens_used"] = int(result.get("tokens_used") or 0) + int(
+                        result_solo.get("tokens_used") or 0
+                    )
+                    if result_solo.get("cost_usd") is not None and result.get("cost_usd") is not None:
+                        try:
+                            result["cost_usd"] = float(result["cost_usd"]) + float(result_solo["cost_usd"])
+                        except (TypeError, ValueError):
+                            pass
+            except Exception:
+                import logging
+
+                logging.getLogger(__name__).warning(
+                    "standalone body-section generation failed",
+                    exc_info=True,
+                )
+
     narration_ready_text = get_clean_narration_text(raw_script)
 
     word_count = len(narration_ready_text.split())
@@ -3825,6 +3990,7 @@ def generate_script_impl(
             "exceeded_limit": exceeded_limit,
             "script_pipeline": "single_call",
             "use_platform_runpod": bool(use_platform_runpod),
+            "script_completion_retries": script_completion_retries,
         },
     }
 
@@ -3888,6 +4054,282 @@ def _rebuild_marked_script_from_bodies(bodies: dict[str, str]) -> str:
     return "\n\n".join(chunks).strip()
 
 
+def _parse_marked_script_bodies(text: str) -> dict[str, str]:
+    """Extrai corpos por marcador [GANCHO]…[FECHAMENTO] (mesma lógica que enforce_max_words)."""
+    bodies: dict[str, str] = {m: "" for m in _MARKERS_ORDER}
+    t = (text or "").strip()
+    if not t or "[GANCHO]" not in t.upper():
+        return bodies
+    parts = _MARKED_SCRIPT_SPLIT_RE.split(t)
+    prefix = (parts[0] or "").strip()
+    ordered: List[tuple[str, str]] = []
+    i = 1
+    while i < len(parts):
+        raw_label = parts[i]
+        canon = _canon_script_block_marker(raw_label)
+        body = (parts[i + 1] if i + 1 < len(parts) else "").strip()
+        if canon:
+            ordered.append((canon, body))
+        i += 2
+
+    if prefix and ordered:
+        mk0, bd0 = ordered[0]
+        ordered[0] = (mk0, (prefix + "\n\n" + bd0).strip() if bd0 else prefix)
+
+    if not ordered:
+        return bodies
+
+    for mk, bd in ordered:
+        if mk in bodies:
+            if bodies[mk]:
+                bodies[mk] = (bodies[mk] + "\n\n" + bd).strip()
+            else:
+                bodies[mk] = bd
+    return bodies
+
+
+_DUP_DESENV_EMPTY = re.compile(
+    r"(\[DESENVOLVIMENTO\])([\s\S]*?)(\n\s*\[DESENVOLVIMENTO\]\s*\n\s*)"
+    r"(?=\[(?:CONTEÚDO|CONTEUDO)\s+PRINCIPAL\])",
+    re.I,
+)
+
+
+def _normalize_script_text_for_markers(text: str) -> str:
+    """NFKC + quebras consistentes (parse não falha por \r ou Unicode compat)."""
+    t = unicodedata.normalize("NFKC", text or "")
+    return t.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def normalize_typo_marked_script_markers(text: str) -> str:
+    """
+    Corrige marcadores mal escritos pelo LLM (ex.: francês DESENVOLVEMENT em vez de DESENVOLVIMENTO).
+    Remove [DESENVOLVIMENTO] duplicado quando o modelo repete o marcador com bloco vazio.
+    Transforma [FECHEMENT]/[FERMETURE] (typo FECHAMENTO) num marcador de secção.
+    """
+    t = text or ""
+    # Gemini inventa grafias FR próximas de «développement» / «fermeture»
+    t = re.sub(r"\[DESENVOLOPPEMENT\]", "[DESENVOLVIMENTO]", t, flags=re.I)
+    t = re.sub(r"\[DESENVOLOPEMENT\]", "[DESENVOLVIMENTO]", t, flags=re.I)
+    t = re.sub(r"\[DESENVOLVEMENT\]", "[DESENVOLVIMENTO]", t, flags=re.I)
+    t = re.sub(r"\[DESENVOLVEMEMT\]", "[DESENVOLVIMENTO]", t, flags=re.I)
+    while True:
+        new_t = _DUP_DESENV_EMPTY.sub(lambda m: m.group(1) + m.group(2), t)
+        if new_t == t:
+            break
+        t = new_t
+    t = re.sub(r"\s*\[FECHEMENT\]\s*", "\n\n[FECHAMENTO]\n", t)
+    t = re.sub(r"\s*\[FERMETURE\]\s*", "\n\n[FECHAMENTO]\n", t)
+    _dup_fe = re.compile(r"\n\s*\[FECHAMENTO\]\s*\n\s*\[FECHAMENTO\]", re.I)
+    while _dup_fe.search(t):
+        t = _dup_fe.sub("\n[FECHAMENTO]", t)
+    return t
+
+
+def _gancho_body_looks_truncated(body: str) -> bool:
+    """Heurística: resposta cortada no meio (vírgula + letra, sem ponto final, verbo a meio)."""
+    b = (body or "").strip()
+    if len(b) < 20:
+        return False
+    if re.search(r",\s+[a-zà-ëì-ÿÀ-Ÿ]{1,3}\s*$", b):
+        return True
+    words = b.split()
+    if len(words) >= 12 and words[-1].isalpha() and len(words[-1]) <= 2:
+        return True
+    # Texto longo que termina em letra sem . ! ? (ex.: "... On va décortiquer" — corte de output)
+    strip_b = b.rstrip(' "\'»«')
+    if len(strip_b) > 88 and strip_b[-1].isalpha():
+        if not re.search(r"[.!?…]['\"]?\s*$", strip_b):
+            return True
+    return False
+
+
+def _marked_gancho_truncated(script: str) -> bool:
+    if "[GANCHO]" not in (script or "").upper():
+        return False
+    bodies = _parse_marked_script_bodies(script)
+    return _gancho_body_looks_truncated(bodies.get("[GANCHO]") or "")
+
+
+_RX_CONTE_MARKER = r"\[(?:CONTEÚDO|CONTEUDO)\s+PRINCIPAL\]"
+
+
+def _regex_tail_word_count(script: str) -> Optional[int]:
+    """
+    Conta palavras nos blocos após [GANCHO] por regex (robusto se o parser por split falhar).
+    Devolve None se os marcadores essenciais não aparecem no formato esperado.
+    """
+    s = script or ""
+    if "[GANCHO]" not in s.upper():
+        return None
+    if "[DESENVOLVIMENTO]" not in s.upper():
+        return None
+    dev_m = re.search(
+        rf"\[DESENVOLVIMENTO\]\s*([\s\S]*?)(?={_RX_CONTE_MARKER})",
+        s,
+        re.I,
+    )
+    main_m = re.search(
+        rf"{_RX_CONTE_MARKER}\s*([\s\S]*?)(?=\[FECHAMENTO\])",
+        s,
+        re.I,
+    )
+    fech_m = re.search(r"\[FECHAMENTO\]\s*([\s\S]*)", s, re.I)
+    if not dev_m or not main_m:
+        return None
+    wd = len(dev_m.group(1).split())
+    wm = len(main_m.group(1).split())
+    wf = len((fech_m.group(1) if fech_m else "").split())
+    return wd + wm + wf
+
+
+def _marked_script_needs_completion_attempt(script: str, max_words: Optional[int]) -> bool:
+    """True quando há gancho mas o resto do roteiro está anemicamente vazio (ex.: só [GANCHO] preenchido)."""
+    if "[GANCHO]" not in (script or "").upper():
+        return False
+    tw = _regex_tail_word_count(script)
+    if tw is not None and tw < 28:
+        return True
+    bodies = _parse_marked_script_bodies(script)
+    gancho_w = len((bodies.get("[GANCHO]") or "").split())
+    rest_w = sum(
+        len((bodies.get(m) or "").split())
+        for m in ("[DESENVOLVIMENTO]", "[CONTEÚDO PRINCIPAL]", "[FECHAMENTO]")
+    )
+    # Substantivo gancho existente + cauda vazia (parser)
+    if gancho_w >= 8 and rest_w == 0:
+        return True
+    if gancho_w < 5:
+        return False
+    if rest_w == 0:
+        return True
+    if max_words and max_words >= 300:
+        min_rest = max(45, int(max_words * 0.08))
+        return rest_w < min_rest
+    return False
+
+
+def _pick_gancho_merge(original: str, completion: str) -> str:
+    """Prefere o gancho da continuação se o original estiver truncado ou claramente mais curto."""
+    bo_g = (original or "").strip()
+    bc_g = (completion or "").strip()
+    if not bc_g:
+        return bo_g
+    if not bo_g:
+        return bc_g
+    if _gancho_body_looks_truncated(bo_g):
+        return bc_g
+    if len(bc_g.split()) > len(bo_g.split()) + 8:
+        return bc_g
+    return bo_g
+
+
+def _merge_marked_sections_from_completion(original: str, completion: str) -> str:
+    """Preenche blocos vazios; substitui [GANCHO] se a continuação corrige truncagem ou é substancialmente maior."""
+    bo = _parse_marked_script_bodies(original)
+    bc = _parse_marked_script_bodies(completion)
+    out = dict(bo)
+    out["[GANCHO]"] = _pick_gancho_merge(bo.get("[GANCHO]") or "", bc.get("[GANCHO]") or "")
+    for mk in ("[DESENVOLVIMENTO]", "[CONTEÚDO PRINCIPAL]", "[FECHAMENTO]"):
+        o_txt = (bo.get(mk) or "").strip()
+        c_txt = (bc.get(mk) or "").strip()
+        if len(c_txt.split()) > len(o_txt.split()):
+            out[mk] = c_txt
+    return _rebuild_marked_script_from_bodies(out)
+
+
+def _build_standalone_body_sections_prompt(
+    *,
+    language_instruction: str,
+    modeling_block: str,
+    niche: str,
+    subniche: str,
+    topic: Optional[str],
+    idea_description: Optional[str],
+    max_words: Optional[int],
+    gancho_reference: str,
+) -> str:
+    """Prompt curto: só [DESENVOLVIMENTO]+[CONTEÚDO PRINCIPAL]+[FECHAMENTO] (evita modelo gastar tokens no gancho)."""
+    mw = max_words or 800
+    body_budget = max(int(mw * 0.88), mw - 60)
+    return (
+        f"{language_instruction}\n\n"
+        + (f"{modeling_block}\n\n" if modeling_block else "")
+        + "SAÍDA OBRIGATÓRIA: escreve APENAS estes três blocos (marcadores exatamente assim), "
+        "sem repetir [GANCHO], sem introdução, sem markdown:\n\n"
+        "[DESENVOLVIMENTO]\n"
+        "(contexto e credibilidade — várias frases completas)\n\n"
+        "[CONTEÚDO PRINCIPAL]\n"
+        "(substância principal do vídeo — a maior parte das palavras)\n\n"
+        "[FECHAMENTO]\n"
+        "(síntese curta + CTA).\n\n"
+        f"NICHO: {niche} / {subniche}\n"
+        f"TÍTULO/TEMA: {topic or '—'}\n"
+        f"DESCRIÇÃO: {idea_description or '—'}\n"
+        f"Meta ~{body_budget} palavras no conjunto dos três blocos.\n\n"
+        "CONTEXTO DO GANCHO JÁ GRAVADO (continua a partir daqui tematicamente; não copies nem repetas):\n---\n"
+        f"{gancho_reference}\n---\n"
+    )
+
+
+def _build_marked_script_completion_prompt(
+    *,
+    language_instruction: str,
+    modeling_block: str,
+    word_limit_instruction: str,
+    professional_extra: str,
+    niche: str,
+    subniche: str,
+    topic: Optional[str],
+    idea_description: Optional[str],
+    duration_minutes: int,
+    style: str,
+    hook_style: Optional[str],
+    raw_incomplete: str,
+    max_words: Optional[int],
+    gancho_truncated: bool = False,
+    body_sections_empty: bool = False,
+) -> str:
+    mw = max_words or 800
+    hook_template = HOOK_TEMPLATES.get(hook_style or "beneficio", "")
+    defect_line = ""
+    if body_sections_empty and gancho_truncated:
+        defect_line = (
+            "CORREÇÃO OBRIGATÓRIA: [GANCHO] está INCOMPLETO (cortado) e "
+            "[DESENVOLVIMENTO]/[CONTEÚDO PRINCIPAL]/[FECHAMENTO] estão vazios — reescreve o [GANCHO] "
+            "inteiro com frases completas e preenche os outros três blocos.\n"
+        )
+    elif gancho_truncated:
+        defect_line = (
+            "CORREÇÃO OBRIGATÓRIA: o [GANCHO] acaba no meio de uma ideia ou palavra — "
+            "reescreve-o como gancho COMPLETO (frases fechadas); mantém ou melhora o resto dos blocos.\n"
+        )
+    elif body_sections_empty:
+        defect_line = (
+            "CORREÇÃO OBRIGATÓRIA: só existia texto em [GANCHO]; "
+            "[DESENVOLVIMENTO], [CONTEÚDO PRINCIPAL] e [FECHAMENTO] estavam vazios — isso é INVÁLIDO.\n"
+        )
+    return (
+        f"{language_instruction}\n\n"
+        f"{RETENTION_COPYWRITER_RULES}\n"
+        + (f"{modeling_block}\n" if modeling_block else "")
+        + f"{word_limit_instruction}"
+        + professional_extra
+        + defect_line
+        + "Use sempre os marcadores em português exatamente: "
+        "[GANCHO] [DESENVOLVIMENTO] [CONTEÚDO PRINCIPAL] [FECHAMENTO]. "
+        "Não inventes grafias alternativas (ex.: DESENVOLVEMENT).\n"
+        f"ESTILO DE GANCHO (referência): {hook_style or 'beneficio'}. Template: {hook_template}\n"
+        f"NICHO: {niche} / {subniche}. Duração: {duration_minutes} min. Estilo: {style}\n"
+        f"Título/tema: {topic or '—'}\nDescrição: {idea_description or '—'}\n\n"
+        "TAREFA: devolve o roteiro COMPLETO com os quatro blocos preenchidos com narração real. "
+        "Se o [GANCHO] abaixo estiver cortado, substitui-o por uma versão integral. "
+        f"Meta total ~{mw} palavras (maior peso em [CONTEÚDO PRINCIPAL]).\n\n"
+        "Roteiro a corrigir / completar:\n---\n"
+        f"{raw_incomplete}\n---\n"
+    )
+
+
 def enforce_max_words_preserving_script_markers(text: str, max_words: Optional[int]) -> str:
     """
     Aplica limite de palavras sem cortar com split() global no texto inteiro.
@@ -3906,33 +4348,10 @@ def enforce_max_words_preserving_script_markers(text: str, max_words: Optional[i
             return t
         return " ".join(words[:max_words]).strip()
 
-    parts = _MARKED_SCRIPT_SPLIT_RE.split(t)
-    prefix = (parts[0] or "").strip()
-    ordered: List[tuple[str, str]] = []
-    i = 1
-    while i < len(parts):
-        raw_label = parts[i]
-        canon = _canon_script_block_marker(raw_label)
-        body = (parts[i + 1] if i + 1 < len(parts) else "").strip()
-        if canon:
-            ordered.append((canon, body))
-        i += 2
-
-    if prefix and ordered:
-        mk0, bd0 = ordered[0]
-        ordered[0] = (mk0, (prefix + "\n\n" + bd0).strip() if bd0 else prefix)
-
-    if not ordered:
+    bodies = _parse_marked_script_bodies(t)
+    if sum(len((bodies[m] or "").split()) for m in _MARKERS_ORDER) == 0:
         words = t.split()
         return t if len(words) <= max_words else " ".join(words[:max_words]).strip()
-
-    bodies: dict[str, str] = {m: "" for m in _MARKERS_ORDER}
-    for mk, bd in ordered:
-        if mk in bodies:
-            if bodies[mk]:
-                bodies[mk] = (bodies[mk] + "\n\n" + bd).strip()
-            else:
-                bodies[mk] = bd
 
     def _count_total() -> int:
         return sum(len((bodies[m] or "").split()) for m in _MARKERS_ORDER)

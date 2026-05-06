@@ -1,0 +1,86 @@
+{
+  "common": {
+    "backToHome": "Back to home"
+  },
+  "pages": {
+    "about": {
+      "metaTitle": "About us | TubeQuant",
+      "metaDescription": "Learn about TubeQuant: smart YouTube channel analytics for creators and teams.",
+      "title": "About us",
+      "paragraphs": [
+        "TubeQuant exists to help creators and teams understand metrics, niches, and growth opportunities on YouTube with clear, actionable data.",
+        "We combine analytics tools, estimates, and workflows built for people who publish at scale—from newcomers to established channels.",
+        "We ship improvements continuously; what’s new shows up in the product first, and on this page when it makes sense."
+      ]
+    },
+    "blog": {
+      "metaTitle": "Blog | TubeQuant",
+      "metaDescription": "Articles and updates on YouTube growth and TubeQuant.",
+      "title": "Blog",
+      "paragraphs": [
+        "We’ll publish articles on channel strategy, data analysis, use cases, and product updates soon.",
+        "In the meantime, explore the landing page for features and pricing, or sign in to use the tools day to day."
+      ]
+    },
+    "careers": {
+      "metaTitle": "Careers | TubeQuant",
+      "metaDescription": "Work at TubeQuant. Jobs and culture.",
+      "title": "Careers",
+      "paragraphs": [
+        "We’re building the team that will scale TubeQuant with our users. If you care about product, data, and creators, there may be a place for you.",
+        "There are no open roles listed here right now. When we open hiring, we’ll post details on this page and our official channels.",
+        "For general interest, email contato@tubequant.com with subject “Careers” and a short introduction."
+      ]
+    },
+    "contact": {
+      "metaTitle": "Contact | TubeQuant",
+      "metaDescription": "Contact TubeQuant: support, partnerships, and general questions.",
+      "title": "Contact",
+      "paragraphs": [
+        "Reach us at contato@tubequant.com. We’ll reply when we can on business days.",
+        "For billing, account, or dashboard issues, include your account email and screenshots if helpful.",
+        "Business address: São Paulo, SP — Brazil."
+      ]
+    },
+    "docs": {
+      "metaTitle": "Documentation | TubeQuant",
+      "metaDescription": "TubeQuant documentation and API reference.",
+      "title": "Documentation",
+      "paragraphs": [
+        "API documentation is available at /api/docs when the backend is served on the same origin as the site.",
+        "In the web app, many areas include inline help; the in-dashboard Help center (/dashboard/help) gathers usage guides.",
+        "If anything is unclear, email contato@tubequant.com with subject “Documentation”."
+      ]
+    },
+    "tutorials": {
+      "metaTitle": "Tutorials | TubeQuant",
+      "metaDescription": "Video tutorials and step-by-step guides for TubeQuant.",
+      "title": "Tutorials",
+      "paragraphs": [
+        "We’re producing guided tutorials for the main parts of the platform.",
+        "For now, use the Help center inside the app at /dashboard/help—organized explanations and shortcuts by topic.",
+        "New video materials will be announced in-product and on social when ready."
+      ]
+    },
+    "webinars": {
+      "metaTitle": "Webinars | TubeQuant",
+      "metaDescription": "Live webinars and events from TubeQuant.",
+      "title": "Webinars",
+      "paragraphs": [
+        "We’ll host live sessions to showcase features, answer questions, and discuss channel growth.",
+        "Nothing is scheduled right now. When there is, we’ll share the date and link via email and social media.",
+        "Suggest a topic by writing to contato@tubequant.com with subject “Webinars”."
+      ]
+    },
+    "community": {
+      "metaTitle": "Community | TubeQuant",
+      "metaDescription": "TubeQuant community: social channels for creators.",
+      "title": "Community",
+      "paragraphs": [
+        "Follow updates on TubeQuant’s official social channels (links in the homepage footer).",
+        "A dedicated Discord or group may launch later—we’ll announce it here and in the product.",
+        "For partnerships or press, use contato@tubequant.com."
+      ]
+    }
+  }
+}

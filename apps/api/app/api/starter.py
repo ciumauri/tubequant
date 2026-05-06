@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 logger = logging.getLogger(__name__)
 
 from app.api.dependencies import get_current_user
+from app.api.script_locale_access import resolve_and_check_script_locale
 from app.models.user import User
 from app.schemas.starter import (
     NicheWithScore, SubnicheWithScore, VideoFormat,
@@ -16,13 +17,14 @@ from app.schemas.starter import (
     ContentPlanGenerationRequest, ContentPlanGenerationResponse,
     ContentPlanStatusResponse,
     ProgressUpdateRequest, ProgressUpdateResponse,
-    NichesResponse, SubnichesResponse, VideoFormatsResponse, ContentPlansResponse,
+    NichesResponse, NicheMatchFromSignalsRequest, NicheMatchFromSignalsResponse,
+    SubnichesResponse, VideoFormatsResponse, ContentPlansResponse,
     NicheExampleChannelsResponse,
     NicheIntelligenceResponse,
     NicheRpmBenchmarkResponse,
     NicheScoreResponse, TopOutlierVideo, TopOutliersResponse,
     LaunchRoadmapResponse, LaunchRoadmapUpdateRequest, LaunchStateNicheRequest,
-    LaunchCreateRequest, LaunchListItem, LaunchesListResponse,
+    LaunchCreateRequest, LaunchBootstrapFromChannelRequest, LaunchListItem, LaunchesListResponse,
     ChannelConfigChecklistResponse,
     VideoIdeaResponse, VideoIdeaGenerateRequest, VideoIdeaGenerateResponse, VideoIdeaSelectionUpdate,
     PlanDayUpdateRequest,
@@ -73,6 +75,18 @@ from sqlalchemy.orm import Session
 router = APIRouter(prefix="/api/starter", tags=["starter"])
 
 
+@router.get("/script-locales")
+def get_script_locales(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Idiomas habilitados para roteiro/canal (globais + filtro do admin)."""
+    _ = current_user
+    from app.services.platform_settings_service import get_effective_script_locale_catalog
+
+    return {"locales": get_effective_script_locale_catalog(db)}
+
+
 @router.get("/niches", response_model=NichesResponse)
 def get_niches(
     limit: int = Query(20, ge=1, le=200),
@@ -90,6 +104,76 @@ def get_niches(
     """
     use_case = GetNicheRankingUseCase(db)
     return use_case.execute(limit=limit, sort_by=sort_by, order=order)
+
+
+@router.post("/niches/match-from-signals", response_model=NicheMatchFromSignalsResponse)
+def match_niche_from_signals(
+    body: NicheMatchFromSignalsRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Sugere nicho e opcionalmente subnicho comparando título do canal, pilares e títulos de vídeos
+    contra **todo** o catálogo (nomes e descrições), com similaridade lexical genérica (tokens + trigramas).
+    Se não houver relação textual, usa o nicho com maior score de oportunidade (`opportunity_fallback`).
+    """
+    from app.services.niche_match_signals import match_niche_subniche_from_signals
+    from app.services.niche_match_llm_refine import refine_niche_match_with_llm
+
+    topics = [(x or "").strip() for x in getattr(body, "topic_categories", []) if (x or "").strip()]
+    pillars = [(x or "").strip() for x in body.pillar_labels if (x or "").strip()]
+    titles = [(x or "").strip() for x in body.sample_titles if (x or "").strip()]
+    descriptions = [(x or "").strip() for x in getattr(body, "sample_descriptions", []) if (x or "").strip()]
+
+    out = match_niche_subniche_from_signals(
+        db,
+        channel_title=(body.channel_title or "").strip(),
+        channel_description=(getattr(body, "channel_description", "") or "").strip(),
+        topic_categories=topics,
+        pillar_labels=pillars,
+        sample_titles=titles,
+        sample_descriptions=descriptions,
+        extra_primary_labels=None,
+    )
+    if not out:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="É preciso pelo menos título do canal, pilares ou títulos de vídeo para sugerir nicho.",
+        )
+
+    out, refined = refine_niche_match_with_llm(
+        db,
+        str(current_user.id),
+        channel_title=(body.channel_title or "").strip(),
+        channel_description=(getattr(body, "channel_description", "") or "").strip(),
+        topic_categories=topics,
+        pillar_labels=pillars,
+        sample_titles=titles,
+        sample_descriptions=descriptions,
+        extra_primary_labels=None,
+        out=out,
+        candidate_limit=18,
+        # Mesmo pipeline que bootstrap-from-channel: lexical sozinho erra (PT vs catálogo EN);
+        # LLM escolhe entre candidatos do catálogo.
+        prefer_llm=True,
+    )
+
+    out["refined_by_llm"] = refined
+    c_raw = out.get("confidence", 0.0)
+    if isinstance(c_raw, (int, float)):
+        out["confidence"] = float(c_raw)
+    elif isinstance(c_raw, dict):
+        v = c_raw.get("parsedValue", c_raw.get("source", 0))
+        try:
+            out["confidence"] = float(v) if v is not None else 0.0
+        except (TypeError, ValueError):
+            out["confidence"] = 0.0
+    else:
+        try:
+            out["confidence"] = float(c_raw)
+        except (TypeError, ValueError):
+            out["confidence"] = 0.0
+    return NicheMatchFromSignalsResponse(**out)
 
 
 @router.get("/niches/example-channels", response_model=NicheExampleChannelsResponse)
@@ -615,8 +699,8 @@ def create_launch(
     current_count = launch_repo.count_active(str(current_user.id))
 
     if current_count >= limit:
-        upgrade_map = {"starter": "creator", "creator": "pro", "pro": "enterprise"}
-        upgrade_to = upgrade_map.get(plan, "pro")
+        upgrade_map = {"starter": "creator", "creator": "pro"}
+        upgrade_to = upgrade_map.get(plan)
         raise HTTPException(
             status_code=402,
             detail=LaunchLimitExceededError(
@@ -627,14 +711,27 @@ def create_launch(
             ).model_dump(),
         )
 
+    opt_ids = getattr(body, "optimizer_channel_ids", None)
+    if opt_ids is not None and not isinstance(opt_ids, list):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="optimizer_channel_ids deve ser uma lista de strings.",
+        )
+
     name = (body.name or "Meu lançamento").strip() or "Meu lançamento"
     raw = (body.target_market or "BR").upper()
     target_market = raw if raw in ("BR", "GLOBAL") else "BR"
     script_locale = body.script_locale
     if not script_locale:
         script_locale = "en-US" if target_market == "GLOBAL" else "pt-BR"
+    script_locale = resolve_and_check_script_locale(db, script_locale, default="pt-BR")
     launch = launch_repo.create(str(current_user.id), name[:200], target_market=target_market, script_locale=script_locale)
     state_repo.set_active_launch(str(current_user.id), str(launch.id))
+
+    if opt_ids and isinstance(opt_ids, list):
+        launch.optimizer_channel_ids = [x.strip() for x in opt_ids if (x or "").strip()]
+    db.commit()
+    db.refresh(launch)
 
     niche_name = None
     subniche_name = None
@@ -650,6 +747,9 @@ def create_launch(
             subniche_name = subniche.name
 
     tm = (getattr(launch, "target_market", "BR") or "BR").upper()
+    opt_channel_ids = getattr(launch, "optimizer_channel_ids", None) or []
+    if not isinstance(opt_channel_ids, list):
+        opt_channel_ids = []
     return LaunchListItem(
         id=str(launch.id),
         name=launch.name or "Meu lançamento",
@@ -661,7 +761,166 @@ def create_launch(
         target_market=tm,
         script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
         suggested_global_seed_keywords=[],
-        optimizer_channel_ids=[],
+        optimizer_channel_ids=opt_channel_ids,
+        created_at=launch.created_at,
+        is_active=True,
+        is_archived=False,
+        status="not_started",
+        progress_percentage=0,
+    )
+
+
+@router.post("/launches/bootstrap-from-channel", response_model=LaunchListItem)
+async def bootstrap_launch_from_channel(
+    body: LaunchBootstrapFromChannelRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Cria um lançamento completo a partir de um canal:
+    - resolve canal_id
+    - modela (Raio-X)
+    - sugere nicho (match-from-signals)
+    - cria launch com optimizer_channel_ids + niche/subniche
+    """
+    from app.models.user import PLAN_LAUNCH_LIMITS
+    from app.schemas.starter import LaunchLimitExceededError
+    from app.services.channel_model_service import (
+        resolve_channel_input,
+        get_channel_info,
+        get_channel_top_videos,
+        aggregate_topics,
+        youtube_video_category_primary_hints,
+    )
+    from app.utils.youtube_api import get_user_youtube_api_key
+    from app.services.niche_match_signals import match_niche_subniche_from_signals
+    from app.services.niche_match_llm_refine import refine_niche_match_with_llm
+    from app.repositories.niche_repository import NicheRepository, SubnicheRepository
+
+    launch_repo = UserLaunchRepository(db)
+    state_repo = UserLaunchStateRepository(db)
+
+    # slots
+    plan = (current_user.subscription_plan or "starter").lower()
+    limit = PLAN_LAUNCH_LIMITS.get(plan, 1)
+    current_count = launch_repo.count_active(str(current_user.id))
+    if current_count >= limit:
+        upgrade_map = {"starter": "creator", "creator": "pro"}
+        upgrade_to = upgrade_map.get(plan)
+        raise HTTPException(
+            status_code=402,
+            detail=LaunchLimitExceededError(
+                plan=plan,
+                limit=limit,
+                current=current_count,
+                upgrade_to=upgrade_to,
+            ).model_dump(),
+        )
+
+    api_key = get_user_youtube_api_key(db, current_user)
+    channel_id = resolve_channel_input(body.channel_url_or_id, api_key)
+    ch_info = await get_channel_info(channel_id, api_key)
+    videos = await get_channel_top_videos(channel_id, api_key, max_results=50, published_after_days=180)
+    pillars = aggregate_topics(videos, top_n=3)
+
+    merged_topics: list[str] = []
+    for t in ch_info.get("topic_categories") or []:
+        s = (t or "").strip()
+        if s:
+            merged_topics.append(s)
+    for v in videos:
+        for t in v.get("topic_categories") or []:
+            s = (t or "").strip()
+            if s:
+                merged_topics.append(s)
+    merged_topics = list(dict.fromkeys(merged_topics))
+
+    cat_hints = youtube_video_category_primary_hints(videos)
+
+    pillar_labels = [(p.get("topic_label") or "").strip() for p in pillars if (p.get("topic_label") or "").strip()]
+    sample_titles = [(v.get("title") or "").strip() for v in videos if (v.get("title") or "").strip()][:40]
+    sample_descriptions = [(v.get("description") or "").strip() for v in videos if (v.get("description") or "").strip()][
+        :40
+    ]
+    ch_title = (ch_info.get("title") or "").strip()
+    ch_desc = (ch_info.get("description") or "").strip()
+
+    # match nicho (server-side) + refinamento LLM (bootstrap sempre reavalia candidatos)
+    out = match_niche_subniche_from_signals(
+        db,
+        channel_title=ch_title,
+        channel_description=ch_desc,
+        topic_categories=merged_topics,
+        pillar_labels=pillar_labels,
+        sample_titles=sample_titles,
+        sample_descriptions=sample_descriptions,
+        extra_primary_labels=cat_hints or None,
+    )
+    if out:
+        out, _refined = refine_niche_match_with_llm(
+            db,
+            str(current_user.id),
+            channel_title=ch_title,
+            channel_description=ch_desc,
+            topic_categories=merged_topics,
+            pillar_labels=pillar_labels,
+            sample_titles=sample_titles,
+            sample_descriptions=sample_descriptions,
+            extra_primary_labels=cat_hints or None,
+            out=out,
+            candidate_limit=18,
+            prefer_llm=True,
+        )
+
+    raw = (body.target_market or "BR").upper()
+    target_market = raw if raw in ("BR", "GLOBAL") else "BR"
+    script_locale = "en-US" if target_market == "GLOBAL" else "pt-BR"
+    script_locale = resolve_and_check_script_locale(db, script_locale, default=script_locale)
+    if body.name and body.name.strip():
+        name = body.name.strip()[:200]
+    else:
+        base = (ch_info.get("title") or "Canal").strip() or "Canal"
+        name = f"Lançamento: {base}"[:200]
+
+    launch = launch_repo.create(str(current_user.id), name, target_market=target_market, script_locale=script_locale)
+    if out:
+        launch.niche_id = out.get("niche_id")
+        launch.subniche_id = out.get("subniche_id")
+    launch.optimizer_channel_ids = [channel_id]
+    db.commit()
+    db.refresh(launch)
+    state_repo.set_active_launch(str(current_user.id), str(launch.id))
+
+    niche_name = None
+    subniche_name = None
+    try:
+        if launch.niche_id:
+            niche = NicheRepository(db).get_by_id(launch.niche_id)
+            if niche:
+                niche_name = niche.name
+        if launch.subniche_id:
+            sub = SubnicheRepository(db).get_by_id(launch.subniche_id)
+            if sub:
+                subniche_name = sub.name
+    except Exception:
+        pass
+
+    tm = (getattr(launch, "target_market", "BR") or "BR").upper()
+    opt_channel_ids = getattr(launch, "optimizer_channel_ids", None) or []
+    if not isinstance(opt_channel_ids, list):
+        opt_channel_ids = []
+    return LaunchListItem(
+        id=str(launch.id),
+        name=launch.name or "Meu lançamento",
+        niche_id=launch.niche_id,
+        niche_name=niche_name,
+        subniche_id=launch.subniche_id,
+        subniche_name=subniche_name,
+        content_plan_id=None,
+        target_market=tm,
+        script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
+        suggested_global_seed_keywords=[],
+        optimizer_channel_ids=opt_channel_ids,
         created_at=launch.created_at,
         is_active=True,
         is_archived=False,
@@ -717,6 +976,141 @@ def archive_launch(
     )
 
 
+@router.patch("/launches/{launch_id}/unarchive", response_model=LaunchListItem)
+def unarchive_launch(
+    launch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Desarquiva um lançamento (somente plano Pro). Respeita limite de slots do plano."""
+    from app.models.user import PLAN_LAUNCH_LIMITS
+    from app.schemas.starter import LaunchLimitExceededError
+
+    plan = (current_user.subscription_plan or "starter").lower()
+    if plan not in ("pro", "enterprise"):
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={
+                "code": "LAUNCH_UNARCHIVE_PRO_REQUIRED",
+                "message": "Desarquivar lançamentos está disponível apenas nos planos Pro e Enterprise.",
+                "upgrade_to": "pro",
+            },
+        )
+
+    launch_repo = UserLaunchRepository(db)
+    state_repo = UserLaunchStateRepository(db)
+
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado.")
+    if not bool(getattr(launch, "is_archived", False)):
+        raise HTTPException(status_code=400, detail="Este lançamento já está ativo.")
+
+    limit = PLAN_LAUNCH_LIMITS.get(plan, 1)
+    current_active = launch_repo.count_active(str(current_user.id))
+    if current_active >= limit:
+        raise HTTPException(
+            status_code=402,
+            detail=LaunchLimitExceededError(
+                plan=plan,
+                limit=limit,
+                current=current_active,
+                upgrade_to=None,
+            ).model_dump(),
+        )
+
+    launch = launch_repo.unarchive(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado.")
+
+    # se não houver ativo, pode manter como está; não torna ativo automaticamente
+    state = state_repo.get_by_user_id(str(current_user.id))
+    active_id = str(state.active_launch_id) if state and state.active_launch_id else None
+
+    tm = (getattr(launch, "target_market", "BR") or "BR").upper()
+    opt_channel_ids = getattr(launch, "optimizer_channel_ids", None) or []
+    if not isinstance(opt_channel_ids, list):
+        opt_channel_ids = []
+    return LaunchListItem(
+        id=str(launch.id),
+        name=launch.name or "Meu lançamento",
+        niche_id=launch.niche_id,
+        niche_name=None,
+        subniche_id=launch.subniche_id,
+        subniche_name=None,
+        content_plan_id=str(launch.content_plan_id) if launch.content_plan_id else None,
+        target_market=tm,
+        script_locale=getattr(launch, "script_locale", "pt-BR") or "pt-BR",
+        suggested_global_seed_keywords=[],
+        optimizer_channel_ids=opt_channel_ids,
+        created_at=launch.created_at,
+        is_active=(str(launch.id) == active_id),
+        is_archived=False,
+        status="not_started",
+        progress_percentage=0,
+    )
+
+
+@router.delete("/launches/{launch_id}")
+def delete_launch(
+    launch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Deleta um lançamento permanentemente (irreversível).
+    Remove também progresso e favoritos ligados ao launch.
+    """
+    from app.repositories.outlier_favorite_repository import (
+        OutlierFavoriteRepository,
+        KeywordFavoriteRepository,
+        ValidationProgressRepository,
+    )
+
+    launch_repo = UserLaunchRepository(db)
+    state_repo = UserLaunchStateRepository(db)
+    progress_repo = UserLaunchProgressRepository(db)
+
+    launch = launch_repo.get_by_id(launch_id, str(current_user.id))
+    if not launch:
+        raise HTTPException(status_code=404, detail="Lançamento não encontrado.")
+    if not bool(getattr(launch, "is_archived", False)):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Só é possível deletar lançamentos arquivados.",
+        )
+
+    # Se era o ativo, remove referência antes de apagar
+    state = state_repo.get_by_user_id(str(current_user.id))
+    if state and state.active_launch_id and str(state.active_launch_id) == launch_id:
+        state.active_launch_id = None
+        state.content_plan_id = None
+        state.niche_id = None
+        state.subniche_id = None
+        db.commit()
+
+    # Limpar dados vinculados (além do CASCADE)
+    try:
+        progress_repo.delete_all_by_launch_id(launch_id)
+    except Exception:
+        pass
+    try:
+        OutlierFavoriteRepository(db).delete_all_by_launch_id(launch_id)
+    except Exception:
+        pass
+    try:
+        KeywordFavoriteRepository(db).delete_all_by_launch_id(launch_id)
+    except Exception:
+        pass
+    try:
+        ValidationProgressRepository(db).delete_by_launch_id(launch_id)
+    except Exception:
+        pass
+
+    launch_repo.delete(launch)
+    return {"ok": True, "deleted_launch_id": launch_id}
+
+
 @router.patch("/launches/{launch_id}/active")
 def set_active_launch(
     launch_id: str,
@@ -763,9 +1157,10 @@ def update_launch(
     if body.target_market is not None:
         launch.target_market = body.target_market.upper() if body.target_market.upper() in ("BR", "GLOBAL") else launch.target_market
         if body.script_locale is None:
-            launch.script_locale = "en-US" if (body.target_market or "").upper() == "GLOBAL" else "pt-BR"
+            cand = "en-US" if (body.target_market or "").upper() == "GLOBAL" else "pt-BR"
+            launch.script_locale = resolve_and_check_script_locale(db, cand, default=cand)
     if body.script_locale is not None:
-        launch.script_locale = body.script_locale
+        launch.script_locale = resolve_and_check_script_locale(db, body.script_locale, default="pt-BR")
     if body.optimizer_channel_ids is not None:
         launch.optimizer_channel_ids = body.optimizer_channel_ids
 
@@ -1402,11 +1797,11 @@ def generate_plan_day_ideas(
                 t = (idea.get("title") or "").strip()
                 if t:
                     existing_titles.append(t)
-    # Idioma do roteiro conforme mercado alvo do launch (BR=pt-br, GLOBAL=en)
+    # Idioma do roteiro: UserLaunch.script_locale (pt-BR, en-US, pt-PT, es-ES, …)
     launch_repo = UserLaunchRepository(db)
     launch = launch_repo.get_by_content_plan_id(str(current_user.id), plan_id)
     script_locale = getattr(launch, "script_locale", None) or "pt-BR"
-    llm_language = "en" if (script_locale or "").upper().startswith("EN") else "pt-br"
+    llm_language = resolve_and_check_script_locale(db, script_locale, default="pt-BR")
     from app.api.llm import generate_video_ideas_impl
     result = generate_video_ideas_impl(
         db=db,
@@ -1482,9 +1877,10 @@ def generate_plan_day_scripts(
     launch_repo = UserLaunchRepository(db)
     launch = launch_repo.get_by_content_plan_id(str(current_user.id), plan_id)
     script_locale = getattr(launch, "script_locale", None) or "pt-BR"
-    llm_language = "en" if (script_locale or "").upper().startswith("EN") else "pt-br"
+    llm_language = resolve_and_check_script_locale(db, script_locale, default="pt-BR")
     from app.api.llm import (
         generate_script_impl,
+        normalize_typo_marked_script_markers,
         _parse_hook_and_script,
         ensure_modeled_script_markers,
         _extract_gancho_from_marked_script,
@@ -1563,6 +1959,7 @@ def generate_plan_day_scripts(
             use_platform_runpod=use_platform_rp,
         )
         raw = _enforce_max_words(script_result.get("script") or "", requested_max_words)
+        raw = normalize_typo_marked_script_markers(raw)
         if not (raw or "").strip() and (idea_desc or "").strip():
             raw = (idea_desc or "").strip()
         hook, script = _parse_hook_and_script(raw)
@@ -1580,6 +1977,7 @@ def generate_plan_day_scripts(
                 "byok_model": sm.get("byok_model"),
                 "byok_config_id": sm.get("byok_config_id"),
                 "script_pipeline": sm.get("script_pipeline", "single_call"),
+                "script_completion_retries": sm.get("script_completion_retries", 0),
             },
         }
         video_entry.pop("mirror_warnings", None)
