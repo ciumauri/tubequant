@@ -727,7 +727,7 @@ class StarterService:
                 idea_description=None,
                 duration_minutes=duration_minutes,
                 style=style,
-                language="pt-br",
+                language="pt-BR",
                 provider=provider,
                 model=model,
                 reference_video_title=None,

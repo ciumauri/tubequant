@@ -37,6 +37,7 @@ import {
   type SubnicheWithScore,
 } from '@/lib/api/starter';
 import { HOOK_LABELS, type HookStyle } from '@/lib/hook-templates';
+import { useScriptLocaleOptions } from '@/lib/hooks/use-script-locale-options';
 import { SeoExtractor } from './seo-extractor';
 
 const SCRIPT_STORAGE_KEY = 'tubequant_gerador_script_state';
@@ -111,6 +112,7 @@ export function ScriptGenerator({
   initialResult,
   onScriptGenerated,
 }: ScriptGeneratorProps) {
+  const scriptLocaleOptions = useScriptLocaleOptions();
   const router = useRouter();
   const [selectedConfig, setSelectedConfig] = useState<string>('');
   const [loading, setLoading] = useState(false);
@@ -124,7 +126,7 @@ export function ScriptGenerator({
     retention_level: 'default',
     duration_minutes: 10,
     style: 'educational',
-    language: 'pt-br',
+    language: 'pt-BR',
   });
   const [scriptResult, setScriptResult] = useState<ScriptGenerationResponse | null>(null);
   const [hydrationFromStorage, setHydrationFromStorage] = useState(false);
@@ -459,7 +461,7 @@ export function ScriptGenerator({
                 Idioma
               </Label>
               <Select
-                value={scriptRequest.language || 'pt-br'}
+                value={scriptRequest.language || 'pt-BR'}
                 onValueChange={(value) =>
                   setScriptRequest((prev) => ({ ...prev, language: value }))
                 }
@@ -468,10 +470,11 @@ export function ScriptGenerator({
                   <SelectValue placeholder={t('llmGen.language', 'Idioma')} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="pt-br">{t('llmGen.langPtBr', 'Português (BR)')}</SelectItem>
-                  <SelectItem value="pt-pt">{t('llmGen.langPtPt', 'Português (PT)')}</SelectItem>
-                  <SelectItem value="en">English</SelectItem>
-                  <SelectItem value="es">{t('llmGen.langEs', 'Español')}</SelectItem>
+                  {scriptLocaleOptions.map((o) => (
+                    <SelectItem key={o.value} value={o.value} className="text-xs">
+                      {o.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -619,7 +622,7 @@ export function ScriptGenerator({
                         niche: scriptRequest.niche ?? displayResult.metadata?.niche,
                         subniche: scriptRequest.subniche ?? displayResult.metadata?.subniche,
                         language:
-                          scriptRequest.language ?? displayResult.metadata?.language ?? 'pt-br',
+                          scriptRequest.language ?? displayResult.metadata?.language ?? 'pt-BR',
                         topic: scriptRequest.topic ?? undefined,
                       });
                       router.push(`/dashboard/kit-viral?draft_id=${draft_id}`);

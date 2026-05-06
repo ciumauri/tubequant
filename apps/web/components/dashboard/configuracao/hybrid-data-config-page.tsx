@@ -33,18 +33,6 @@ const AUDIO_CONFIG_DEFAULT: AudioAPIConfig = {
   provider_config: {},
 }
 
-const KOKORO_LANG_OPTIONS: { id: string; name: string }[] = [
-  { id: 'p', name: 'PT-BR' },
-  { id: 'a', name: 'EN-US' },
-  { id: 'b', name: 'EN-GB' },
-  { id: 'e', name: 'ES' },
-  { id: 'f', name: 'FR' },
-  { id: 'h', name: 'Hindi' },
-  { id: 'i', name: 'IT' },
-  { id: 'j', name: 'JA' },
-  { id: 'z', name: 'ZH' },
-]
-
 // Usar os tipos locais para compatibilidade
 type LocalSourceStatus = {
   youtube_api: { status: string; message?: string }
@@ -407,8 +395,8 @@ export function HybridDataConfigPage() {
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
             {t(
-              'hybridData.audioApiDesc',
-              'ElevenLabs, AWS Polly, Noiz.ai (API) ou Kokoro (TTS local, sem chave). Use esta secção para BYOK / preferências do Kit Viral.',
+              'hybridData.audioApiDescSplit',
+              'ElevenLabs, AWS Polly, Noiz.ai (API) ou Kokoro (TTS local). Aqui ficam só credenciais; voz e modelo escolha na Central do Kit Viral.',
             )}
           </p>
           <div className="mt-4 space-y-4">
@@ -450,90 +438,6 @@ export function HybridDataConfigPage() {
                     <option value="kokoro">Kokoro (local)</option>
                   </select>
                 </div>
-                <div>
-                  <Label htmlFor="audio-voice-id">{t('hybridData.audioVoiceId', 'Voice ID')}</Label>
-                  <input
-                    id="audio-voice-id"
-                    type="text"
-                    value={config.audio_api.voice_id ?? ''}
-                    onChange={(e) =>
-                      setConfig((prev) => prev ? { ...prev, audio_api: { ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT), voice_id: e.target.value } } : null)
-                    }
-                    placeholder="pNInz6obpg8ndEao7m8p" className="mt-1 w-full rounded-md border border-border bg-surface p-2 font-mono text-sm"
-                  />
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {config.audio_api.provider === 'kokoro'
-                      ? t('hybridData.audioKokoroVoiceHint', 'Nome da voz Kokoro (ex.: pf_dora, af_heart).')
-                      : t('hybridData.audioVoiceHint', 'ID da voz (ex.: ElevenLabs, Polly).')}
-                  </p>
-                </div>
-                {config.audio_api.provider === 'kokoro' && (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <Label htmlFor="audio-kokoro-lang">{t('hybridData.kokoroLang', 'Idioma (lang_code)')}</Label>
-                      <select
-                        id="audio-kokoro-lang"
-                        value={String((config.audio_api.voice_settings as Record<string, string> | undefined)?.lang_code ?? 'p')}
-                        onChange={(e) =>
-                          setConfig((prev) =>
-                            prev
-                              ? {
-                                  ...prev,
-                                  audio_api: {
-                                    ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT),
-                                    voice_settings: {
-                                      ...(typeof prev.audio_api?.voice_settings === 'object' && prev.audio_api.voice_settings
-                                        ? prev.audio_api.voice_settings
-                                        : {}),
-                                      lang_code: e.target.value,
-                                    },
-                                  },
-                                }
-                              : null,
-                          )
-                        }
-                        className="mt-1 w-full rounded-md border border-border bg-surface p-2 text-sm"
-                      >
-                        {KOKORO_LANG_OPTIONS.map((o) => (
-                          <option key={o.id} value={o.id}>
-                            {o.name} ({o.id})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <Label htmlFor="audio-kokoro-speed">{t('hybridData.kokoroSpeed', 'Velocidade')}</Label>
-                      <input
-                        id="audio-kokoro-speed"
-                        type="number"
-                        min={0.5}
-                        max={2}
-                        step={0.1}
-                        value={Number((config.audio_api.voice_settings as Record<string, number> | undefined)?.speed ?? 1)}
-                        onChange={(e) => {
-                          const n = parseFloat(e.target.value)
-                          setConfig((prev) =>
-                            prev
-                              ? {
-                                  ...prev,
-                                  audio_api: {
-                                    ...(prev.audio_api ?? AUDIO_CONFIG_DEFAULT),
-                                    voice_settings: {
-                                      ...(typeof prev.audio_api?.voice_settings === 'object' && prev.audio_api.voice_settings
-                                        ? prev.audio_api.voice_settings
-                                        : {}),
-                                      speed: Number.isFinite(n) ? n : 1,
-                                    },
-                                  },
-                                }
-                              : null,
-                          )
-                        }}
-                        className="mt-1 w-full rounded-md border border-border bg-surface p-2 text-sm"
-                      />
-                    </div>
-                  </div>
-                )}
                 <div className="space-y-2">
                   <Label>{t('hybridData.audioApiKeys', 'Credenciais (API keys)')}</Label>
                   {config.audio_api.provider === 'elevenlabs' && (

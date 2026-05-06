@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 logger = logging.getLogger(__name__)
 
 from app.api.dependencies import get_current_user
+from app.api.script_locale_access import resolve_and_check_script_locale
 from app.models.user import User
 from app.schemas.starter import (
     NicheWithScore, SubnicheWithScore, VideoFormat,
@@ -72,6 +73,18 @@ from app.schemas.starter import LaunchCreateRequest, LaunchUpdateRequest, Launch
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/starter", tags=["starter"])
+
+
+@router.get("/script-locales")
+def get_script_locales(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Idiomas habilitados para roteiro/canal (globais + filtro do admin)."""
+    _ = current_user
+    from app.services.platform_settings_service import get_effective_script_locale_catalog
+
+    return {"locales": get_effective_script_locale_catalog(db)}
 
 
 @router.get("/niches", response_model=NichesResponse)
@@ -711,6 +724,7 @@ def create_launch(
     script_locale = body.script_locale
     if not script_locale:
         script_locale = "en-US" if target_market == "GLOBAL" else "pt-BR"
+    script_locale = resolve_and_check_script_locale(db, script_locale, default="pt-BR")
     launch = launch_repo.create(str(current_user.id), name[:200], target_market=target_market, script_locale=script_locale)
     state_repo.set_active_launch(str(current_user.id), str(launch.id))
 
@@ -861,6 +875,7 @@ async def bootstrap_launch_from_channel(
     raw = (body.target_market or "BR").upper()
     target_market = raw if raw in ("BR", "GLOBAL") else "BR"
     script_locale = "en-US" if target_market == "GLOBAL" else "pt-BR"
+    script_locale = resolve_and_check_script_locale(db, script_locale, default=script_locale)
     if body.name and body.name.strip():
         name = body.name.strip()[:200]
     else:
@@ -1142,9 +1157,10 @@ def update_launch(
     if body.target_market is not None:
         launch.target_market = body.target_market.upper() if body.target_market.upper() in ("BR", "GLOBAL") else launch.target_market
         if body.script_locale is None:
-            launch.script_locale = "en-US" if (body.target_market or "").upper() == "GLOBAL" else "pt-BR"
+            cand = "en-US" if (body.target_market or "").upper() == "GLOBAL" else "pt-BR"
+            launch.script_locale = resolve_and_check_script_locale(db, cand, default=cand)
     if body.script_locale is not None:
-        launch.script_locale = body.script_locale
+        launch.script_locale = resolve_and_check_script_locale(db, body.script_locale, default="pt-BR")
     if body.optimizer_channel_ids is not None:
         launch.optimizer_channel_ids = body.optimizer_channel_ids
 
@@ -1781,11 +1797,11 @@ def generate_plan_day_ideas(
                 t = (idea.get("title") or "").strip()
                 if t:
                     existing_titles.append(t)
-    # Idioma do roteiro conforme mercado alvo do launch (BR=pt-br, GLOBAL=en)
+    # Idioma do roteiro: UserLaunch.script_locale (pt-BR, en-US, pt-PT, es-ES, …)
     launch_repo = UserLaunchRepository(db)
     launch = launch_repo.get_by_content_plan_id(str(current_user.id), plan_id)
     script_locale = getattr(launch, "script_locale", None) or "pt-BR"
-    llm_language = "en" if (script_locale or "").upper().startswith("EN") else "pt-br"
+    llm_language = resolve_and_check_script_locale(db, script_locale, default="pt-BR")
     from app.api.llm import generate_video_ideas_impl
     result = generate_video_ideas_impl(
         db=db,
@@ -1861,9 +1877,10 @@ def generate_plan_day_scripts(
     launch_repo = UserLaunchRepository(db)
     launch = launch_repo.get_by_content_plan_id(str(current_user.id), plan_id)
     script_locale = getattr(launch, "script_locale", None) or "pt-BR"
-    llm_language = "en" if (script_locale or "").upper().startswith("EN") else "pt-br"
+    llm_language = resolve_and_check_script_locale(db, script_locale, default="pt-BR")
     from app.api.llm import (
         generate_script_impl,
+        normalize_typo_marked_script_markers,
         _parse_hook_and_script,
         ensure_modeled_script_markers,
         _extract_gancho_from_marked_script,
@@ -1942,6 +1959,7 @@ def generate_plan_day_scripts(
             use_platform_runpod=use_platform_rp,
         )
         raw = _enforce_max_words(script_result.get("script") or "", requested_max_words)
+        raw = normalize_typo_marked_script_markers(raw)
         if not (raw or "").strip() and (idea_desc or "").strip():
             raw = (idea_desc or "").strip()
         hook, script = _parse_hook_and_script(raw)
@@ -1959,6 +1977,7 @@ def generate_plan_day_scripts(
                 "byok_model": sm.get("byok_model"),
                 "byok_config_id": sm.get("byok_config_id"),
                 "script_pipeline": sm.get("script_pipeline", "single_call"),
+                "script_completion_retries": sm.get("script_completion_retries", 0),
             },
         }
         video_entry.pop("mirror_warnings", None)

@@ -11,7 +11,10 @@ from app.audio.domain import AudioProviderError
 from app.audio.infrastructure.providers.elevenlabs_provider import ElevenLabsProvider
 from app.audio.infrastructure.providers.aws_polly_provider import AWSPollyProvider
 from app.audio.infrastructure.providers.aws_polly_ssml import plain_text_to_ssml
-from app.audio.infrastructure.providers.noiz_ai_provider import NoizAIProvider
+from app.audio.infrastructure.providers.noiz_ai_provider import (
+    NoizAIProvider,
+    _parse_noiz_voices_page,
+)
 
 
 class TestElevenLabsProvider:
@@ -137,3 +140,33 @@ class TestNoizAIProvider:
         provider = NoizAIProvider()
         with pytest.raises(AudioProviderError, match="API key"):
             provider.generate_audio("Hello", {}, {}, "/tmp/out.mp3")
+
+
+class TestNoizVoicesParse:
+    """Parsing da resposta GET /v1/voices (campo language para filtros na UI)."""
+
+    def test_parse_includes_language_from_api_and_labels(self):
+        payload = {
+            "data": {
+                "total_count": 2,
+                "voices": [
+                    {
+                        "voice_id": "a1",
+                        "display_name": "Alex",
+                        "voice_type": "built-in",
+                        "language": "en",
+                    },
+                    {
+                        "voice_id": "b2",
+                        "display_name": "Clone BR",
+                        "voice_type": "custom",
+                        "labels": "Male, Portuguese (Brazil)",
+                    },
+                ],
+            }
+        }
+        voices, total = _parse_noiz_voices_page(payload)
+        assert total == 2
+        assert len(voices) == 2
+        assert voices[0]["language"] == "en"
+        assert voices[1]["language"] == "pt-br"

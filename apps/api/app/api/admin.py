@@ -32,6 +32,8 @@ from app.integrations.meta_ai_playwright.storage_state_init import (
 from app.services.platform_settings_service import (
     build_meta_ai_playwright_admin_response,
     build_provider_catalog_admin_payload,
+    build_script_locales_admin_payload,
+    set_enabled_script_locale_values,
     get_effective_meta_ai_storage_state_path,
     get_video_embed_subtitles_admin_view,
     get_video_render_strategy_admin_view,
@@ -558,6 +560,60 @@ def put_provider_catalog(
     llm = get_llm_service(db)
     data = build_provider_catalog_admin_payload(db, llm.get_available_providers())
     return ProviderCatalogResponse.model_validate(data)
+
+
+class ScriptLocaleOption(BaseModel):
+    value: str
+    label: str
+
+
+class ScriptLocalesAdminResponse(BaseModel):
+    catalog: list[ScriptLocaleOption]
+    enabled_values: list[str]
+    restriction_active: bool
+    enabled_values_source: str
+
+
+class ScriptLocalesAdminUpdate(BaseModel):
+    """Whitelist de idiomas para roteiros/lançamentos. Deve incluir pelo menos um código do catálogo."""
+
+    enabled_locale_values: list[str] = Field(..., min_length=1)
+
+
+@router.get("/script-locales", response_model=ScriptLocalesAdminResponse)
+def get_script_locales_admin(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Catálogo completo + valores efetivamente habilitados (subset configurável)."""
+    _ = current_user
+    raw = build_script_locales_admin_payload(db)
+    return ScriptLocalesAdminResponse(
+        catalog=[ScriptLocaleOption(**x) for x in raw["catalog"]],
+        enabled_values=raw["enabled_values"],
+        restriction_active=raw["restriction_active"],
+        enabled_values_source=raw["enabled_values_source"],
+    )
+
+
+@router.put("/script-locales", response_model=ScriptLocalesAdminResponse)
+def put_script_locales_admin(
+    body: ScriptLocalesAdminUpdate,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    try:
+        set_enabled_script_locale_values(db, body.enabled_locale_values)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    raw = build_script_locales_admin_payload(db)
+    return ScriptLocalesAdminResponse(
+        catalog=[ScriptLocaleOption(**x) for x in raw["catalog"]],
+        enabled_values=raw["enabled_values"],
+        restriction_active=raw["restriction_active"],
+        enabled_values_source=raw["enabled_values_source"],
+    )
 
 
 @router.put("/meta-ai-playwright", response_model=MetaAiPlaywrightSettingsResponse)

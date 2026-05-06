@@ -58,6 +58,31 @@ describe('hook-templates', () => {
       expect(result['[FECHAMENTO]']).toBe('Fechamento')
     })
 
+    it('normaliza DESENVOLVEMENT + bloco DESENVOLVIMENTO duplicado vazio', () => {
+      const script =
+        '[GANCHO]\nA\n[DESENVOLVEMENT]\nB\n[DESENVOLVIMENTO]\n\n[CONTEÚDO PRINCIPAL]\nC\n[FECHAMENTO]\nE'
+      const result = parseScriptBlocks(script)
+      expect(result['[DESENVOLVIMENTO]']).toBe('B')
+      expect(result['[CONTEÚDO PRINCIPAL]']).toBe('C')
+      expect(result['[FECHAMENTO]']).toBe('E')
+    })
+
+    it('normaliza FECHEMENT inline para secção FECHAMENTO', () => {
+      const script =
+        '[GANCHO]\na\n[DESENVOLVIMENTO]\nb\n[CONTEÚDO PRINCIPAL]\nc. [FECHEMENT] d\n[FECHAMENTO]\n'
+      const result = parseScriptBlocks(script)
+      expect(result['[FECHAMENTO]']).toContain('d')
+    })
+
+    it('normaliza DESENVOLOPPEMENT e FERMETURE (typos FR do Gemini)', () => {
+      const script =
+        '[GANCHO]\nx\n[DESENVOLOPPEMENT]\ndev text\n[DESENVOLVIMENTO]\n\n[CONTEÚDO PRINCIPAL]\nmain\n[FERMETURE]\nclose\n[FECHAMENTO]\n'
+      const result = parseScriptBlocks(script)
+      expect(result['[DESENVOLVIMENTO]']).toContain('dev text')
+      expect(result['[CONTEÚDO PRINCIPAL]']).toContain('main')
+      expect(result['[FECHAMENTO]']).toMatch(/close/)
+    })
+
     it('retorna o script completo no [GANCHO] quando não há marcadores', () => {
       const script = 'Texto sem marcadores de bloco.'
       const result = parseScriptBlocks(script)

@@ -389,7 +389,12 @@ class LaunchCreateRequest(BaseModel):
     """Cria um novo lançamento."""
     name: Optional[str] = Field("Meu lançamento", max_length=200, description="Nome do lançamento")
     target_market: Optional[str] = Field("BR", pattern="^(?i)(national|global|br)$", description="Mercado alvo: BR/national (PT-BR) ou GLOBAL/global (EN-US)")
-    script_locale: Optional[str] = Field(None, pattern="^(pt-BR|en-US)$", description="Idioma do roteiro; derivado do mercado se omitido")
+    script_locale: Optional[str] = Field(
+        None,
+        max_length=24,
+        pattern=r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$",
+        description="Idioma do canal/roteiro (BCP-47), ex. pt-BR, fr-FR, hi, ja — independente do mercado de tendências",
+    )
     optimizer_channel_ids: Optional[List[str]] = Field(
         None,
         description="IDs dos canais (YouTube) no otimizador; opcional na criação manual. Para preenchimento completo a partir de um canal, use POST .../bootstrap-from-channel.",
@@ -410,7 +415,12 @@ class LaunchUpdateRequest(BaseModel):
     niche_id: Optional[int] = Field(None, description="ID do nicho")
     subniche_id: Optional[int] = Field(None, description="ID do subnicho")
     target_market: Optional[str] = Field(None, pattern="^(?i)(BR|GLOBAL)$", description="Mercado alvo: BR ou GLOBAL")
-    script_locale: Optional[str] = Field(None, pattern="^(pt-BR|en-US)$", description="Idioma do roteiro (pt-BR ou en-US)")
+    script_locale: Optional[str] = Field(
+        None,
+        max_length=24,
+        pattern=r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$",
+        description="Idioma do canal/roteiro (BCP-47); independente do nicho e do mercado de tendências",
+    )
     optimizer_channel_ids: Optional[List[str]] = Field(None, description="IDs dos canais (YouTube) a usar no otimizador deste lançamento; vazio = todos os rastreados")
 
 

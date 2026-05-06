@@ -10,6 +10,11 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.platform_setting import PlatformSetting
+from app.core.script_locale_catalog import (
+    SCRIPT_LOCALE_CATALOG,
+    VALID_SCRIPT_LOCALE_VALUES,
+    catalog_subset_for_values,
+)
 from app.integrations.meta_ai_playwright.storage_state_init import (
     default_meta_ai_playwright_storage_path,
 )
@@ -26,6 +31,8 @@ IMAGE_PROVIDER_CLOUDFLARE_ENABLED_KEY = "image_provider_cloudflare_enabled"
 IMAGE_PROVIDER_GEMINI_ENABLED_KEY = "image_provider_gemini_enabled"
 HIDDEN_LLM_PROVIDER_IDS_KEY = "hidden_llm_provider_ids"
 HIDDEN_AUDIO_PROVIDER_IDS_KEY = "hidden_audio_provider_ids"
+# Whitelist de idiomas de roteiro/canal (JSON array de tags). Ausente = todos do catálogo.
+ENABLED_SCRIPT_LOCALE_VALUES_KEY = "enabled_script_locale_values"
 
 # IDs aceites para ocultar do catálogo (BYOK / TTS).
 CANONICAL_LLM_PROVIDER_IDS: frozenset[str] = frozenset({"openai", "gemini", "groq", "anthropic"})
@@ -385,6 +392,81 @@ def set_hidden_audio_provider_ids(db: Session, ids: list[str]) -> list[str]:
     cleaned = sorted({x.strip().lower() for x in ids if x.strip() and x.strip().lower() in CANONICAL_AUDIO_PROVIDER_IDS})
     _set_json_list_setting(db, HIDDEN_AUDIO_PROVIDER_IDS_KEY, cleaned)
     return cleaned
+
+
+def get_enabled_script_locale_values_raw(db: Session) -> list[str] | None:
+    """
+    Lista explícita na BD (whitelist). None = não há restrição persistente (usa catálogo completo).
+    Lista vazia nunca deve ser persistida (validação no PUT).
+    """
+    row = db.query(PlatformSetting).filter(
+        PlatformSetting.key == ENABLED_SCRIPT_LOCALE_VALUES_KEY
+    ).first()
+    if not row or not (row.value or "").strip():
+        return None
+    try:
+        data = json.loads(row.value)
+        if not isinstance(data, list):
+            return None
+        out = [str(x).strip() for x in data if str(x).strip()]
+        out = [x for x in out if x in VALID_SCRIPT_LOCALE_VALUES]
+        return out or None
+    except json.JSONDecodeError:
+        return None
+
+
+def get_effective_script_locale_catalog(db: Session) -> list[dict[str, str]]:
+    """Entradas {value, label} mostradas na app (selectores de roteiro / lançamento)."""
+    raw = get_enabled_script_locale_values_raw(db)
+    if raw is None:
+        return list(SCRIPT_LOCALE_CATALOG)
+    return catalog_subset_for_values(raw)
+
+
+def get_effective_script_locale_value_set(db: Session) -> frozenset[str]:
+    """Conjunto de valores permitidos em APIs (geração e script_locale)."""
+    return frozenset(e["value"] for e in get_effective_script_locale_catalog(db))
+
+
+def set_enabled_script_locale_values(db: Session, values: list[str]) -> list[dict[str, str]]:
+    """Persiste whitelist; deve ter pelo menos um valor canónico."""
+    cleaned = []
+    for x in values:
+        s = str(x).strip()
+        if s in VALID_SCRIPT_LOCALE_VALUES and s not in cleaned:
+            cleaned.append(s)
+    if len(cleaned) < 1:
+        raise ValueError("Selecione pelo menos um idioma.")
+    if len(cleaned) >= len(VALID_SCRIPT_LOCALE_VALUES):
+        row = db.query(PlatformSetting).filter(
+            PlatformSetting.key == ENABLED_SCRIPT_LOCALE_VALUES_KEY
+        ).first()
+        if row:
+            db.delete(row)
+            db.commit()
+        return list(SCRIPT_LOCALE_CATALOG)
+    val = json.dumps(cleaned, ensure_ascii=False)
+    row = db.query(PlatformSetting).filter(
+        PlatformSetting.key == ENABLED_SCRIPT_LOCALE_VALUES_KEY
+    ).first()
+    if row:
+        row.value = val
+    else:
+        db.add(PlatformSetting(key=ENABLED_SCRIPT_LOCALE_VALUES_KEY, value=val))
+    db.commit()
+    return catalog_subset_for_values(cleaned)
+
+
+def build_script_locales_admin_payload(db: Session) -> dict[str, Any]:
+    raw = get_enabled_script_locale_values_raw(db)
+    effective = get_effective_script_locale_catalog(db)
+    restricted = raw is not None
+    return {
+        "catalog": list(SCRIPT_LOCALE_CATALOG),
+        "enabled_values": [e["value"] for e in effective],
+        "restriction_active": restricted,
+        "enabled_values_source": "database" if restricted else "default_all",
+    }
 
 
 def build_provider_catalog_admin_payload(
