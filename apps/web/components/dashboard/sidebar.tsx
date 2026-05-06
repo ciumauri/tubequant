@@ -15,6 +15,7 @@ import {
   Zap,
   X,
   Search,
+  ScanLine,
   BookOpen,
   BarChart2,
   BarChart3,
@@ -65,6 +66,7 @@ const navGroupsBase: NavGroupBase[] = [
     items: [
       { icon: BookOpen, page: 'title-bank' },
       { icon: Search, page: 'channel-discovery' },
+      { icon: ScanLine, page: 'channel-modeling' },
       { icon: Radio, page: 'channel-tracker' },
       { icon: Sparkles, page: 'content-generator' },
       { icon: Music2, page: 'music-studio' },
@@ -112,6 +114,7 @@ const PAGE_ROUTES: Record<PageId, string> = {
   'channel-tracker': '/dashboard/channel-tracker',
   'title-bank': '/dashboard/title-bank',
   'channel-discovery': '/dashboard/channel-discovery',
+  'channel-modeling': '/dashboard/channel-modeling',
   ranking: '/dashboard/ranking',
   'channel-stats': '/dashboard/channel-stats',
   insights: '/dashboard/insights',

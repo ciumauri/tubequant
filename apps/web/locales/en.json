@@ -1086,6 +1086,10 @@
         "title": "Channel Discovery",
         "subtitle": "Find top-performing channels globally"
       },
+      "channel-modeling": {
+        "title": "Channel Modeling",
+        "subtitle": "Channel X-ray, pillars and ideas from a link"
+      },
       "ranking": { "title": "Channel Ranking", "subtitle": "Explore the best YouTube channels" },
       "channel-stats": { "title": "Channel Stats", "subtitle": "Detailed performance analysis" },
       "insights": {

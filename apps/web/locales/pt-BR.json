@@ -1035,6 +1035,10 @@
         "title": "Descoberta de Canais",
         "subtitle": "Encontre canais performáticos globalmente"
       },
+      "channel-modeling": {
+        "title": "Modelar Canal",
+        "subtitle": "Raio-X do canal, pilares e ideias a partir de um link"
+      },
       "ranking": {
         "title": "Ranking de Canais",
         "subtitle": "Explore os melhores canais do YouTube"

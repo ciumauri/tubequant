@@ -73,7 +73,7 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 ADMIN_SIDEBAR_PAGE_IDS = [
     "dashboard", "my-launches", "keyword-analyzer", "niches", "explore-niches",
     "channel-stats", "insights", "ranking",
-    "title-bank", "channel-discovery", "channel-tracker", "content-generator",
+    "title-bank", "channel-discovery", "channel-modeling", "channel-tracker", "content-generator",
     "music-studio", "earnings-estimator",
     "billing", "settings", "help",
 ]

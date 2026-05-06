@@ -19,6 +19,7 @@ export type PageId =
   | 'channel-tracker'
   | 'title-bank'
   | 'channel-discovery'
+  | 'channel-modeling'
   | 'ranking'
   | 'channel-stats'
   | 'insights'
@@ -51,6 +52,7 @@ export const PATH_TO_PAGE: Record<string, PageId> = {
   '/dashboard/channel-tracker': 'channel-tracker',
   '/dashboard/title-bank': 'title-bank',
   '/dashboard/channel-discovery': 'channel-discovery',
+  '/dashboard/channel-modeling': 'channel-modeling',
   '/dashboard/ranking': 'ranking',
   '/dashboard/channel-stats': 'channel-stats',
   '/dashboard/insights': 'insights',
@@ -109,6 +111,10 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   'channel-discovery': {
     title: 'Descoberta de Canais',
     subtitle: 'Encontre canais performáticos globalmente',
+  },
+  'channel-modeling': {
+    title: 'Modelar Canal',
+    subtitle: 'Raio-X do canal, pilares e ideias a partir de um link',
   },
   ranking: { title: 'Ranking de Canais', subtitle: 'Explore os melhores canais do YouTube' },
   'channel-stats': { title: 'Estatísticas do Canal', subtitle: 'Análise detalhada de desempenho' },

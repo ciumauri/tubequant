@@ -23,6 +23,7 @@ import { Configuracoes } from '@/components/dashboard/configuracoes'
 import { InsightsDashboard } from '@/components/dashboard/insights-dashboard'
 import { BancoTitulos } from '@/components/dashboard/banco-titulos'
 import { ChannelDiscovery } from '@/components/dashboard/channel-discovery'
+import { ChannelModeling } from '@/components/dashboard/channel-modeling'
 import { RankingPage } from '@/components/dashboard/ranking-page'
 import { ChannelStatsPage } from '@/components/dashboard/channel-stats-page'
 import { EarningsEstimatorPage } from '@/components/dashboard/earnings-estimator'
@@ -113,6 +114,8 @@ function PageContent() {
       return <BancoTitulos />
     case 'channel-discovery':
       return <ChannelDiscovery />
+    case 'channel-modeling':
+      return <ChannelModeling />
     case 'ranking':
       return <RankingPage />
     case 'channel-stats':
