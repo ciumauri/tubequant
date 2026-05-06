@@ -18,6 +18,10 @@ export interface AudioProviderVoice {
   lang_hint?: string
   /** Noiz.ai: idioma reportado pela API ou inferido (labels / nome). */
   language?: string
+  /** AWS Polly: LanguageCode / nome / motores suportados (DescribeVoices). */
+  language_code?: string
+  language_name?: string | null
+  supported_engines?: string[]
 }
 
 export interface AudioProviderModel {
@@ -36,7 +40,7 @@ export interface AudioProvider {
   name: string
   docs?: string
   voices?: AudioProviderVoice[]
-  /** Noiz.ai: vozes vêm de GET /api/audio/noiz/voices com a config do utilizador. */
+  /** Noiz.ai / AWS Polly: catálogo completo via endpoint dedicado com a config BYOK. */
   voices_dynamic?: boolean
   models?: AudioProviderModel[]
   engines?: AudioProviderEngine[]
@@ -50,6 +54,15 @@ export interface NoizVoiceCatalogItem {
   type?: string
   labels?: string
   language?: string
+}
+
+export interface PollyVoiceCatalogItem {
+  id: string
+  name: string
+  language_code?: string
+  language_name?: string | null
+  gender?: string | null
+  supported_engines?: string[]
 }
 
 export interface ListProvidersResponse {
@@ -116,6 +129,23 @@ export async function listNoizVoices(configId: string): Promise<{
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
     throw new Error((err.detail as string) || 'Erro ao listar vozes Noiz.ai')
+  }
+  return res.json()
+}
+
+/** Vozes da região AWS Polly (DescribeVoices). Requer config aws_polly com credenciais. */
+export async function listPollyVoices(configId: string): Promise<{
+  voices: PollyVoiceCatalogItem[]
+  engines: AudioProviderEngine[]
+  total: number
+}> {
+  const q = new URLSearchParams({ config_id: configId })
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/polly/voices?${q.toString()}`, {
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err.detail as string) || 'Erro ao listar vozes AWS Polly')
   }
   return res.json()
 }

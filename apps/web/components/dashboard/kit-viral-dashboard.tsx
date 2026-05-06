@@ -86,6 +86,7 @@ import {
   listAudioConfigs,
   listAudioProviders,
   listNoizVoices,
+  listPollyVoices,
   normalizeNoizLang,
   type AudioConfig,
   type AudioProvider,
@@ -98,6 +99,13 @@ import { getOrFetchImageBlobUrl, invalidateImageCache } from '@/lib/image-cache'
 import { toast } from '@/lib/utils/toast';
 
 /** Rótulo de idioma para o filtro Noiz.ai (Kit Viral). */
+/** Rótulo do filtro de idioma AWS Polly (LanguageName + código). */
+function pollyLanguageOptionLabel(code: string, voices: AudioProviderVoice[]): string {
+  const v = voices.find((x) => x.language_code === code);
+  const nm = v?.language_name?.trim();
+  return nm ? `${nm} (${code})` : code;
+}
+
 function noizLangMenuLabel(code: string, tr: (key: string, fallback: string) => string): string {
   const c = normalizeNoizLang(code);
   const map: Record<string, [string, string]> = {
@@ -1383,6 +1391,14 @@ export function KitViralDashboard() {
     {},
   );
   const [noizVoicesLoading, setNoizVoicesLoading] = useState<Record<string, boolean>>({});
+  /** Vozes AWS Polly por config (DescribeVoices na região da config). */
+  const [pollyVoicesByConfig, setPollyVoicesByConfig] = useState<Record<string, AudioProviderVoice[]>>(
+    {},
+  );
+  const [pollyEnginesByConfig, setPollyEnginesByConfig] = useState<
+    Record<string, { id: string; name: string }[]>
+  >({});
+  const [pollyVoicesLoading, setPollyVoicesLoading] = useState<Record<string, boolean>>({});
   const [ttsOverridesByConfig, setTtsOverridesByConfig] = useState<
     Record<
       string,
@@ -2373,6 +2389,59 @@ export function KitViralDashboard() {
     return noizVoicesFiltered[0]?.id ?? '';
   }, [selectedOverrides?.voice_id, noizVoicesFiltered]);
 
+  const pollyVoicesForConfig = useMemo(
+    () =>
+      selectedProvider?.id === 'aws_polly' && selectedAudioConfigId
+        ? (pollyVoicesByConfig[selectedAudioConfigId] ?? [])
+        : [],
+    [selectedProvider?.id, selectedAudioConfigId, pollyVoicesByConfig],
+  );
+
+  const pollyLangFilterNorm = useMemo(() => {
+    if (selectedProvider?.id !== 'aws_polly') return '';
+    const raw = (selectedOverrides?.voice_settings as Record<string, unknown> | undefined)
+      ?.polly_language_filter;
+    return String(raw ?? '').trim();
+  }, [selectedProvider?.id, selectedOverrides?.voice_settings]);
+
+  const pollyLangCodesInCatalog = useMemo(() => {
+    const set = new Set<string>();
+    for (const v of pollyVoicesForConfig) {
+      if (v.language_code) set.add(v.language_code);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [pollyVoicesForConfig]);
+
+  const pollyVoicesFiltered = useMemo(() => {
+    if (!pollyLangFilterNorm) return pollyVoicesForConfig;
+    return pollyVoicesForConfig.filter((v) => v.language_code === pollyLangFilterNorm);
+  }, [pollyVoicesForConfig, pollyLangFilterNorm]);
+
+  const pollyVoiceSelectValue = useMemo(() => {
+    const vid = selectedOverrides?.voice_id;
+    if (vid && pollyVoicesFiltered.some((x) => x.id === vid)) return String(vid);
+    return pollyVoicesFiltered[0]?.id ?? '';
+  }, [selectedOverrides?.voice_id, pollyVoicesFiltered]);
+
+  const pollyEngineSelectOptions = useMemo(() => {
+    if (selectedProvider?.id !== 'aws_polly') return [];
+    const dyn = pollyEnginesByConfig[selectedAudioConfigId || ''] ?? [];
+    const stat = selectedProvider.engines ?? [];
+    const base = dyn.length ? dyn : stat;
+    const v = pollyVoicesFiltered.find((x) => x.id === selectedOverrides?.voice_id);
+    if (!v?.supported_engines?.length) return base;
+    return v.supported_engines.map(
+      (id) => base.find((e) => e.id === id) ?? { id, name: id },
+    );
+  }, [
+    selectedProvider?.id,
+    selectedProvider?.engines,
+    selectedAudioConfigId,
+    pollyEnginesByConfig,
+    pollyVoicesFiltered,
+    selectedOverrides?.voice_id,
+  ]);
+
   useEffect(() => {
     if (selectedProvider?.id !== 'noiz_ai' || !selectedAudioConfigId) return;
     const list = noizVoicesFiltered;
@@ -2386,6 +2455,40 @@ export function KitViralDashboard() {
     selectedAudioConfigId,
     noizVoicesFiltered,
     selectedOverrides?.voice_id,
+    updateSelectedOverrides,
+  ]);
+
+  useEffect(() => {
+    if (selectedProvider?.id !== 'aws_polly' || !selectedAudioConfigId) return;
+    const list = pollyVoicesFiltered;
+    if (!list.length) return;
+    const vid = selectedOverrides?.voice_id;
+    if (!vid || !list.some((x) => x.id === vid)) {
+      updateSelectedOverrides({ voice_id: list[0]!.id });
+    }
+  }, [
+    selectedProvider?.id,
+    selectedAudioConfigId,
+    pollyVoicesFiltered,
+    selectedOverrides?.voice_id,
+    updateSelectedOverrides,
+  ]);
+
+  useEffect(() => {
+    if (selectedProvider?.id !== 'aws_polly' || !selectedAudioConfigId) return;
+    const v = pollyVoicesFiltered.find((x) => x.id === selectedOverrides?.voice_id);
+    if (!v?.supported_engines?.length) return;
+    const eng = String(
+      (selectedOverrides?.voice_settings as Record<string, unknown> | undefined)?.engine ?? '',
+    );
+    if (eng && v.supported_engines.includes(eng)) return;
+    updateSelectedOverrides({ voice_settings: { engine: v.supported_engines[0] } });
+  }, [
+    selectedProvider?.id,
+    selectedAudioConfigId,
+    pollyVoicesFiltered,
+    selectedOverrides?.voice_id,
+    selectedOverrides?.voice_settings,
     updateSelectedOverrides,
   ]);
 
@@ -2404,9 +2507,7 @@ export function KitViralDashboard() {
         return prev;
       }
       if (pid === 'aws_polly') {
-        const voice = selectedProvider.voices?.[0]?.id ?? 'Camila';
-        const engine = selectedProvider.engines?.[0]?.id ?? 'neural';
-        return { ...prev, [selectedAudioConfigId]: { voice_id: voice, voice_settings: { engine } } };
+        return prev;
       }
       if (pid === 'kokoro') {
         const lang = selectedProvider.languages?.[0]?.id ?? 'p';
@@ -2452,6 +2553,56 @@ export function KitViralDashboard() {
       .finally(() => {
         if (!cancelled) {
           setNoizVoicesLoading((prev) => ({ ...prev, [selectedAudioConfigId]: false }));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedAudioConfigId, selectedProvider?.id]);
+
+  useEffect(() => {
+    if (!selectedAudioConfigId || selectedProvider?.id !== 'aws_polly') return;
+    let cancelled = false;
+    setPollyVoicesLoading((prev) => ({ ...prev, [selectedAudioConfigId]: true }));
+    listPollyVoices(selectedAudioConfigId)
+      .then((res) => {
+        if (cancelled) return;
+        const voices: AudioProviderVoice[] = (res.voices || []).map((v) => ({
+          id: v.id,
+          name: v.name,
+          language_code: v.language_code,
+          language_name: v.language_name ?? undefined,
+          supported_engines: v.supported_engines,
+        }));
+        setPollyVoicesByConfig((p) => ({ ...p, [selectedAudioConfigId]: voices }));
+        setPollyEnginesByConfig((p) => ({ ...p, [selectedAudioConfigId]: res.engines || [] }));
+        setTtsOverridesByConfig((prev) => {
+          const cur = prev[selectedAudioConfigId];
+          const first = voices[0]?.id;
+          if (!first) return prev;
+          if (cur?.voice_id && voices.some((x) => x.id === cur.voice_id)) return prev;
+          const firstEng = voices[0]?.supported_engines?.includes('neural')
+            ? 'neural'
+            : voices[0]?.supported_engines?.[0] ?? 'neural';
+          return {
+            ...prev,
+            [selectedAudioConfigId]: {
+              ...(cur ?? {}),
+              voice_id: first,
+              voice_settings: { ...(cur?.voice_settings ?? {}), engine: firstEng },
+            },
+          };
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPollyVoicesByConfig((p) => ({ ...p, [selectedAudioConfigId]: [] }));
+          setPollyEnginesByConfig((p) => ({ ...p, [selectedAudioConfigId]: [] }));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setPollyVoicesLoading((prev) => ({ ...prev, [selectedAudioConfigId]: false }));
         }
       });
     return () => {
@@ -2636,6 +2787,10 @@ export function KitViralDashboard() {
     if (pid === 'noiz_ai' && !(voiceIdForRequest || '').trim()) {
       voiceIdForRequest =
         noizVoicesByConfig[selectedAudioConfigId]?.[0]?.id ?? '883b6b7c';
+    }
+    if (pid === 'aws_polly' && !(voiceIdForRequest || '').trim()) {
+      voiceIdForRequest =
+        pollyVoicesByConfig[selectedAudioConfigId]?.[0]?.id ?? 'Camila';
     }
     setGeneratingNarration(true);
     setNarrationProgress({ progress: 0, current_step: undefined });
@@ -4227,22 +4382,106 @@ export function KitViralDashboard() {
                       )}
 
                       {selectedProvider.id === 'aws_polly' && (
-                        <>
-                          <div className="flex flex-col gap-1">
-                            <span className="text-[11px] font-medium text-foreground/80">
-                              {t('kitViral.ttsVoice', 'Voz')}
-                            </span>
-                            <select
-                              value={String(selectedOverrides?.voice_id || '')}
-                              onChange={(e) => updateSelectedOverrides({ voice_id: e.target.value })}
-                              className="h-9 rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                        <div className="flex flex-col gap-3 sm:col-span-2">
+                          <div
+                            className={
+                              pollyLangCodesInCatalog.length > 0
+                                ? 'flex flex-row flex-nowrap items-end gap-3'
+                                : 'flex flex-col gap-3'
+                            }
+                          >
+                            {pollyLangCodesInCatalog.length > 0 ? (
+                              <div className="flex w-[min(11.5rem,36vw)] shrink-0 flex-col gap-1 sm:w-52">
+                                <span className="text-[11px] font-medium text-foreground/80">
+                                  {t('kitViral.pollyLanguageFilter', 'Idioma')}
+                                </span>
+                                <select
+                                  value={pollyLangFilterNorm}
+                                  onChange={(e) => {
+                                    const langVal = e.target.value;
+                                    const all = pollyVoicesForConfig;
+                                    const filtered = !langVal
+                                      ? all
+                                      : all.filter((x) => x.language_code === langVal);
+                                    const curVid = selectedOverrides?.voice_id;
+                                    const nextVid =
+                                      curVid && filtered.some((x) => x.id === curVid)
+                                        ? curVid
+                                        : filtered[0]?.id;
+                                    const nextVoice = filtered.find((x) => x.id === nextVid);
+                                    const nextEng =
+                                      nextVoice?.supported_engines?.find((e) => e === 'neural') ??
+                                      nextVoice?.supported_engines?.[0];
+                                    updateSelectedOverrides({
+                                      voice_settings: {
+                                        polly_language_filter: langVal,
+                                        ...(nextEng ? { engine: nextEng } : {}),
+                                      },
+                                      ...(nextVid ? { voice_id: nextVid } : {}),
+                                    });
+                                  }}
+                                  disabled={
+                                    pollyVoicesLoading[selectedAudioConfigId] &&
+                                    !pollyVoicesForConfig.length
+                                  }
+                                  className="h-9 w-full rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                                >
+                                  <option value="">
+                                    {t('kitViral.pollyLanguageAll', 'Todos os idiomas')}
+                                  </option>
+                                  {pollyLangCodesInCatalog.map((code) => (
+                                    <option key={code} value={code}>
+                                      {pollyLanguageOptionLabel(code, pollyVoicesForConfig)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            ) : null}
+                            <div
+                              className={
+                                pollyLangCodesInCatalog.length > 0
+                                  ? 'flex min-w-0 flex-1 flex-col gap-1'
+                                  : 'flex min-w-0 flex-col gap-1'
+                              }
                             >
-                              {(selectedProvider.voices || []).map((v) => (
-                                <option key={v.id} value={v.id}>
-                                  {v.name}
-                                </option>
-                              ))}
-                            </select>
+                              <span className="text-[11px] font-medium text-foreground/80">
+                                {t('kitViral.ttsVoice', 'Voz')}
+                              </span>
+                              {pollyVoicesLoading[selectedAudioConfigId] &&
+                              !pollyVoicesForConfig.length ? (
+                                <p className="text-[11px] text-muted-foreground">
+                                  {t(
+                                    'kitViral.pollyVoicesLoading',
+                                    'A carregar vozes da AWS Polly…',
+                                  )}
+                                </p>
+                              ) : null}
+                              <select
+                                value={pollyVoiceSelectValue}
+                                onChange={(e) => updateSelectedOverrides({ voice_id: e.target.value })}
+                                disabled={
+                                  (pollyVoicesLoading[selectedAudioConfigId] &&
+                                    !pollyVoicesForConfig.length) ||
+                                  !pollyVoicesFiltered.length
+                                }
+                                className="h-9 w-full rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                              >
+                                {!pollyVoicesFiltered.length ? (
+                                  <option value="">
+                                    {t(
+                                      'kitViral.pollyVoicesEmptyFilter',
+                                      'Nenhuma voz neste idioma. Escolha outro filtro ou «Todos os idiomas».',
+                                    )}
+                                  </option>
+                                ) : (
+                                  pollyVoicesFiltered.map((v) => (
+                                    <option key={v.id} value={v.id}>
+                                      {v.name}
+                                    </option>
+                                  ))
+                                )}
+                              </select>
+                            </div>
                           </div>
                           <div className="flex flex-col gap-1">
                             <span className="text-[11px] font-medium text-foreground/80">
@@ -4250,22 +4489,37 @@ export function KitViralDashboard() {
                             </span>
                             <select
                               value={String(
-                                (selectedOverrides?.voice_settings as Record<string, unknown> | undefined)?.engine ||
-                                  '',
+                                (selectedOverrides?.voice_settings as Record<string, unknown> | undefined)
+                                  ?.engine || pollyEngineSelectOptions[0]?.id || '',
                               )}
                               onChange={(e) =>
                                 updateSelectedOverrides({ voice_settings: { engine: e.target.value } })
                               }
-                              className="h-9 rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                              disabled={!pollyEngineSelectOptions.length}
+                              className="h-9 rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground sm:max-w-md"
                             >
-                              {(selectedProvider.engines || []).map((eng) => (
+                              {pollyEngineSelectOptions.map((eng) => (
                                 <option key={eng.id} value={eng.id}>
                                   {eng.name}
                                 </option>
                               ))}
                             </select>
                           </div>
-                        </>
+                          {!pollyVoicesLoading[selectedAudioConfigId] && !pollyVoicesForConfig.length ? (
+                            <p className="text-[11px] text-destructive/90">
+                              {t(
+                                'kitViral.pollyVoicesError',
+                                'Não foi possível carregar vozes. Verifique as credenciais AWS e a região na config.',
+                              )}
+                            </p>
+                          ) : null}
+                          <p className="text-[10px] text-muted-foreground">
+                            {t(
+                              'kitViral.pollyVoicesDocs',
+                              'Lista completa da região da sua conta (DescribeVoices).',
+                            )}
+                          </p>
+                        </div>
                       )}
 
                       {selectedProvider.id === 'kokoro' && (

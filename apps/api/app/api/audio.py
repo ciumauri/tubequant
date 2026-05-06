@@ -25,6 +25,7 @@ from app.audio.application.services import TextSplitterService
 from app.audio.domain import AudioProviderError
 from app.audio.utils import ensure_audio_output_dir
 from app.audio.infrastructure.providers.noiz_ai_provider import fetch_all_noiz_voices
+from app.audio.infrastructure.providers.aws_polly_catalog import fetch_all_polly_voices
 from app.services.generated_narration_storage import (
     finalize_narration_storage,
     get_narration_bytes_from_r2,
@@ -476,16 +477,12 @@ ELEVENLABS_MODELS = [
     {"id": "eleven_turbo_v2_5", "name": "Turbo v2.5", "free": False},
 ]
 
-# Vozes AWS Polly (PT-BR e en-US). IDs oficiais: https://docs.aws.amazon.com/polly/latest/dg/voicelist.html
-AWS_POLLY_VOICES = [
-    {"id": "Camila", "name": "Camila (PT-BR)"},
-    {"id": "Vitoria", "name": "Vitória (PT-BR)"},
-    {"id": "Ricardo", "name": "Ricardo (PT-BR)"},
-    {"id": "Joanna", "name": "Joanna (en-US)"},
-    {"id": "Matthew", "name": "Matthew (en-US)"},
-]
+# Polly: vozes completas via GET /api/audio/polly/voices (DescribeVoices na região da config).
+AWS_POLLY_VOICES_PLACEHOLDER: List[Dict[str, Any]] = []
 AWS_POLLY_ENGINES = [
+    {"id": "generative", "name": "Generative"},
     {"id": "neural", "name": "Neural (recomendado)"},
+    {"id": "long-form", "name": "Long-form"},
     {"id": "standard", "name": "Standard"},
 ]
 
@@ -509,7 +506,8 @@ def list_providers(db: Session = Depends(get_db)):
             "id": "aws_polly",
             "name": "AWS Polly",
             "docs": "https://docs.aws.amazon.com/polly/",
-            "voices": AWS_POLLY_VOICES,
+            "voices": AWS_POLLY_VOICES_PLACEHOLDER,
+            "voices_dynamic": True,
             "engines": AWS_POLLY_ENGINES,
         },
         {
@@ -575,6 +573,42 @@ def list_noiz_voices_catalog(
         code = status.HTTP_401_UNAUTHORIZED if e.status_code == 401 else status.HTTP_502_BAD_GATEWAY
         raise HTTPException(status_code=code, detail=e.message)
     return {"voices": voices, "total": len(voices)}
+
+
+@router.get("/polly/voices")
+def list_polly_voices_catalog(
+    config_id: str = Query(..., description="Config de áudio do usuário (provider aws_polly)"),
+    current_user: User = Depends(get_current_user),
+    audio_svc: AudioConfigService = Depends(get_audio_config_service),
+):
+    """
+    Lista todas as vozes AWS Polly da região da config (DescribeVoices com paginação).
+    """
+    try:
+        provider, credentials, _ = audio_svc.get_user_audio_credentials(
+            str(current_user.id), config_id
+        )
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Config de áudio não encontrada.")
+    if provider != "aws_polly":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Esta configuração não é AWS Polly.",
+        )
+    access_key = (credentials.get("access_key") or "").strip()
+    secret_key = (credentials.get("secret_key") or "").strip()
+    region = (credentials.get("region") or "us-east-1").strip()
+    if not access_key or not secret_key:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="access_key e secret_key são obrigatórios nesta config.",
+        )
+    try:
+        payload = fetch_all_polly_voices(access_key, secret_key, region)
+    except AudioProviderError as e:
+        code = status.HTTP_401_UNAUTHORIZED if e.status_code == 401 else status.HTTP_502_BAD_GATEWAY
+        raise HTTPException(status_code=code, detail=e.message)
+    return payload
 
 
 # ---------------------------------------------------------------------------

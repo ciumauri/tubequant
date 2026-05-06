@@ -42,6 +42,8 @@ def test_list_providers_200(mock_hidden, client: TestClient):
     assert "aws_polly" in ids
     assert "noiz_ai" in ids
     assert "kokoro" in ids
+    polly = next(p for p in providers if p["id"] == "aws_polly")
+    assert polly.get("voices_dynamic") is True
 
 
 def test_generate_narration_400_when_no_config(client: TestClient):
@@ -355,3 +357,55 @@ def test_list_noiz_voices_401_from_provider(client: TestClient):
     finally:
         app.dependency_overrides.pop(get_audio_config_service, None)
     assert response.status_code == 401
+
+
+def test_list_polly_voices_200(client: TestClient):
+    """GET /api/audio/polly/voices com config AWS Polly retorna vozes do catálogo."""
+    mock_svc = MagicMock()
+    mock_svc.get_user_audio_credentials.return_value = (
+        "aws_polly",
+        {"access_key": "AKIA", "secret_key": "secret", "region": "us-east-1"},
+        {},
+    )
+    app.dependency_overrides[get_audio_config_service] = lambda: mock_svc
+    fake = {
+        "voices": [
+            {
+                "id": "Camila",
+                "name": "Camila (pt-BR, Female)",
+                "language_code": "pt-BR",
+                "supported_engines": ["neural", "standard"],
+            },
+        ],
+        "engines": [{"id": "neural", "name": "Neural"}],
+        "total": 1,
+    }
+    try:
+        with patch("app.api.audio.fetch_all_polly_voices", return_value=fake):
+            response = client.get("/api/audio/polly/voices?config_id=cfg-polly-1")
+    finally:
+        app.dependency_overrides.pop(get_audio_config_service, None)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] == 1
+    assert len(data["voices"]) == 1
+    assert data["voices"][0]["id"] == "Camila"
+    assert data["engines"][0]["id"] == "neural"
+
+
+def test_list_polly_voices_400_wrong_provider(client: TestClient):
+    """GET /api/audio/polly/voices com config Noiz retorna 400."""
+    mock_svc = MagicMock()
+    mock_svc.get_user_audio_credentials.return_value = (
+        "noiz_ai",
+        {"api_key": "x"},
+        {},
+    )
+    app.dependency_overrides[get_audio_config_service] = lambda: mock_svc
+    try:
+        response = client.get("/api/audio/polly/voices?config_id=cfg-n")
+    finally:
+        app.dependency_overrides.pop(get_audio_config_service, None)
+    assert response.status_code == 400
+    detail = response.json()["detail"].lower()
+    assert "polly" in detail or "aws" in detail
