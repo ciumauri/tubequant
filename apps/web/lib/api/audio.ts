@@ -2,12 +2,22 @@
 
 import { getApiBaseUrl, getAuthHeaders } from './config'
 
+/** Normaliza código de idioma (Noiz.ai / filtros no Kit Viral). */
+export function normalizeNoizLang(code: string | undefined | null): string {
+  if (code == null) return ''
+  const s = String(code).trim()
+  if (!s) return ''
+  return s.toLowerCase().replace(/_/g, '-')
+}
+
 export interface AudioProviderVoice {
   id: string
   name: string
   free?: boolean
   /** Kokoro: `p` | `a` | `b` — combinar com `lang_code` do pipeline */
   lang_hint?: string
+  /** Noiz.ai: idioma reportado pela API ou inferido (labels / nome). */
+  language?: string
 }
 
 export interface AudioProviderModel {
@@ -26,8 +36,20 @@ export interface AudioProvider {
   name: string
   docs?: string
   voices?: AudioProviderVoice[]
+  /** Noiz.ai: vozes vêm de GET /api/audio/noiz/voices com a config do utilizador. */
+  voices_dynamic?: boolean
   models?: AudioProviderModel[]
   engines?: AudioProviderEngine[]
+  /** Kokoro: opções de idioma do pipeline (lang_code). */
+  languages?: { id: string; name: string }[]
+}
+
+export interface NoizVoiceCatalogItem {
+  id: string
+  name: string
+  type?: string
+  labels?: string
+  language?: string
 }
 
 export interface ListProvidersResponse {
@@ -79,6 +101,22 @@ export async function listAudioProviders(): Promise<ListProvidersResponse> {
     headers: getAuthHeaders(),
   })
   if (!res.ok) throw new Error('Erro ao listar provedores de áudio')
+  return res.json()
+}
+
+/** Vozes built-in + custom da conta Noiz (API paginada). Requer config noiz_ai do utilizador. */
+export async function listNoizVoices(configId: string): Promise<{
+  voices: NoizVoiceCatalogItem[]
+  total: number
+}> {
+  const q = new URLSearchParams({ config_id: configId })
+  const res = await fetch(`${getApiBaseUrl()}/api/audio/noiz/voices?${q.toString()}`, {
+    headers: getAuthHeaders(),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error((err.detail as string) || 'Erro ao listar vozes Noiz.ai')
+  }
   return res.json()
 }
 
@@ -206,6 +244,9 @@ export async function generateNarration(body: {
   text: string
   project_id?: string
   config_id?: string
+  voice_id?: string
+  model_id?: string
+  voice_settings?: Record<string, unknown>
 }): Promise<GenerateNarrationResponse> {
   const res = await fetch(`${getApiBaseUrl()}/api/audio/generate-narration`, {
     method: 'POST',
@@ -227,6 +268,9 @@ export async function generateNarrationAsync(body: {
   text: string
   project_id?: string
   config_id?: string
+  voice_id?: string
+  model_id?: string
+  voice_settings?: Record<string, unknown>
 }): Promise<GenerateNarrationAsyncResponse> {
   const res = await fetch(`${getApiBaseUrl()}/api/audio/generate-narration-async`, {
     method: 'POST',

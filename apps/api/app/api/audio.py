@@ -8,7 +8,7 @@ import os
 import uuid
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -24,6 +24,7 @@ from app.audio.application.use_cases.generate_narration_use_case import _concat_
 from app.audio.application.services import TextSplitterService
 from app.audio.domain import AudioProviderError
 from app.audio.utils import ensure_audio_output_dir
+from app.audio.infrastructure.providers.noiz_ai_provider import fetch_all_noiz_voices
 from app.services.generated_narration_storage import (
     finalize_narration_storage,
     get_narration_bytes_from_r2,
@@ -46,6 +47,12 @@ class GenerateNarrationRequest(BaseModel):
     text: str = Field(..., min_length=1, description="Texto/roteiro a ser narrado")
     project_id: Optional[str] = Field(None, description="ID do projeto para organizar no storage")
     config_id: Optional[str] = Field(None, description="ID da config de áudio. Se omitido, usa a primária.")
+    # Overrides de TTS (responsabilidade do Kit Viral / execução), não da config BYOK.
+    voice_id: Optional[str] = Field(None, description="Override: ID/nome da voz para o provider")
+    model_id: Optional[str] = Field(None, description="Override: modelo (ElevenLabs)")
+    voice_settings: Optional[Dict[str, Any]] = Field(
+        None, description="Override: parâmetros específicos (ex.: kokoro lang_code/speed, polly engine)"
+    )
 
 
 class GenerateNarrationResponse(BaseModel):
@@ -85,6 +92,9 @@ def _run_narration_background(
     user_id: str,
     config_id: str,
     project_id: Optional[str],
+    voice_id: Optional[str] = None,
+    model_id: Optional[str] = None,
+    voice_settings: Optional[Dict[str, Any]] = None,
 ) -> None:
     """
     Worker que roda em background: divide texto por sentenças, gera cada chunk,
@@ -107,6 +117,14 @@ def _run_narration_background(
             task.error_message = "Config de áudio não encontrada."
             db.commit()
             return
+        # Overrides vindos do Kit Viral (runtime)
+        if voice_id is not None:
+            settings_dict["voice_id"] = voice_id
+        if model_id:
+            settings_dict["model_id"] = model_id
+        if isinstance(voice_settings, dict) and voice_settings:
+            settings_dict.update(voice_settings)
+
         splitter = TextSplitterService()
         chunks = splitter.split_by_sentences(text, max_chars=1500)
         task.total_chunks = len(chunks)
@@ -246,14 +264,9 @@ def test_audio_connection(
     raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Use elevenlabs ou noiz_ai.")
 
 
-# Vozes Noiz.ai em inglês (guest/built-in — NoizAI/skills)
-NOIZ_VOICES = [
-    {"id": "95814add", "name": "Science Narration", "type": "built-in"},
-    {"id": "883b6b7c", "name": "The Mentor (Alex)", "type": "built-in"},
-    {"id": "a845c7de", "name": "The Naturalist (Silas)", "type": "built-in"},
-    {"id": "5a68d66b", "name": "The Healer (Serena)", "type": "built-in"},
-    {"id": "0e4ab6ec", "name": "The Mentor (Maya)", "type": "built-in"},
-]
+# Noiz.ai: lista completa vem da API (built-in + custom). Ver GET /api/audio/noiz/voices e
+# https://docs.noiz.ai/api-documentation/voices
+NOIZ_VOICES_PLACEHOLDER: List[Dict[str, Any]] = []
 
 # Kokoro-82M — vozes = ficheiros em hexgrad/Kokoro-82M (Hugging Face) voices/*.pt
 # Prefixo da voz → lang_code do KPipeline: pf/pm→p, af/am→a, bf/bm→b, ef/em→e, ff→f, hf/hm→h, if/im→i, jf/jm→j, zf/zm→z
@@ -499,17 +512,69 @@ def list_providers(db: Session = Depends(get_db)):
             "voices": AWS_POLLY_VOICES,
             "engines": AWS_POLLY_ENGINES,
         },
-        {"id": "noiz_ai", "name": "Noiz.ai", "docs": "https://docs.noiz.ai", "voices": NOIZ_VOICES},
+        {
+            "id": "noiz_ai",
+            "name": "Noiz.ai",
+            "docs": "https://docs.noiz.ai/api-documentation/voices",
+            "voices": NOIZ_VOICES_PLACEHOLDER,
+            "voices_dynamic": True,
+        },
         {
             "id": "kokoro",
             "name": "Kokoro (local)",
             "docs": "https://github.com/hexgrad/kokoro",
             "voices": KOKORO_VOICES,
+            "languages": [
+                {"id": "p", "name": "PT-BR"},
+                {"id": "a", "name": "EN-US"},
+                {"id": "b", "name": "EN-GB"},
+                {"id": "e", "name": "ES"},
+                {"id": "f", "name": "FR"},
+                {"id": "h", "name": "Hindi"},
+                {"id": "i", "name": "IT"},
+                {"id": "j", "name": "JA"},
+                {"id": "z", "name": "ZH"},
+            ],
         },
     ]
     return {
         "providers": [p for p in all_providers if p["id"] not in hidden],
     }
+
+
+@router.get("/noiz/voices")
+def list_noiz_voices_catalog(
+    config_id: str = Query(..., description="Config de áudio do usuário (provider noiz_ai)"),
+    current_user: User = Depends(get_current_user),
+    audio_svc: AudioConfigService = Depends(get_audio_config_service),
+):
+    """
+    Lista todas as vozes Noiz.ai disponíveis para a API key da config (built-in + custom),
+    com paginação na API conforme https://docs.noiz.ai/api-documentation/voices
+    """
+    try:
+        provider, credentials, _ = audio_svc.get_user_audio_credentials(
+            str(current_user.id), config_id
+        )
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Config de áudio não encontrada.")
+    if provider != "noiz_ai":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Esta configuração não é Noiz.ai.",
+        )
+    api_key = (credentials.get("api_key") or "").strip()
+    if not api_key:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="API key do Noiz.ai não configurada nesta config.",
+        )
+    try:
+        voices = fetch_all_noiz_voices(api_key)
+    except AudioProviderError as e:
+        code = status.HTTP_401_UNAUTHORIZED if e.status_code == 401 else status.HTTP_502_BAD_GATEWAY
+        raise HTTPException(status_code=code, detail=e.message)
+    return {"voices": voices, "total": len(voices)}
 
 
 # ---------------------------------------------------------------------------
@@ -760,6 +825,9 @@ def generate_narration_async(
         str(current_user.id),
         config_id,
         request.project_id,
+        request.voice_id,
+        request.model_id,
+        request.voice_settings,
     )
     return GenerateNarrationAsyncResponse(
         task_id=str(task.id),
@@ -832,6 +900,14 @@ def generate_narration(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Config de áudio não encontrada.",
         )
+
+    # Overrides vindos do Kit Viral (runtime)
+    if request.voice_id is not None:
+        settings["voice_id"] = request.voice_id
+    if request.model_id:
+        settings["model_id"] = request.model_id
+    if isinstance(request.voice_settings, dict) and request.voice_settings:
+        settings.update(request.voice_settings)
 
     use_case = _get_use_case()
     try:

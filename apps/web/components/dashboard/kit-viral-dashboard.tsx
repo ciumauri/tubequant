@@ -3,6 +3,7 @@
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   Copy,
   Download,
@@ -20,6 +21,13 @@ import {
   RefreshCw,
   Trash2,
   X,
+  Sparkles,
+  Settings,
+  Play,
+  Pause,
+  Clock,
+  Minus,
+  Plus,
 } from 'lucide-react';
 import {
   Select,
@@ -76,13 +84,44 @@ import {
   getNarrationStatus,
   fetchAudioAsBlobUrl,
   listAudioConfigs,
+  listAudioProviders,
+  listNoizVoices,
+  normalizeNoizLang,
   type AudioConfig,
+  type AudioProvider,
+  type AudioProviderVoice,
 } from '@/lib/api/audio';
 import { getApiBaseUrl } from '@/lib/api/config';
 import { getStoredToken } from '@/lib/api/auth';
 import type { SeoExtractionResponse } from '@/lib/api/seo-extractor';
 import { getOrFetchImageBlobUrl, invalidateImageCache } from '@/lib/image-cache';
 import { toast } from '@/lib/utils/toast';
+
+/** Rótulo de idioma para o filtro Noiz.ai (Kit Viral). */
+function noizLangMenuLabel(code: string, tr: (key: string, fallback: string) => string): string {
+  const c = normalizeNoizLang(code);
+  const map: Record<string, [string, string]> = {
+    'pt-br': ['kitViral.noizLangPtBr', 'Português (BR)'],
+    pt: ['kitViral.noizLangPt', 'Português'],
+    en: ['kitViral.noizLangEn', 'English'],
+    es: ['kitViral.noizLangEs', 'Español'],
+    fr: ['kitViral.noizLangFr', 'Français'],
+    de: ['kitViral.noizLangDe', 'Deutsch'],
+    it: ['kitViral.noizLangIt', 'Italiano'],
+    ja: ['kitViral.noizLangJa', '日本語'],
+    zh: ['kitViral.noizLangZh', '中文'],
+    ko: ['kitViral.noizLangKo', '한국어'],
+    hi: ['kitViral.noizLangHi', 'हिन्दी'],
+    ru: ['kitViral.noizLangRu', 'Русский'],
+    nl: ['kitViral.noizLangNl', 'Nederlands'],
+    pl: ['kitViral.noizLangPl', 'Polski'],
+    tr: ['kitViral.noizLangTr', 'Türkçe'],
+    ar: ['kitViral.noizLangAr', 'العربية'],
+  };
+  const row = map[c];
+  if (row) return tr(row[0], row[1]);
+  return c.length <= 12 ? c.toUpperCase() : c;
+}
 
 /** ID no storage (R2/fs) a partir da URL de preview da cena — usado para animar imagem no Meta. */
 function metaAiSourceImageIdFromPreviewUrl(
@@ -1334,8 +1373,27 @@ export function KitViralDashboard() {
   } | null>(null);
   const [generatingFinalVideo, setGeneratingFinalVideo] = useState(false);
   const [audioBlobUrl, setAudioBlobUrl] = useState<string | null>(null);
+  const narrationAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [narrationUiPlaying, setNarrationUiPlaying] = useState(false);
   const [audioConfigs, setAudioConfigs] = useState<AudioConfig[]>([]);
   const [selectedAudioConfigId, setSelectedAudioConfigId] = useState<string>('');
+  const [audioProviders, setAudioProviders] = useState<AudioProvider[]>([]);
+  /** Vozes Noiz.ai por config_id (API GET /v1/voices built-in + custom). */
+  const [noizVoicesByConfig, setNoizVoicesByConfig] = useState<Record<string, AudioProviderVoice[]>>(
+    {},
+  );
+  const [noizVoicesLoading, setNoizVoicesLoading] = useState<Record<string, boolean>>({});
+  const [ttsOverridesByConfig, setTtsOverridesByConfig] = useState<
+    Record<
+      string,
+      {
+        voice_id?: string;
+        model_id?: string;
+        custom_voice_id?: string;
+        voice_settings?: Record<string, unknown>;
+      }
+    >
+  >({});
   const [thumbnailModelTier, setThumbnailModelTier] = useState<'pro' | 'cloudflare' | 'meta_ai'>(
     'cloudflare'
   );
@@ -2001,6 +2059,52 @@ export function KitViralDashboard() {
     };
   }, [legacyNarrationUrl]);
 
+  const narrationPlayerSrc = useMemo(() => {
+    if (currentNarrationUrl && !currentAudioLoadFailed) {
+      return audioBlobUrl || kit?.audio_url || null;
+    }
+    if (hasLegacyNarration && !legacyAudioLoadFailed) {
+      return legacyAudioBlobUrl || kit?.audio_url || null;
+    }
+    return null;
+  }, [
+    currentNarrationUrl,
+    currentAudioLoadFailed,
+    audioBlobUrl,
+    kit?.audio_url,
+    hasLegacyNarration,
+    legacyAudioLoadFailed,
+    legacyAudioBlobUrl,
+  ]);
+
+  const narrationPlayerIsLegacy = Boolean(hasLegacyNarration && !currentNarrationUrl);
+
+  const ttsDecorWaveHeights = useMemo(() => {
+    const seed = `${selectedAudioConfigId}-${narrationPlayerSrc ?? ''}`;
+    let h = 0;
+    for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+    return Array.from({ length: 48 }, () => {
+      h = (h * 1664525 + 1013904223) >>> 0;
+      return 28 + (h % 52);
+    });
+  }, [selectedAudioConfigId, narrationPlayerSrc]);
+
+  useEffect(() => {
+    const el = narrationAudioRef.current;
+    if (!el) return;
+    const onPlay = () => setNarrationUiPlaying(true);
+    const onPause = () => setNarrationUiPlaying(false);
+    const onEnded = () => setNarrationUiPlaying(false);
+    el.addEventListener('play', onPlay);
+    el.addEventListener('pause', onPause);
+    el.addEventListener('ended', onEnded);
+    return () => {
+      el.removeEventListener('play', onPlay);
+      el.removeEventListener('pause', onPause);
+      el.removeEventListener('ended', onEnded);
+    };
+  }, [narrationPlayerSrc]);
+
   /** project_id para histórico de thumbnails: um por vídeo (galeria só mostra thumbs deste vídeo). */
   const thumbnailProjectId = planContext
     ? planContext.type === 'launch'
@@ -2191,6 +2295,170 @@ export function KitViralDashboard() {
       .catch(() => setAudioConfigs([]));
   }, []);
 
+  useEffect(() => {
+    listAudioProviders()
+      .then((r) => setAudioProviders(r.providers || []))
+      .catch(() => setAudioProviders([]));
+  }, []);
+
+  const selectedAudioConfig = useMemo(
+    () => audioConfigs.find((c) => c.id === selectedAudioConfigId) ?? null,
+    [audioConfigs, selectedAudioConfigId],
+  );
+  const selectedProvider = useMemo(() => {
+    const pid = selectedAudioConfig?.provider_id;
+    if (!pid) return null;
+    return audioProviders.find((p) => p.id === pid) ?? null;
+  }, [audioProviders, selectedAudioConfig?.provider_id]);
+
+  const selectedOverrides = useMemo(() => {
+    if (!selectedAudioConfigId) return undefined;
+    return ttsOverridesByConfig[selectedAudioConfigId];
+  }, [selectedAudioConfigId, ttsOverridesByConfig]);
+
+  const updateSelectedOverrides = useCallback(
+    (patch: {
+      voice_id?: string;
+      model_id?: string;
+      custom_voice_id?: string;
+      voice_settings?: Record<string, unknown>;
+    }) => {
+      if (!selectedAudioConfigId) return;
+      setTtsOverridesByConfig((prev) => {
+        const before = prev[selectedAudioConfigId] ?? {};
+        const next = {
+          ...before,
+          ...patch,
+          voice_settings: { ...(before.voice_settings ?? {}), ...(patch.voice_settings ?? {}) },
+        };
+        return { ...prev, [selectedAudioConfigId]: next };
+      });
+    },
+    [selectedAudioConfigId],
+  );
+
+  const noizVoicesForConfig = useMemo(
+    () =>
+      selectedProvider?.id === 'noiz_ai' && selectedAudioConfigId
+        ? (noizVoicesByConfig[selectedAudioConfigId] ?? [])
+        : [],
+    [selectedProvider?.id, selectedAudioConfigId, noizVoicesByConfig],
+  );
+
+  const noizLangFilterNorm = useMemo(() => {
+    if (selectedProvider?.id !== 'noiz_ai') return '';
+    const raw = (selectedOverrides?.voice_settings as Record<string, unknown> | undefined)
+      ?.noiz_language_filter;
+    return normalizeNoizLang(raw != null ? String(raw) : '');
+  }, [selectedProvider?.id, selectedOverrides?.voice_settings]);
+
+  const noizLangCodesInCatalog = useMemo(() => {
+    const set = new Set<string>();
+    for (const v of noizVoicesForConfig) {
+      if (v.language) set.add(normalizeNoizLang(v.language));
+    }
+    return Array.from(set).sort();
+  }, [noizVoicesForConfig]);
+
+  const noizVoicesFiltered = useMemo(() => {
+    if (!noizLangFilterNorm) return noizVoicesForConfig;
+    return noizVoicesForConfig.filter(
+      (v) => v.language && normalizeNoizLang(v.language) === noizLangFilterNorm,
+    );
+  }, [noizVoicesForConfig, noizLangFilterNorm]);
+
+  const noizVoiceSelectValue = useMemo(() => {
+    const vid = selectedOverrides?.voice_id;
+    if (vid && noizVoicesFiltered.some((x) => x.id === vid)) return String(vid);
+    return noizVoicesFiltered[0]?.id ?? '';
+  }, [selectedOverrides?.voice_id, noizVoicesFiltered]);
+
+  useEffect(() => {
+    if (selectedProvider?.id !== 'noiz_ai' || !selectedAudioConfigId) return;
+    const list = noizVoicesFiltered;
+    if (!list.length) return;
+    const vid = selectedOverrides?.voice_id;
+    if (!vid || !list.some((x) => x.id === vid)) {
+      updateSelectedOverrides({ voice_id: list[0]!.id });
+    }
+  }, [
+    selectedProvider?.id,
+    selectedAudioConfigId,
+    noizVoicesFiltered,
+    selectedOverrides?.voice_id,
+    updateSelectedOverrides,
+  ]);
+
+  // Inicializa defaults por provider quando o usuário troca de config.
+  useEffect(() => {
+    if (!selectedAudioConfigId || !selectedProvider) return;
+    setTtsOverridesByConfig((prev) => {
+      if (prev[selectedAudioConfigId]) return prev;
+      const pid = selectedProvider.id;
+      if (pid === 'elevenlabs') {
+        const voice = selectedProvider.voices?.[0]?.id;
+        const model = selectedProvider.models?.find((m) => m.free)?.id ?? selectedProvider.models?.[0]?.id;
+        return { ...prev, [selectedAudioConfigId]: { voice_id: voice, model_id: model } };
+      }
+      if (pid === 'noiz_ai') {
+        return prev;
+      }
+      if (pid === 'aws_polly') {
+        const voice = selectedProvider.voices?.[0]?.id ?? 'Camila';
+        const engine = selectedProvider.engines?.[0]?.id ?? 'neural';
+        return { ...prev, [selectedAudioConfigId]: { voice_id: voice, voice_settings: { engine } } };
+      }
+      if (pid === 'kokoro') {
+        const lang = selectedProvider.languages?.[0]?.id ?? 'p';
+        const voice = selectedProvider.voices?.find((v) => v.lang_hint === lang)?.id ?? selectedProvider.voices?.[0]?.id;
+        return {
+          ...prev,
+          [selectedAudioConfigId]: { voice_id: voice, voice_settings: { lang_code: lang, speed: 1 } },
+        };
+      }
+      return prev;
+    });
+  }, [selectedAudioConfigId, selectedProvider]);
+
+  useEffect(() => {
+    if (!selectedAudioConfigId || selectedProvider?.id !== 'noiz_ai') return;
+    let cancelled = false;
+    setNoizVoicesLoading((prev) => ({ ...prev, [selectedAudioConfigId]: true }));
+    listNoizVoices(selectedAudioConfigId)
+      .then((res) => {
+        if (cancelled) return;
+        const voices: AudioProviderVoice[] = (res.voices || []).map((v) => ({
+          id: v.id,
+          name: v.type === 'custom' && v.labels ? `${v.name} (${v.labels})` : v.name,
+          language: v.language ? normalizeNoizLang(v.language) : undefined,
+        }));
+        setNoizVoicesByConfig((p) => ({ ...p, [selectedAudioConfigId]: voices }));
+        setTtsOverridesByConfig((prev) => {
+          const cur = prev[selectedAudioConfigId];
+          const first = voices[0]?.id;
+          if (!first) return prev;
+          if (cur?.voice_id && voices.some((x) => x.id === cur.voice_id)) return prev;
+          return {
+            ...prev,
+            [selectedAudioConfigId]: { ...(cur ?? {}), voice_id: first },
+          };
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setNoizVoicesByConfig((p) => ({ ...p, [selectedAudioConfigId]: [] }));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setNoizVoicesLoading((prev) => ({ ...prev, [selectedAudioConfigId]: false }));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedAudioConfigId, selectedProvider?.id]);
+
   /** Blob URLs para miniaturas da Galeria de Versões (quando image_url é path, requer auth). Cache evita refetch. */
   const [galleryBlobUrls, setGalleryBlobUrls] = useState<Record<string, string>>({});
   const galleryBlobUrlsRef = useRef<Record<string, string>>({});
@@ -2359,6 +2627,16 @@ export function KitViralDashboard() {
     }
     const configIdCaptured = selectedAudioConfigId || 'default';
     const scriptFp = fingerprintNarrationText(text);
+    const overrides = selectedAudioConfigId ? ttsOverridesByConfig[selectedAudioConfigId] : undefined;
+    const cfg = audioConfigs.find((c) => c.id === selectedAudioConfigId);
+    const pid = cfg?.provider_id;
+    const customEl = overrides?.custom_voice_id?.trim();
+    let voiceIdForRequest =
+      pid === 'elevenlabs' && customEl ? customEl : overrides?.voice_id;
+    if (pid === 'noiz_ai' && !(voiceIdForRequest || '').trim()) {
+      voiceIdForRequest =
+        noizVoicesByConfig[selectedAudioConfigId]?.[0]?.id ?? '883b6b7c';
+    }
     setGeneratingNarration(true);
     setNarrationProgress({ progress: 0, current_step: undefined });
     try {
@@ -2371,6 +2649,9 @@ export function KitViralDashboard() {
         text: text.trim(),
         project_id: projectId,
         config_id: selectedAudioConfigId || undefined,
+        voice_id: voiceIdForRequest,
+        model_id: overrides?.model_id,
+        voice_settings: overrides?.voice_settings,
       });
       const pollInterval = 1500;
       const poll = async (): Promise<void> => {
@@ -2421,6 +2702,32 @@ export function KitViralDashboard() {
       setNarrationProgress(null);
     }
   };
+
+  const handleListenSample = useCallback(() => {
+    const el = narrationAudioRef.current;
+    if (el && narrationPlayerSrc) {
+      void el.play().catch(() => {
+        toast.error(t('kitViral.audioPlayError', 'Não foi possível reproduzir o áudio.'));
+      });
+    } else {
+      toast.info(
+        t('kitViral.listenSampleNoAudio', 'Gere uma narração primeiro para ouvir a amostra.'),
+      );
+    }
+  }, [narrationPlayerSrc]);
+
+  const handleNarrationPlayPause = useCallback(() => {
+    const el = narrationAudioRef.current;
+    if (!narrationPlayerSrc) {
+      toast.info(
+        t('kitViral.listenSampleNoAudio', 'Gere uma narração primeiro para ouvir a amostra.'),
+      );
+      return;
+    }
+    if (!el) return;
+    if (el.paused) void el.play().catch(() => {});
+    else el.pause();
+  }, [narrationPlayerSrc]);
 
   // Overlay só do kit (veio do Meu Lançamento). Nunca usar título longo; nunca regerar.
   // Overlay só da ideia selecionada ("Usar esta") ou da última geração — sem pills/CTR Advisor
@@ -2846,11 +3153,14 @@ export function KitViralDashboard() {
   );
   const savedNarrationSummaries = useMemo(() => {
     const m = kit?.narration_by_config;
-    if (!m || !Object.keys(m).length) return [] as { id: string; label: string }[];
+    if (!m || !Object.keys(m).length) {
+      return [] as { id: string; label: string; download_url?: string }[];
+    }
     return Object.keys(m).map((id) => {
       const cfg = audioConfigs.find((c) => c.id === id);
       const label = cfg?.display_name?.trim() || cfg?.provider_id || id;
-      return { id, label };
+      const download_url = m[id]?.download_url;
+      return { id, label, download_url };
     });
   }, [kit?.narration_by_config, audioConfigs]);
   const scriptDisplay = kit?.script || kit?.formatted_script || '';
@@ -3687,87 +3997,407 @@ export function KitViralDashboard() {
                 >
                   {scriptDisplay}
                 </pre>
-                {/* Áudio (TTS BYOK): bloco na parte de baixo do roteiro */}
-                <div className="shrink-0 space-y-3 rounded-lg border border-border bg-card p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                      <Mic className="h-4 w-4" />
-                      {t('kitViral.audioSection', 'Áudio (TTS)')}
-                    </h4>
+                {/* Áudio (TTS): painel alinhado à referência premium (Kit Viral) */}
+                <div className="shrink-0 space-y-4 rounded-2xl border border-emerald-500/20 bg-linear-to-b from-zinc-900/90 to-zinc-950 p-4 shadow-lg ring-1 ring-white/5">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0 space-y-0.5">
+                      <h4 className="flex items-center gap-2 text-base font-semibold tracking-tight text-foreground">
+                        <Mic className="h-5 w-5 shrink-0 text-emerald-400" aria-hidden />
+                        {t('kitViral.audioSection', 'Áudio (TTS)')}
+                      </h4>
+                      <p className="text-xs leading-relaxed text-muted-foreground">
+                        {t(
+                          'kitViral.audioSectionSubtitle',
+                          'Gere narrações realistas com inteligência artificial.',
+                        )}
+                      </p>
+                    </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      {audioConfigs.length >= 1 && (
-                        <Select
-                          value={selectedAudioConfigId}
-                          onValueChange={setSelectedAudioConfigId}
-                        >
-                          <SelectTrigger className="h-8 w-[180px] text-xs">
-                            <SelectValue
-                              placeholder={t('kitViral.selectAudioConfig', 'Config de áudio')}
-                            />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {audioConfigs.map((cfg) => (
-                              <SelectItem key={cfg.id} value={cfg.id}>
-                                {cfg.display_name || cfg.provider_id}
-                                {cfg.is_primary && ` (${t('kitViral.default', 'padrão')})`}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      )}
                       <Button
+                        type="button"
                         variant="outline"
                         size="sm"
-                        className="h-8 gap-1 text-xs"
-                        onClick={() => copyToClipboard(narrationText, 'narration')}
+                        className="h-9 gap-1.5 border-emerald-500/25 bg-zinc-950/50 text-xs"
+                        onClick={handleListenSample}
                       >
-                        <Copy className="h-3 w-3" />
-                        {copied === 'narration'
-                          ? t('common.copied', 'Copiado!')
-                          : t('kitViral.copyNarration', 'Copiar texto limpo')}
+                        <Play className="h-3.5 w-3.5" aria-hidden />
+                        {t('kitViral.listenSample', 'Ouvir amostra')}
                       </Button>
-                      {!currentNarrationUrl ? (
-                        <Button
-                          size="sm"
-                          className="h-8 gap-1 text-xs"
-                          onClick={handleGenerateNarration}
-                          disabled={generatingNarration || !narrationText?.trim()}
-                        >
-                          {generatingNarration ? (
-                            <>
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                              {t('kitViral.generating', 'Gerando…')}
-                            </>
-                          ) : (
-                            <>
-                              <Mic className="h-3 w-3" />
-                              {t('kitViral.generateNarration', 'Gerar narração')}
-                            </>
-                          )}
-                        </Button>
-                      ) : (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-8 gap-1 text-xs"
-                          onClick={handleGenerateNarration}
-                          disabled={generatingNarration || !narrationText?.trim()}
-                        >
-                          {generatingNarration ? (
-                            <>
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                              {t('kitViral.generating', 'Gerando…')}
-                            </>
-                          ) : (
-                            <>
-                              <RefreshCw className="h-3 w-3" />
-                              {t('kitViral.regenerateNarration', 'Regerar narração')}
-                            </>
-                          )}
-                        </Button>
-                      )}
+                      <Link
+                        href="/dashboard/settings?tab=audio"
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-emerald-500/25 bg-zinc-950/50 text-foreground transition-colors hover:bg-zinc-900/80"
+                        aria-label={t('kitViral.audioSettingsAria', 'Configurações de áudio')}
+                      >
+                        <Settings className="h-4 w-4" aria-hidden />
+                      </Link>
                     </div>
                   </div>
+
+                  {audioConfigs.length >= 1 && (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        {t('kitViral.audioConfigAccount', 'Conta / motor')}
+                      </span>
+                      <Select value={selectedAudioConfigId} onValueChange={setSelectedAudioConfigId}>
+                        <SelectTrigger className="h-10 w-full border-emerald-500/25 bg-zinc-950/70 text-sm sm:max-w-md">
+                          <SelectValue
+                            placeholder={t('kitViral.selectAudioConfig', 'Config de áudio')}
+                          />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {audioConfigs.map((cfg) => (
+                            <SelectItem key={cfg.id} value={cfg.id}>
+                              {cfg.display_name || cfg.provider_id}
+                              {cfg.is_primary && ` (${t('kitViral.default', 'padrão')})`}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+
+                  {selectedProvider && selectedAudioConfigId && (
+                    <div className="grid grid-cols-1 gap-3 rounded-xl border border-white/10 bg-black/25 p-4 text-xs sm:grid-cols-2">
+                      {selectedProvider.id === 'elevenlabs' && (
+                        <>
+                          <div className="flex flex-col gap-1">
+                            <span className="text-[11px] font-medium text-foreground/80">
+                              {t('kitViral.ttsVoice', 'Voz')}
+                            </span>
+                            <select
+                              value={String(selectedOverrides?.voice_id || '')}
+                              onChange={(e) => updateSelectedOverrides({ voice_id: e.target.value })}
+                              className="h-9 rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                            >
+                              {(selectedProvider.voices || []).map((v) => (
+                                <option key={v.id} value={v.id}>
+                                  {v.name} {v.free ? '✓ free' : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <span className="text-[11px] font-medium text-foreground/80">
+                              {t('kitViral.ttsModel', 'Modelo')}
+                            </span>
+                            <select
+                              value={String(selectedOverrides?.model_id || '')}
+                              onChange={(e) => updateSelectedOverrides({ model_id: e.target.value })}
+                              className="h-9 rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                            >
+                              {(selectedProvider.models || []).map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.name} {m.free ? '✓ free' : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="flex flex-col gap-1 sm:col-span-2">
+                            <span className="text-[11px] font-medium text-foreground/80">
+                              {t('kitViral.ttsVoiceIdCustom', 'Voice ID da sua conta (opcional)')}
+                            </span>
+                            <Input
+                              className="h-8 text-xs"
+                              placeholder={t(
+                                'kitViral.ttsVoiceIdCustomPlaceholder',
+                                'Se preencher, substitui a voz da lista acima',
+                              )}
+                              value={String(selectedOverrides?.custom_voice_id ?? '')}
+                              onChange={(e) =>
+                                updateSelectedOverrides({ custom_voice_id: e.target.value })
+                              }
+                            />
+                          </div>
+                        </>
+                      )}
+
+                      {selectedProvider.id === 'noiz_ai' && (
+                        <div className="flex flex-col gap-3 sm:col-span-2">
+                          <div
+                            className={
+                              noizLangCodesInCatalog.length > 0
+                                ? 'flex flex-row flex-nowrap items-end gap-3'
+                                : 'flex flex-col gap-3'
+                            }
+                          >
+                            {noizLangCodesInCatalog.length > 0 ? (
+                              <div className="flex w-[min(11.5rem,36vw)] shrink-0 flex-col gap-1 sm:w-52">
+                                <span className="text-[11px] font-medium text-foreground/80">
+                                  {t('kitViral.noizLanguageFilter', 'Idioma')}
+                                </span>
+                                <select
+                                  value={noizLangFilterNorm}
+                                  onChange={(e) => {
+                                    const langVal = e.target.value;
+                                    const all = noizVoicesForConfig;
+                                    const filtered = !langVal
+                                      ? all
+                                      : all.filter(
+                                          (x) =>
+                                            x.language &&
+                                            normalizeNoizLang(x.language) ===
+                                              normalizeNoizLang(langVal),
+                                        );
+                                    const curVid = selectedOverrides?.voice_id;
+                                    const nextVid =
+                                      curVid && filtered.some((x) => x.id === curVid)
+                                        ? curVid
+                                        : filtered[0]?.id;
+                                    updateSelectedOverrides({
+                                      voice_settings: { noiz_language_filter: langVal },
+                                      ...(nextVid ? { voice_id: nextVid } : {}),
+                                    });
+                                  }}
+                                  disabled={
+                                    noizVoicesLoading[selectedAudioConfigId] &&
+                                    !noizVoicesForConfig.length
+                                  }
+                                  className="h-9 w-full rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                                >
+                                  <option value="">
+                                    {t('kitViral.noizLanguageAll', 'Todos os idiomas')}
+                                  </option>
+                                  {noizLangCodesInCatalog.map((code) => (
+                                    <option key={code} value={code}>
+                                      {noizLangMenuLabel(code, t)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            ) : null}
+                            <div
+                              className={
+                                noizLangCodesInCatalog.length > 0
+                                  ? 'flex min-w-0 flex-1 flex-col gap-1'
+                                  : 'flex min-w-0 flex-col gap-1'
+                              }
+                            >
+                              <span className="text-[11px] font-medium text-foreground/80">
+                                {t('kitViral.ttsVoice', 'Voz')}
+                              </span>
+                              {noizVoicesLoading[selectedAudioConfigId] &&
+                              !(noizVoicesByConfig[selectedAudioConfigId]?.length) ? (
+                                <p className="text-[11px] text-muted-foreground">
+                                  {t('kitViral.noizVoicesLoading', 'A carregar vozes da API Noiz.ai…')}
+                                </p>
+                              ) : null}
+                              <select
+                                value={noizVoiceSelectValue}
+                                onChange={(e) => updateSelectedOverrides({ voice_id: e.target.value })}
+                                disabled={
+                                  (noizVoicesLoading[selectedAudioConfigId] &&
+                                    !noizVoicesForConfig.length) ||
+                                  !noizVoicesFiltered.length
+                                }
+                                className="h-9 w-full rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                              >
+                                {!noizVoicesFiltered.length ? (
+                                  <option value="">
+                                    {t(
+                                      'kitViral.noizVoicesEmptyFilter',
+                                      'Nenhuma voz neste idioma. Escolha outro filtro ou "Todos os idiomas".',
+                                    )}
+                                  </option>
+                                ) : (
+                                  noizVoicesFiltered.map((v) => (
+                                    <option key={v.id} value={v.id}>
+                                      {v.name}
+                                    </option>
+                                  ))
+                                )}
+                              </select>
+                            </div>
+                          </div>
+                          {!noizVoicesLoading[selectedAudioConfigId] &&
+                          !(noizVoicesByConfig[selectedAudioConfigId]?.length) ? (
+                            <p className="text-[11px] text-destructive/90">
+                              {t(
+                                'kitViral.noizVoicesError',
+                                'Não foi possível carregar vozes. Verifique a API key na config Noiz.ai.',
+                              )}
+                            </p>
+                          ) : null}
+                          <p className="text-[10px] text-muted-foreground">
+                            {t(
+                              'kitViral.noizVoicesDocs',
+                              'Lista completa: contas Noiz.ai (built-in + vozes clonadas).',
+                            )}
+                          </p>
+                        </div>
+                      )}
+
+                      {selectedProvider.id === 'aws_polly' && (
+                        <>
+                          <div className="flex flex-col gap-1">
+                            <span className="text-[11px] font-medium text-foreground/80">
+                              {t('kitViral.ttsVoice', 'Voz')}
+                            </span>
+                            <select
+                              value={String(selectedOverrides?.voice_id || '')}
+                              onChange={(e) => updateSelectedOverrides({ voice_id: e.target.value })}
+                              className="h-9 rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                            >
+                              {(selectedProvider.voices || []).map((v) => (
+                                <option key={v.id} value={v.id}>
+                                  {v.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <span className="text-[11px] font-medium text-foreground/80">
+                              {t('kitViral.ttsEngine', 'Engine')}
+                            </span>
+                            <select
+                              value={String(
+                                (selectedOverrides?.voice_settings as Record<string, unknown> | undefined)?.engine ||
+                                  '',
+                              )}
+                              onChange={(e) =>
+                                updateSelectedOverrides({ voice_settings: { engine: e.target.value } })
+                              }
+                              className="h-9 rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                            >
+                              {(selectedProvider.engines || []).map((eng) => (
+                                <option key={eng.id} value={eng.id}>
+                                  {eng.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </>
+                      )}
+
+                      {selectedProvider.id === 'kokoro' && (
+                        <>
+                          <div className="flex flex-col gap-1">
+                            <span className="text-[11px] font-medium text-foreground/80">
+                              {t('kitViral.kokoroLang', 'Idioma (lang_code)')}
+                            </span>
+                            <select
+                              value={String(
+                                (selectedOverrides?.voice_settings as Record<string, unknown> | undefined)?.lang_code ||
+                                  'p',
+                              )}
+                              onChange={(e) => {
+                                const lang = e.target.value;
+                                // Ajusta a voz para combinar com o idioma quando possível.
+                                const v =
+                                  (selectedProvider.voices || []).find((x) => x.lang_hint === lang)?.id ||
+                                  (selectedProvider.voices || [])[0]?.id ||
+                                  '';
+                                updateSelectedOverrides({ voice_id: v, voice_settings: { lang_code: lang } });
+                              }}
+                              className="h-9 rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                            >
+                              {(selectedProvider.languages || []).map((o) => (
+                                <option key={o.id} value={o.id}>
+                                  {o.name} ({o.id})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <span className="text-[11px] font-medium text-foreground/80">
+                              {t('kitViral.ttsVoice', 'Voz')}
+                            </span>
+                            <select
+                              value={String(selectedOverrides?.voice_id || '')}
+                              onChange={(e) => updateSelectedOverrides({ voice_id: e.target.value })}
+                              className="h-9 rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                            >
+                              {(selectedProvider.voices || [])
+                                .filter((v) => {
+                                  const lang = String(
+                                    (selectedOverrides?.voice_settings as Record<string, unknown> | undefined)
+                                      ?.lang_code || 'p',
+                                  )
+                                    .trim()
+                                    .toLowerCase()
+                                    .slice(0, 1);
+                                  return v.lang_hint == null || v.lang_hint === lang;
+                                })
+                                .map((v) => (
+                                  <option key={v.id} value={v.id}>
+                                    {v.name}
+                                  </option>
+                                ))}
+                            </select>
+                          </div>
+                          <div className="flex flex-col gap-2 sm:col-span-2">
+                            <span className="text-[11px] font-medium text-foreground/80">
+                              {t('kitViral.kokoroSpeed', 'Velocidade')}
+                            </span>
+                            {(() => {
+                              const raw = (
+                                selectedOverrides?.voice_settings as Record<string, unknown> | undefined
+                              )?.speed;
+                              const speed = Math.min(
+                                2,
+                                Math.max(0.5, Number(raw ?? 1) || 1),
+                              );
+                              const setSpeed = (n: number) =>
+                                updateSelectedOverrides({
+                                  voice_settings: { speed: n },
+                                });
+                              return (
+                                <>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="icon"
+                                      className="h-9 w-9 shrink-0 border-white/15 bg-zinc-950/60"
+                                      onClick={() =>
+                                        setSpeed(
+                                          Math.round(Math.max(0.5, speed - 0.1) * 10) / 10,
+                                        )
+                                      }
+                                    >
+                                      <Minus className="h-3.5 w-3.5" aria-hidden />
+                                    </Button>
+                                    <input
+                                      type="range"
+                                      min={0.5}
+                                      max={2}
+                                      step={0.1}
+                                      value={speed}
+                                      onChange={(e) =>
+                                        setSpeed(parseFloat(e.target.value))
+                                      }
+                                      className="h-2 min-w-[120px] flex-1 accent-emerald-500"
+                                    />
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="icon"
+                                      className="h-9 w-9 shrink-0 border-white/15 bg-zinc-950/60"
+                                      onClick={() =>
+                                        setSpeed(
+                                          Math.round(Math.min(2, speed + 0.1) * 10) / 10,
+                                        )
+                                      }
+                                    >
+                                      <Plus className="h-3.5 w-3.5" aria-hidden />
+                                    </Button>
+                                    <span className="min-w-11 text-xs font-semibold tabular-nums text-emerald-400/90">
+                                      {speed.toFixed(1)}x
+                                    </span>
+                                  </div>
+                                  <div className="flex justify-between px-1 text-[10px] text-muted-foreground">
+                                    <span>0.5x</span>
+                                    <span>1x</span>
+                                    <span>1.5x</span>
+                                    <span>2x</span>
+                                  </div>
+                                </>
+                              );
+                            })()}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
                   {generatingNarration && narrationProgress != null && (
                     <div className="mt-2 space-y-1">
                       <Progress value={narrationProgress.progress} max={100} className="h-2" />
@@ -3778,15 +4408,62 @@ export function KitViralDashboard() {
                       )}
                     </div>
                   )}
-                  {savedNarrationSummaries.length > 0 && (
-                    <p className="text-xs text-muted-foreground">
-                      <span className="font-medium text-foreground/80">
-                        {t('kitViral.savedNarrationsLabel', 'Narrações guardadas neste vídeo')}
-                      </span>
-                      {': '}
-                      {savedNarrationSummaries.map((s) => s.label).join(', ')}
-                    </p>
-                  )}
+                  {narrationPlayerSrc ? (
+                    <div className="space-y-3 rounded-xl border border-white/10 bg-black/35 p-4">
+                      <div className="flex gap-3">
+                        <button
+                          type="button"
+                          onClick={handleNarrationPlayPause}
+                          className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+                          aria-label={
+                            narrationUiPlaying
+                              ? t('kitViral.pauseNarration', 'Pausar narração')
+                              : t('kitViral.playNarration', 'Reproduzir narração')
+                          }
+                        >
+                          {narrationUiPlaying ? (
+                            <Pause className="h-6 w-6" aria-hidden />
+                          ) : (
+                            <Play className="h-6 w-6 pl-0.5" aria-hidden />
+                          )}
+                        </button>
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <p className="text-sm font-medium text-foreground">
+                            {narrationPlayerIsLegacy
+                              ? t(
+                                  'kitViral.legacyNarrationLabel',
+                                  'Narração anterior (modelo não identificado)',
+                                )
+                              : t('kitViral.narrationTrackTitle', 'Narração do vídeo')}
+                          </p>
+                          <div className="flex h-14 items-end justify-center gap-0.5 overflow-hidden rounded-md bg-emerald-950/40 px-1 py-1">
+                            {ttsDecorWaveHeights.map((px, i) => (
+                              <div
+                                key={i}
+                                className="w-[3px] shrink-0 rounded-full bg-emerald-500/75"
+                                style={{ height: `${Math.min(px, 52)}px` }}
+                              />
+                            ))}
+                          </div>
+                          <audio
+                            ref={narrationAudioRef}
+                            key={narrationPlayerSrc}
+                            controls
+                            className="h-9 w-full rounded-lg accent-emerald-500"
+                            src={narrationPlayerSrc}
+                            preload="metadata"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ) : (currentNarrationUrl && !currentAudioLoadFailed) ||
+                    (hasLegacyNarration && !legacyAudioLoadFailed) ? (
+                    <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-6 text-center">
+                      <p className="text-xs text-muted-foreground">
+                        {t('kitViral.loadingAudio', 'Carregando áudio…')}
+                      </p>
+                    </div>
+                  ) : null}
                   {narrationStaleForSelected && (
                     <p className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-800 dark:text-amber-200">
                       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -3796,66 +4473,163 @@ export function KitViralDashboard() {
                       )}
                     </p>
                   )}
-                  {hasLegacyNarration && !legacyAudioLoadFailed && (
-                    <div className="space-y-1 rounded-md border border-border/60 bg-muted/30 p-3">
-                      <p className="text-xs font-medium text-muted-foreground">
-                        {t(
-                          'kitViral.legacyNarrationLabel',
-                          'Narração anterior (modelo não identificado)'
-                        )}
-                      </p>
-                      {legacyAudioBlobUrl || kit.audio_url ? (
+                  <div className="space-y-2">
+                    <Button
+                      className="h-12 w-full gap-2 bg-emerald-600 text-white shadow-md shadow-emerald-900/20 hover:bg-emerald-500"
+                      onClick={handleGenerateNarration}
+                      disabled={generatingNarration || !narrationText?.trim()}
+                    >
+                      {generatingNarration ? (
                         <>
-                          <audio
-                            controls
-                            className="h-10 w-full rounded-lg bg-muted"
-                            src={legacyAudioBlobUrl || kit.audio_url}
-                          />
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                          {t('kitViral.generating', 'Gerando…')}
+                        </>
+                      ) : currentNarrationUrl ? (
+                        <>
+                          <RefreshCw className="h-4 w-4" aria-hidden />
+                          {t('kitViral.regenerateNarration', 'Regerar narração')}
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="h-4 w-4" aria-hidden />
+                          {t('kitViral.generateNarration', 'Gerar narração')}
+                        </>
+                      )}
+                    </Button>
+                    <p className="px-1 text-center text-[11px] leading-snug text-muted-foreground">
+                      {t(
+                        'kitViral.generateNarrationHint',
+                        'Gera uma nova narração com as configurações atuais.',
+                      )}
+                    </p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {narrationPlayerSrc ? (
+                        <Button
+                          variant="outline"
+                          className="h-auto flex-col items-stretch gap-1 border-emerald-500/25 bg-zinc-950/40 py-3"
+                          asChild
+                        >
                           <a
-                            href={legacyAudioBlobUrl || kit.audio_url}
+                            href={narrationPlayerSrc}
                             download="narracao-tubequant.mp3"
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-2 text-sm text-brand hover:underline"
                           >
-                            <Download className="h-4 w-4" />
-                            {t('kitViral.downloadNarration', 'Download Narração')}
+                            <span className="flex items-center justify-center gap-2 text-sm font-medium">
+                              <Download className="h-4 w-4" aria-hidden />
+                              {t('kitViral.downloadNarration', 'Download Narração')}
+                            </span>
+                            <span className="text-center text-[10px] text-muted-foreground">
+                              {t('kitViral.downloadNarrationMp3Hint', 'Baixar áudio em MP3')}
+                            </span>
                           </a>
-                        </>
+                        </Button>
                       ) : (
-                        <p className="text-xs text-muted-foreground">
-                          {t('kitViral.loadingAudio', 'Carregando áudio…')}
-                        </p>
+                        <Button
+                          variant="outline"
+                          disabled
+                          className="h-auto flex-col gap-1 border-emerald-500/25 bg-zinc-950/40 py-3 opacity-60"
+                        >
+                          <span className="flex items-center justify-center gap-2 text-sm font-medium">
+                            <Download className="h-4 w-4" aria-hidden />
+                            {t('kitViral.downloadNarration', 'Download Narração')}
+                          </span>
+                          <span className="text-center text-[10px] text-muted-foreground">
+                            {t('kitViral.downloadNarrationMp3Hint', 'Baixar áudio em MP3')}
+                          </span>
+                        </Button>
                       )}
+                      <Button
+                        variant="outline"
+                        className="h-auto flex-col gap-1 border-emerald-500/25 bg-zinc-950/40 py-3"
+                        onClick={() => copyToClipboard(narrationText, 'narration')}
+                      >
+                        <span className="flex items-center justify-center gap-2 text-sm font-medium">
+                          <Copy className="h-4 w-4" aria-hidden />
+                          {copied === 'narration'
+                            ? t('common.copied', 'Copiado!')
+                            : t('kitViral.copyNarration', 'Copiar texto')}
+                        </span>
+                        <span className="text-center text-[10px] text-muted-foreground">
+                          {t(
+                            'kitViral.copyNarrationHint',
+                            'Copiar o texto usado na narração',
+                          )}
+                        </span>
+                      </Button>
+                    </div>
+                  </div>
+                  {savedNarrationSummaries.length > 0 && (
+                    <div className="rounded-xl border border-white/10 bg-black/25 p-4">
+                      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <h5 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                            <Clock className="h-4 w-4 text-emerald-400" aria-hidden />
+                            {t('kitViral.audioVersionsTitle', 'Versões de áudio')}
+                          </h5>
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            {t(
+                              'kitViral.audioVersionsSubtitle',
+                              'Histórico de narrações geradas para este vídeo.',
+                            )}
+                          </p>
+                        </div>
+                        <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-200">
+                          {savedNarrationSummaries.length}{' '}
+                          {savedNarrationSummaries.length === 1
+                            ? t('kitViral.audioVersionsSingular', 'versão')
+                            : t('kitViral.audioVersionsPlural', 'versões')}
+                        </span>
+                      </div>
+                      <ul className="space-y-2">
+                        {savedNarrationSummaries.map((s) => {
+                          const spdRaw = (
+                            ttsOverridesByConfig[s.id]?.voice_settings as
+                              | Record<string, unknown>
+                              | undefined
+                          )?.speed;
+                          const spd =
+                            typeof spdRaw === 'number' && Number.isFinite(spdRaw)
+                              ? spdRaw.toFixed(1)
+                              : null;
+                          return (
+                            <li key={s.id}>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedAudioConfigId(s.id)}
+                                className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                                  s.id === selectedAudioConfigId
+                                    ? 'border-emerald-500/40 bg-emerald-500/10'
+                                    : 'border-white/10 bg-zinc-950/40 hover:bg-zinc-900/60'
+                                }`}
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-sm font-medium text-foreground">
+                                      {t('kitViral.audioVersionRowTitle', 'Narração do vídeo')}
+                                    </span>
+                                    {s.id === selectedAudioConfigId ? (
+                                      <span className="rounded-full bg-emerald-500/25 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-200">
+                                        {t('kitViral.audioVersionCurrent', 'Atual')}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  <div className="mt-1 flex flex-wrap gap-x-3 text-[11px] text-muted-foreground">
+                                    {spd != null ? <span>{spd}x</span> : null}
+                                    <span className="truncate">{s.label}</span>
+                                  </div>
+                                </div>
+                                <Play
+                                  className="h-4 w-4 shrink-0 text-muted-foreground opacity-60"
+                                  aria-hidden
+                                />
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
                     </div>
                   )}
-                  {currentNarrationUrl && !currentAudioLoadFailed ? (
-                    <div className="space-y-2">
-                      {audioBlobUrl || kit.audio_url ? (
-                        <>
-                          <audio
-                            controls
-                            className="h-10 w-full rounded-lg bg-muted"
-                            src={audioBlobUrl || kit.audio_url}
-                          />
-                          <a
-                            href={audioBlobUrl || kit.audio_url}
-                            download="narracao-tubequant.mp3"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-2 text-sm text-brand hover:underline"
-                          >
-                            <Download className="h-4 w-4" />
-                            {t('kitViral.downloadNarration', 'Download Narração')}
-                          </a>
-                        </>
-                      ) : (
-                        <p className="text-xs text-muted-foreground">
-                          {t('kitViral.loadingAudio', 'Carregando áudio…')}
-                        </p>
-                      )}
-                    </div>
-                  ) : null}
                   {(!hasLegacyNarration || legacyAudioLoadFailed) && !currentNarrationUrl ? (
                     <p className="text-xs text-muted-foreground">
                       {t('kitViral.audioHint', 'Configure o áudio em ')}

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -37,7 +37,6 @@ import {
   fetchAudioAsBlobUrl,
   type AudioConfig,
   type AudioProvider,
-  type AudioProviderVoice,
 } from '@/lib/api/audio'
 
 const PROVIDER_CREDENTIALS: Record<string, { label: string; key: string; type?: string }[]> = {
@@ -51,29 +50,38 @@ const PROVIDER_CREDENTIALS: Record<string, { label: string; key: string; type?: 
   kokoro: [{ label: 'Device (cpu / cuda / mps, opcional)', key: 'device' }],
 }
 
-/** Códigos de idioma do pipeline Kokoro (KPipeline) — alinhar com a voz escolhida. */
-const KOKORO_LANG_OPTIONS: { id: string; name: string }[] = [
-  { id: 'p', name: 'PT-BR' },
-  { id: 'a', name: 'EN-US' },
-  { id: 'b', name: 'EN-GB' },
-  { id: 'e', name: 'ES' },
-  { id: 'f', name: 'FR' },
-  { id: 'h', name: 'Hindi' },
-  { id: 'i', name: 'IT' },
-  { id: 'j', name: 'JA' },
-  { id: 'z', name: 'ZH' },
-]
-
-function kokoroVoicesForLang(
-  voices: AudioProviderVoice[] | undefined,
-  langCode: string | undefined,
-): AudioProviderVoice[] {
-  const lang = (langCode || 'p').trim().toLowerCase().slice(0, 1) || 'p'
-  const list = voices ?? []
-  return list.filter((v) => {
-    const hint = v.lang_hint
-    return hint === undefined || hint === lang
-  })
+/** Parâmetros de teste TTS (voz/modelo) vêm do catálogo da API — não da config BYOK. */
+function defaultTestTtsParams(
+  providerId: string,
+  providers: AudioProvider[],
+): {
+  voice_id: string
+  model_id?: string
+  voice_settings?: Record<string, unknown>
+} {
+  const p = providers.find((x) => x.id === providerId)
+  switch (providerId) {
+    case 'elevenlabs':
+      return {
+        voice_id: p?.voices?.[0]?.id ?? 'pNInz6obpg8ndEao7m8p',
+        model_id:
+          p?.models?.find((m) => m.free)?.id ?? p?.models?.[0]?.id ?? 'eleven_multilingual_v2',
+      }
+    case 'noiz_ai':
+      return { voice_id: p?.voices?.[0]?.id ?? '883b6b7c' }
+    case 'aws_polly':
+      return {
+        voice_id: p?.voices?.[0]?.id ?? 'Camila',
+        voice_settings: { engine: p?.engines?.[0]?.id ?? 'neural' },
+      }
+    case 'kokoro':
+      return {
+        voice_id: p?.voices?.find((v) => v.lang_hint === 'p')?.id ?? 'pf_dora',
+        voice_settings: { lang_code: 'p', speed: 1 },
+      }
+    default:
+      return { voice_id: 'default' }
+  }
 }
 
 function SettingsSection({
@@ -94,6 +102,19 @@ function SettingsSection({
       {children}
     </div>
   )
+}
+
+function hasRequiredCredentials(providerId: string, creds: Record<string, string>): boolean {
+  if (providerId === 'elevenlabs' || providerId === 'noiz_ai') {
+    return Boolean(creds.api_key?.trim())
+  }
+  if (providerId === 'aws_polly') {
+    return Boolean(creds.access_key?.trim() && creds.secret_key?.trim())
+  }
+  if (providerId === 'kokoro') {
+    return true
+  }
+  return Object.values(creds).some((v) => v?.trim())
 }
 
 export function AudioConfigs() {
@@ -120,78 +141,19 @@ export function AudioConfigs() {
     provider_id: string
     display_name: string
     credentials: Record<string, string>
-    voice_id: string
-    model_id: string
-    voice_settings: Record<string, string>
   }>({
     provider_id: '',
     display_name: '',
     credentials: {},
-    voice_id: '',
-    model_id: '',
-    voice_settings: {},
   })
 
   const [editConfig, setEditConfig] = useState<{
     display_name: string
     credentials: Record<string, string>
-    voice_id: string
-    model_id: string
-    voice_settings: Record<string, string>
   }>({
     display_name: '',
     credentials: {},
-    voice_id: '',
-    model_id: '',
-    voice_settings: {},
   })
-
-  const kokoroVoicesNew = useMemo(
-    () =>
-      kokoroVoicesForLang(
-        providers.find((p) => p.id === 'kokoro')?.voices,
-        newConfig.voice_settings?.lang_code,
-      ),
-    [providers, newConfig.voice_settings?.lang_code],
-  )
-
-  const kokoroVoicesEdit = useMemo(
-    () =>
-      kokoroVoicesForLang(
-        providers.find((p) => p.id === 'kokoro')?.voices,
-        editConfig.voice_settings?.lang_code,
-      ),
-    [providers, editConfig.voice_settings?.lang_code],
-  )
-
-  useEffect(() => {
-    if (newConfig.provider_id !== 'kokoro' || kokoroVoicesNew.length === 0) return
-    const allowed = new Set(kokoroVoicesNew.map((v) => v.id))
-    if (newConfig.voice_id && !allowed.has(newConfig.voice_id)) {
-      setNewConfig((prev) => ({
-        ...prev,
-        voice_id: kokoroVoicesNew[0]?.id ?? prev.voice_id,
-      }))
-    }
-  }, [newConfig.provider_id, newConfig.voice_id, kokoroVoicesNew])
-
-  useEffect(() => {
-    if (!showEditForm || !editingConfig || editingConfig.provider_id !== 'kokoro') return
-    if (kokoroVoicesEdit.length === 0) return
-    const allowed = new Set(kokoroVoicesEdit.map((v) => v.id))
-    if (editConfig.voice_id && !allowed.has(editConfig.voice_id)) {
-      setEditConfig((prev) => ({
-        ...prev,
-        voice_id: kokoroVoicesEdit[0]?.id ?? prev.voice_id,
-      }))
-    }
-  }, [
-    showEditForm,
-    editingConfig?.provider_id,
-    editingConfig?.id,
-    editConfig.voice_id,
-    kokoroVoicesEdit,
-  ])
 
   useEffect(() => {
     fetchData()
@@ -225,9 +187,11 @@ export function AudioConfigs() {
       const v = creds[key]
       if (v !== undefined && v !== '') credsObj[key] = v
     })
-    if (!credsObj.api_key) {
-      setMessage({ type: 'error', text: t('audioConfigs.apiKeyRequired', 'API Key é obrigatória') })
-      return
+    if (providerId === 'elevenlabs' || providerId === 'noiz_ai') {
+      if (!credsObj.api_key) {
+        setMessage({ type: 'error', text: t('audioConfigs.apiKeyRequired', 'API Key é obrigatória') })
+        return
+      }
     }
     if (providerId !== 'elevenlabs' && providerId !== 'noiz_ai') {
       setMessage({ type: 'error', text: t('audioConfigs.testOnlyElevenNoiz', 'Teste disponível apenas para ElevenLabs e Noiz.ai') })
@@ -253,9 +217,6 @@ export function AudioConfigs() {
     const isEdit = !!editingConfig
     const providerId = isEdit ? editingConfig!.provider_id : newConfig.provider_id
     const creds = (isEdit ? editConfig.credentials : newConfig.credentials) as Record<string, string>
-    const voiceId = (isEdit ? editConfig.voice_id : newConfig.voice_id) || ''
-    const modelId = (isEdit ? editConfig.model_id : newConfig.model_id) || undefined
-    const voiceSettings = (isEdit ? editConfig.voice_settings : newConfig.voice_settings) || {}
 
     const credsObj: Record<string, unknown> = {}
     getCredsForProvider(providerId).forEach(({ key }) => {
@@ -269,14 +230,6 @@ export function AudioConfigs() {
       }
     } else if (!credsObj.api_key && providerId !== 'kokoro') {
       setMessage({ type: 'error', text: t('audioConfigs.apiKeyRequired', 'API Key é obrigatória') })
-      return
-    }
-    if (providerId === 'kokoro' && !voiceId?.trim()) {
-      setMessage({ type: 'error', text: t('audioConfigs.kokoroVoiceRequired', 'Nome da voz Kokoro é obrigatório') })
-      return
-    }
-    if (providerId === 'elevenlabs' && !voiceId?.trim()) {
-      setMessage({ type: 'error', text: t('audioConfigs.voiceIdRequired', 'Voice ID é obrigatório para ElevenLabs') })
       return
     }
     if (
@@ -294,6 +247,7 @@ export function AudioConfigs() {
       })
       return
     }
+    const testParams = defaultTestTtsParams(providerId, providers)
     setTestingAudio(true)
     setMessage(null)
     try {
@@ -306,22 +260,9 @@ export function AudioConfigs() {
       } = {
         provider_id: providerId,
         credentials: credsObj,
-        voice_id:
-          providerId === 'aws_polly'
-            ? (voiceId.trim() || 'Camila')
-            : providerId === 'kokoro'
-              ? (voiceId.trim() || 'pf_dora')
-              : (voiceId.trim() || 'default'),
-        model_id: modelId,
-      }
-      if (providerId === 'aws_polly' && voiceSettings.engine) {
-        payload.voice_settings = { engine: voiceSettings.engine }
-      }
-      if (providerId === 'kokoro') {
-        payload.voice_settings = {
-          lang_code: (voiceSettings.lang_code as string) || 'p',
-          speed: parseFloat(String(voiceSettings.speed ?? '1')) || 1,
-        }
+        voice_id: testParams.voice_id,
+        model_id: testParams.model_id,
+        voice_settings: testParams.voice_settings,
       }
       const res = await testAudioGeneration(payload)
       const blobUrl = await fetchAudioAsBlobUrl(res.download_url)
@@ -344,48 +285,21 @@ export function AudioConfigs() {
         const v = newConfig.credentials[key]
         if (v !== undefined && v !== '') creds[key] = v
       })
-      if (newConfig.provider_id === 'elevenlabs' || newConfig.provider_id === 'noiz_ai') {
-        if (!creds.api_key?.trim()) {
-          setMessage({ type: 'error', text: t('audioConfigs.apiKeyRequired', 'API Key é obrigatória') })
-          return
-        }
-      }
-      if (newConfig.provider_id === 'aws_polly') {
-        if (!creds.access_key?.trim() || !creds.secret_key?.trim()) {
-          setMessage({ type: 'error', text: t('audioConfigs.awsCredsRequired', 'Access Key e Secret Key são obrigatórios') })
-          return
-        }
-      }
-      const voiceSettings: Record<string, unknown> = { ...newConfig.voice_settings }
-      let voiceId = newConfig.voice_id
-      if (newConfig.provider_id === 'elevenlabs') {
-        if (newConfig.model_id) voiceSettings.model_id = newConfig.model_id
-        if (!voiceId?.trim()) {
-          setMessage({ type: 'error', text: t('audioConfigs.voiceIdRequired', 'Voice ID é obrigatório para ElevenLabs') })
-          return
-        }
-      }
-      if (newConfig.provider_id === 'aws_polly' && newConfig.voice_settings?.engine) {
-        voiceSettings.engine = newConfig.voice_settings.engine
-      }
-      if (newConfig.provider_id === 'kokoro') {
-        if (!voiceId?.trim()) {
-          setMessage({ type: 'error', text: t('audioConfigs.kokoroVoiceRequired', 'Nome da voz Kokoro é obrigatório') })
-          return
-        }
-        voiceSettings.lang_code = (newConfig.voice_settings?.lang_code as string) || 'p'
-        voiceSettings.speed = parseFloat(String(newConfig.voice_settings?.speed ?? '1')) || 1
+      if (!hasRequiredCredentials(newConfig.provider_id, creds)) {
+        setMessage({
+          type: 'error',
+          text: t('audioConfigs.credentialsRequired', 'Preencha as credenciais obrigatórias deste provedor.'),
+        })
+        return
       }
       await createAudioConfig({
         provider_id: newConfig.provider_id,
         display_name: newConfig.display_name || undefined,
         credentials: creds,
-        voice_id: voiceId || undefined,
-        voice_settings: Object.keys(voiceSettings).length ? voiceSettings : undefined,
       })
       setMessage({ type: 'success', text: t('audioConfigs.saveSuccess', 'Configuração salva com sucesso!') })
       setShowAddForm(false)
-      setNewConfig({ provider_id: '', display_name: '', credentials: {}, voice_id: '', model_id: '', voice_settings: {} })
+      setNewConfig({ provider_id: '', display_name: '', credentials: {} })
       fetchData()
     } catch (e: unknown) {
       setMessage({ type: 'error', text: e instanceof Error ? e.message : String(e) })
@@ -396,14 +310,10 @@ export function AudioConfigs() {
     setEditingConfig(config)
     try {
       const withCreds = await getAudioConfigCredentials(config.id)
-      const vs = (withCreds.voice_settings || {}) as Record<string, string>
       const creds = (withCreds.credentials || {}) as Record<string, string>
       setEditConfig({
         display_name: withCreds.display_name,
         credentials: creds,
-        voice_id: (withCreds.voice_id as string) || '',
-        model_id: (vs.model_id as string) || '',
-        voice_settings: vs,
       })
       setShowEditForm(true)
     } catch {
@@ -421,19 +331,11 @@ export function AudioConfigs() {
         const v = editConfig.credentials[key]
         if (v !== undefined && v !== '') creds[key] = v
       })
-      const voiceSettings: Record<string, unknown> = { ...editConfig.voice_settings }
-      if (editingConfig.provider_id === 'elevenlabs' && editConfig.model_id) {
-        voiceSettings.model_id = editConfig.model_id
-      }
-      if (editingConfig.provider_id === 'kokoro') {
-        voiceSettings.lang_code = (editConfig.voice_settings?.lang_code as string) || 'p'
-        voiceSettings.speed = parseFloat(String(editConfig.voice_settings?.speed ?? '1')) || 1
-      }
       await updateAudioConfig(editingConfig.id, {
         display_name: editConfig.display_name || undefined,
         credentials: Object.keys(creds).length ? creds : undefined,
-        voice_id: editConfig.voice_id || undefined,
-        voice_settings: Object.keys(voiceSettings).length ? voiceSettings : undefined,
+        voice_id: '',
+        voice_settings: {},
       })
       setMessage({ type: 'success', text: t('audioConfigs.updateSuccess', 'Configuração atualizada!') })
       setShowEditForm(false)
@@ -503,7 +405,6 @@ export function AudioConfigs() {
     setMessage(null)
     try {
       const withCreds = await getAudioConfigCredentials(config.id)
-      const vs = (withCreds.voice_settings || {}) as Record<string, string>
       const creds = { ...((withCreds.credentials || {}) as Record<string, string>) }
       const baseName = (withCreds.display_name || providerName(config.provider_id)).trim()
       const suffix = t('settings.cloneConfigSuffix', ' (cópia)')
@@ -514,15 +415,12 @@ export function AudioConfigs() {
         provider_id: config.provider_id,
         display_name: `${baseName}${suffix}`.slice(0, 200),
         credentials: creds,
-        voice_id: (withCreds.voice_id as string) || '',
-        model_id: (vs.model_id as string) || '',
-        voice_settings: { ...vs },
       })
       setMessage({
         type: 'success',
         text: t(
-          'audioConfigs.cloneHint',
-          'Cópia carregada: ajuste o nome ou o modelo e salve como nova configuração.'
+          'audioConfigs.cloneHintCredentials',
+          'Cópia carregada: ajuste o nome se quiser e salve. Voz e modelo escolha na Central do Kit Viral.',
         ),
       })
       setTimeout(() => {
@@ -534,6 +432,9 @@ export function AudioConfigs() {
       setCloningConfigId(null)
     }
   }
+
+  const canSaveNew =
+    Boolean(newConfig.provider_id) && hasRequiredCredentials(newConfig.provider_id, newConfig.credentials)
 
   if (loading) {
     return (
@@ -568,8 +469,8 @@ export function AudioConfigs() {
         <SettingsSection
           title={t('audioConfigs.newConfigTitle', 'Nova configuração de áudio')}
           description={t(
-            'audioConfigs.newConfigDesc',
-            'Adicione credenciais para TTS: ElevenLabs, AWS Polly, Noiz.ai (API) ou Kokoro (local, sem chave).',
+            'audioConfigs.newConfigDescSplit',
+            'Cadastre apenas o provedor e as credenciais (BYOK). Voz, modelo, idioma e velocidade ficam na Central do Kit Viral ao gerar a narração.',
           )}
         >
           <div className="space-y-4">
@@ -586,11 +487,6 @@ export function AudioConfigs() {
                       ...prev,
                       provider_id: id,
                       credentials: {},
-                      voice_id: id === 'kokoro' ? 'pf_dora' : '',
-                      voice_settings:
-                        id === 'kokoro'
-                          ? { lang_code: 'p', speed: '1' }
-                          : ({} as Record<string, string>),
                     }))
                   }}
                   className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
@@ -614,6 +510,19 @@ export function AudioConfigs() {
                 />
               </div>
             </div>
+            {newConfig.provider_id === 'elevenlabs' && (
+              <p className="text-xs text-muted-foreground">
+                {t('audioConfigs.elevenFreeHint', 'Plano free: 10k caracteres/mês. Use vozes e modelos marcados ✓ free. Para uso comercial, inclua "Powered by ElevenLabs" na descrição do vídeo.')}
+              </p>
+            )}
+            {newConfig.provider_id === 'kokoro' && (
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  'audioConfigs.kokoroCredentialsHint',
+                  'Kokoro não exige chave. Opcional: indique device (cpu/cuda). Voz e idioma escolha no Kit Viral.',
+                )}
+              </p>
+            )}
             {newConfig.provider_id &&
               getCredsForProvider(newConfig.provider_id).map(({ label, key, type }) => (
                 <div key={key} className="flex flex-col gap-1.5">
@@ -643,196 +552,8 @@ export function AudioConfigs() {
                   </div>
                 </div>
               ))}
-            {newConfig.provider_id === 'elevenlabs' && (
-              <>
-              <p className="text-xs text-muted-foreground">
-                {t('audioConfigs.elevenFreeHint', 'Plano free: 10k caracteres/mês. Use vozes e modelos marcados ✓ free. Para uso comercial, inclua "Powered by ElevenLabs" na descrição do vídeo.')}
-              </p>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="flex flex-col gap-1.5">
-                  <Label className="text-xs font-medium text-foreground-subtle">
-                    {t('audioConfigs.voiceIdLabel', 'Voice ID')}
-                  </Label>
-                  <Input
-                    placeholder={t('audioConfigs.voiceIdPlaceholder', 'Cole o voice_id da sua conta ElevenLabs')}
-                    value={newConfig.voice_id}
-                    onChange={(e) => setNewConfig((prev) => ({ ...prev, voice_id: e.target.value.trim() }))}
-                    className="text-sm"
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label className="text-xs font-medium text-foreground-subtle">
-                    {t('audioConfigs.modelLabel', 'Modelo')}
-                  </Label>
-                  <select
-                    value={newConfig.model_id || 'eleven_multilingual_v2'}
-                    onChange={(e) => setNewConfig((prev) => ({ ...prev, model_id: e.target.value }))}
-                    className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                  >
-                    {(providers.find((p) => p.id === 'elevenlabs')?.models || []).map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} {m.free && '✓ free'}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              </>
-            )}
-            {newConfig.provider_id === 'noiz_ai' && (
-              <div className="flex flex-col gap-1.5">
-                <Label className="text-xs font-medium text-foreground-subtle">
-                  {t('audioConfigs.voiceLabel', 'Voz')}
-                </Label>
-                <select
-                  value={newConfig.voice_id || '883b6b7c'}
-                  onChange={(e) => setNewConfig((prev) => ({ ...prev, voice_id: e.target.value }))}
-                  className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                >
-                  {(providers.find((p) => p.id === 'noiz_ai')?.voices || []).map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-            {newConfig.provider_id === 'aws_polly' && (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="flex flex-col gap-1.5">
-                  <Label className="text-xs font-medium text-foreground-subtle">
-                    {t('audioConfigs.voiceLabel', 'Voz')}
-                  </Label>
-                  <select
-                    value={newConfig.voice_id || 'Camila'}
-                    onChange={(e) => setNewConfig((prev) => ({ ...prev, voice_id: e.target.value }))}
-                    className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                  >
-                    {(providers.find((p) => p.id === 'aws_polly')?.voices || []).map((v: { id: string; name: string }) => (
-                      <option key={v.id} value={v.id}>
-                        {v.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label className="text-xs font-medium text-foreground-subtle">
-                    {t('audioConfigs.pollyEngine', 'Engine')}
-                  </Label>
-                  <select
-                    value={newConfig.voice_settings?.engine || 'neural'}
-                    onChange={(e) =>
-                      setNewConfig((prev) => ({
-                        ...prev,
-                        voice_settings: { ...prev.voice_settings, engine: e.target.value },
-                      }))
-                    }
-                    className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                  >
-                    {(providers.find((p) => p.id === 'aws_polly')?.engines || []).map((eng: { id: string; name: string }) => (
-                      <option key={eng.id} value={eng.id}>
-                        {eng.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            )}
-            {newConfig.provider_id === 'kokoro' && (
-              <>
-                <p className="text-xs text-muted-foreground">
-                  {t(
-                    'audioConfigs.kokoroHint',
-                    'TTS local (CPU por defeito). No servidor, instale espeak-ng. A primeira síntese pode demorar (download de pesos). Escolha o idioma do pipeline e depois a voz (PT-BR, EN-US ou EN-GB conforme o modelo no HF).',
-                  )}
-                </p>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <div className="flex flex-col gap-1.5">
-                    <Label className="text-xs font-medium text-foreground-subtle">
-                      {t('audioConfigs.kokoroLangCode', 'Idioma (lang_code)')}
-                    </Label>
-                    <select
-                      value={newConfig.voice_settings?.lang_code || 'p'}
-                      onChange={(e) => {
-                        const lang = e.target.value
-                        setNewConfig((prev) => {
-                          const nextVoices = kokoroVoicesForLang(
-                            providers.find((p) => p.id === 'kokoro')?.voices,
-                            lang,
-                          )
-                          const allowed = new Set(nextVoices.map((v) => v.id))
-                          const nextVoice =
-                            prev.voice_id && allowed.has(prev.voice_id)
-                              ? prev.voice_id
-                              : nextVoices[0]?.id ?? ''
-                          return {
-                            ...prev,
-                            voice_id: nextVoice,
-                            voice_settings: { ...prev.voice_settings, lang_code: lang },
-                          }
-                        })
-                      }}
-                      className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                    >
-                      {KOKORO_LANG_OPTIONS.map((o) => (
-                        <option key={o.id} value={o.id}>
-                          {o.name} ({o.id})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Label className="text-xs font-medium text-foreground-subtle">
-                      {t('audioConfigs.voiceLabel', 'Voz')}
-                    </Label>
-                    <select
-                      value={
-                        kokoroVoicesNew.some((v) => v.id === newConfig.voice_id)
-                          ? newConfig.voice_id
-                          : kokoroVoicesNew[0]?.id ?? ''
-                      }
-                      onChange={(e) => setNewConfig((prev) => ({ ...prev, voice_id: e.target.value }))}
-                      className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                    >
-                      {kokoroVoicesNew.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Label className="text-xs font-medium text-foreground-subtle">
-                      {t('audioConfigs.kokoroSpeed', 'Velocidade')}
-                    </Label>
-                    <Input
-                      type="number"
-                      min={0.5}
-                      max={2}
-                      step={0.1}
-                      value={newConfig.voice_settings?.speed ?? '1'}
-                      onChange={(e) =>
-                        setNewConfig((prev) => ({
-                          ...prev,
-                          voice_settings: { ...prev.voice_settings, speed: e.target.value },
-                        }))
-                      }
-                      className="text-sm"
-                    />
-                  </div>
-                </div>
-              </>
-            )}
             <div className="flex flex-wrap gap-2">
-              <Button
-                onClick={handleAddConfig}
-                disabled={
-                  !newConfig.provider_id ||
-                  (newConfig.provider_id === 'kokoro'
-                    ? !newConfig.voice_id?.trim()
-                    : !Object.values(newConfig.credentials).some((v) => v?.trim()))
-                }
-              >
+              <Button onClick={handleAddConfig} disabled={!canSaveNew}>
                 {t('audioConfigs.save', 'Salvar')}
               </Button>
               {(newConfig.provider_id === 'elevenlabs' || newConfig.provider_id === 'noiz_ai') && (
@@ -852,7 +573,7 @@ export function AudioConfigs() {
                       testingAudio ||
                       testingConnection ||
                       !newConfig.credentials?.api_key?.trim() ||
-                      (newConfig.provider_id === 'elevenlabs' && !newConfig.voice_id?.trim())
+                      providers.length === 0
                     }
                   >
                     {testingAudio ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
@@ -868,7 +589,8 @@ export function AudioConfigs() {
                     testingAudio ||
                     testingConnection ||
                     !newConfig.credentials?.access_key?.trim() ||
-                    !newConfig.credentials?.secret_key?.trim()
+                    !newConfig.credentials?.secret_key?.trim() ||
+                    providers.length === 0
                   }
                 >
                   {testingAudio ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
@@ -879,7 +601,7 @@ export function AudioConfigs() {
                 <Button
                   variant="outline"
                   onClick={handleTestAudio}
-                  disabled={testingAudio || testingConnection || !newConfig.voice_id?.trim()}
+                  disabled={testingAudio || testingConnection || providers.length === 0}
                 >
                   {testingAudio ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
                   {t('audioConfigs.testAudio', 'Gerar áudio de teste')}
@@ -897,7 +619,7 @@ export function AudioConfigs() {
       {showEditForm && editingConfig && (
         <SettingsSection
           title={t('audioConfigs.editConfigTitle', 'Editar configuração')}
-          description={t('audioConfigs.editConfigDesc', 'Atualize credenciais e voz')}
+          description={t('audioConfigs.editConfigDescCredentials', 'Atualize nome e credenciais. Ajustes de voz ficam no Kit Viral.')}
         >
           <div className="space-y-4">
             <div className="flex flex-col gap-1.5">
@@ -936,173 +658,6 @@ export function AudioConfigs() {
                 </div>
               </div>
             ))}
-            {editingConfig.provider_id === 'elevenlabs' && (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="flex flex-col gap-1.5">
-                  <Label className="text-xs font-medium text-foreground-subtle">
-                    {t('audioConfigs.voiceIdLabel', 'Voice ID')}
-                  </Label>
-                  <Input
-                    placeholder={t('audioConfigs.voiceIdPlaceholder', 'Cole o voice_id da sua conta ElevenLabs')}
-                    value={editConfig.voice_id || ''}
-                    onChange={(e) => setEditConfig((prev) => ({ ...prev, voice_id: e.target.value.trim() || '' }))}
-                    className="text-sm"
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label className="text-xs font-medium text-foreground-subtle">
-                    {t('audioConfigs.modelLabel', 'Modelo')}
-                  </Label>
-                  <select
-                    value={editConfig.model_id || 'eleven_multilingual_v2'}
-                    onChange={(e) => setEditConfig((prev) => ({ ...prev, model_id: e.target.value }))}
-                    className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                  >
-                    {(providers.find((p) => p.id === 'elevenlabs')?.models || []).map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} {m.free && '✓ free'}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            )}
-            {editingConfig.provider_id === 'noiz_ai' && (
-              <div className="flex flex-col gap-1.5">
-                <Label className="text-xs font-medium text-foreground-subtle">
-                  {t('audioConfigs.voiceLabel', 'Voz')}
-                </Label>
-                <select
-                  value={editConfig.voice_id || '883b6b7c'}
-                  onChange={(e) => setEditConfig((prev) => ({ ...prev, voice_id: e.target.value }))}
-                  className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                >
-                  {(providers.find((p) => p.id === 'noiz_ai')?.voices || []).map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-            {editingConfig.provider_id === 'aws_polly' && (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="flex flex-col gap-1.5">
-                  <Label className="text-xs font-medium text-foreground-subtle">
-                    {t('audioConfigs.voiceLabel', 'Voz')}
-                  </Label>
-                  <select
-                    value={editConfig.voice_id || 'Camila'}
-                    onChange={(e) => setEditConfig((prev) => ({ ...prev, voice_id: e.target.value }))}
-                    className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                  >
-                    {(providers.find((p) => p.id === 'aws_polly')?.voices || []).map((v: { id: string; name: string }) => (
-                      <option key={v.id} value={v.id}>
-                        {v.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label className="text-xs font-medium text-foreground-subtle">
-                    {t('audioConfigs.pollyEngine', 'Engine')}
-                  </Label>
-                  <select
-                    value={editConfig.voice_settings?.engine || 'neural'}
-                    onChange={(e) =>
-                      setEditConfig((prev) => ({
-                        ...prev,
-                        voice_settings: { ...prev.voice_settings, engine: e.target.value },
-                      }))
-                    }
-                    className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                  >
-                    {(providers.find((p) => p.id === 'aws_polly')?.engines || []).map((eng: { id: string; name: string }) => (
-                      <option key={eng.id} value={eng.id}>
-                        {eng.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            )}
-            {editingConfig.provider_id === 'kokoro' && (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div className="flex flex-col gap-1.5">
-                  <Label className="text-xs font-medium text-foreground-subtle">
-                    {t('audioConfigs.kokoroLangCode', 'Idioma (lang_code)')}
-                  </Label>
-                  <select
-                    value={editConfig.voice_settings?.lang_code || 'p'}
-                    onChange={(e) => {
-                      const lang = e.target.value
-                      setEditConfig((prev) => {
-                        const nextVoices = kokoroVoicesForLang(
-                          providers.find((p) => p.id === 'kokoro')?.voices,
-                          lang,
-                        )
-                        const allowed = new Set(nextVoices.map((v) => v.id))
-                        const nextVoice =
-                          prev.voice_id && allowed.has(prev.voice_id)
-                            ? prev.voice_id
-                            : nextVoices[0]?.id ?? ''
-                        return {
-                          ...prev,
-                          voice_id: nextVoice,
-                          voice_settings: { ...prev.voice_settings, lang_code: lang },
-                        }
-                      })
-                    }}
-                    className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                  >
-                    {KOKORO_LANG_OPTIONS.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.name} ({o.id})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label className="text-xs font-medium text-foreground-subtle">
-                    {t('audioConfigs.voiceLabel', 'Voz')}
-                  </Label>
-                  <select
-                    value={
-                      kokoroVoicesEdit.some((v) => v.id === editConfig.voice_id)
-                        ? editConfig.voice_id
-                        : kokoroVoicesEdit[0]?.id ?? ''
-                    }
-                    onChange={(e) => setEditConfig((prev) => ({ ...prev, voice_id: e.target.value }))}
-                    className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                  >
-                    {kokoroVoicesEdit.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label className="text-xs font-medium text-foreground-subtle">
-                    {t('audioConfigs.kokoroSpeed', 'Velocidade')}
-                  </Label>
-                  <Input
-                    type="number"
-                    min={0.5}
-                    max={2}
-                    step={0.1}
-                    value={editConfig.voice_settings?.speed ?? '1'}
-                    onChange={(e) =>
-                      setEditConfig((prev) => ({
-                        ...prev,
-                        voice_settings: { ...prev.voice_settings, speed: e.target.value },
-                      }))
-                    }
-                    className="text-sm"
-                  />
-                </div>
-              </div>
-            )}
             <div className="flex flex-wrap gap-2">
               <Button onClick={handleUpdateConfig}>{t('audioConfigs.update', 'Atualizar')}</Button>
               {(editingConfig?.provider_id === 'elevenlabs' || editingConfig?.provider_id === 'noiz_ai') && (
@@ -1122,7 +677,7 @@ export function AudioConfigs() {
                       testingAudio ||
                       testingConnection ||
                       !editConfig.credentials?.api_key?.trim() ||
-                      (editingConfig?.provider_id === 'elevenlabs' && !editConfig.voice_id?.trim())
+                      providers.length === 0
                     }
                   >
                     {testingAudio ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
@@ -1138,7 +693,8 @@ export function AudioConfigs() {
                     testingAudio ||
                     testingConnection ||
                     !editConfig.credentials?.access_key?.trim() ||
-                    !editConfig.credentials?.secret_key?.trim()
+                    !editConfig.credentials?.secret_key?.trim() ||
+                    providers.length === 0
                   }
                 >
                   {testingAudio ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
@@ -1149,7 +705,7 @@ export function AudioConfigs() {
                 <Button
                   variant="outline"
                   onClick={handleTestAudio}
-                  disabled={testingAudio || testingConnection || !editConfig.voice_id?.trim()}
+                  disabled={testingAudio || testingConnection || providers.length === 0}
                 >
                   {testingAudio ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
                   {t('audioConfigs.testAudio', 'Gerar áudio de teste')}
@@ -1165,7 +721,10 @@ export function AudioConfigs() {
 
       <SettingsSection
         title={t('audioConfigs.listTitle', 'Configurações de áudio')}
-        description={t('audioConfigs.listDesc', 'Gerencie múltiplas chaves por provedor. Use a primária no Kit Viral ou escolha qual usar.')}
+        description={t(
+          'audioConfigs.listDescSplit',
+          'Gerencie contas e chaves por provedor. No Kit Viral você escolhe voz, modelo e parâmetros ao gerar a narração.',
+        )}
       >
         <div className="flex flex-col gap-4">
           <Button
