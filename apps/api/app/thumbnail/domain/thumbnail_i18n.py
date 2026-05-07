@@ -7,7 +7,16 @@ from __future__ import annotations
 import re
 from typing import Literal
 
-ThumbnailLang = Literal["en", "pt", "es", "fr"]
+ThumbnailLang = Literal["en", "pt", "es", "fr", "hi", "ur", "ja", "zh", "ko"]
+
+# Idiomas em que overlay/gancho devem usar apenas caracteres latinos (Hinglish, romaji, pinyin, etc.).
+ROMANIZED_THUMBNAIL_LANGS: frozenset[str] = frozenset({"hi", "ur", "ja", "zh", "ko"})
+
+# Mesmo padrão de scripts proibidos que em `app.api.llm` (roteiros / overlay).
+FORBIDDEN_NON_LATIN_IN_THUMB_TEXT_RE = re.compile(
+    r"[\u0900-\u097F\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF"
+    r"\u3040-\u309F\u30A0-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]"
+)
 
 _LANG_ALIASES: dict[str, ThumbnailLang] = {
     "en": "en",
@@ -33,6 +42,34 @@ _LANG_ALIASES: dict[str, ThumbnailLang] = {
     "french": "fr",
     "français": "fr",
     "francais": "fr",
+    "hi": "hi",
+    "hin": "hi",
+    "hinglish": "hi",
+    "hindi": "hi",
+    "hi-in": "hi",
+    "hi_in": "hi",
+    "ur": "ur",
+    "urd": "ur",
+    "urdu": "ur",
+    "ur-pk": "ur",
+    "ur_pk": "ur",
+    "ja": "ja",
+    "jp": "ja",
+    "jpn": "ja",
+    "japanese": "ja",
+    "ja-jp": "ja",
+    "zh": "zh",
+    "zho": "zh",
+    "chinese": "zh",
+    "cmn": "zh",
+    "zh-cn": "zh",
+    "zh_cn": "zh",
+    "zh-tw": "zh",
+    "ko": "ko",
+    "kor": "ko",
+    "korean": "ko",
+    "ko-kr": "ko",
+    "ko_kr": "ko",
 }
 
 
@@ -41,6 +78,25 @@ def guess_lang_from_text(text: str) -> ThumbnailLang:
         return "en"
     sample = text[:4000]
     sample_lower = sample.lower()
+    if re.search(r"[\u0900-\u097F]", sample):
+        return "hi"
+    if re.search(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]", sample):
+        return "ur"
+    if re.search(r"[\u3040-\u309F\u30A0-\u30FF]", sample):
+        return "ja"
+    if re.search(r"[\uAC00-\uD7AF]", sample):
+        return "ko"
+    if re.search(r"[\u3400-\u4DBF\u4E00-\u9FFF]", sample):
+        return "zh"
+    hinglish_re = re.compile(
+        r"\b(aap|apne|aur|bharat|bhi|desh|din|ek|gaya|gayi|gayi|gupt|hai|hain|"
+        r"hum|jab|kar|ke|ki|ko|kya|kyun|kyu|lekin|liye|log|magar|main|maine|"
+        r"mein|nahi|nahin|ne|par|pehle|raat|raaton|sabhyata|sabhyataen|se|tab|"
+        r"woh|yeh|ye)\b",
+        re.IGNORECASE,
+    )
+    if hinglish_re.search(sample):
+        return "hi"
     if "ção" in sample_lower or "ções" in sample_lower:
         return "pt"
     if "ação" in sample_lower:
@@ -128,6 +184,16 @@ def normalize_thumbnail_lang(language: str | None, script_hint: str | None = Non
             return "fr"
         if raw.startswith("en"):
             return "en"
+        if raw.startswith("hi"):
+            return "hi"
+        if raw.startswith("ur"):
+            return "ur"
+        if raw.startswith("ja"):
+            return "ja"
+        if raw.startswith("zh"):
+            return "zh"
+        if raw.startswith("ko"):
+            return "ko"
         resolved = _LANG_ALIASES.get(raw)
         if resolved:
             return resolved
@@ -159,6 +225,36 @@ _EMOTION_LABELS: dict[ThumbnailLang, dict[str, str]] = {
         "curiosity": "Curiosité",
         "authority": "Autorité",
     },
+    "hi": {
+        "shock": "Shock",
+        "discovery": "Discovery",
+        "curiosity": "Curiosity",
+        "authority": "Authority",
+    },
+    "ur": {
+        "shock": "Shock",
+        "discovery": "Discovery",
+        "curiosity": "Curiosity",
+        "authority": "Authority",
+    },
+    "ja": {
+        "shock": "Shock",
+        "discovery": "Discovery",
+        "curiosity": "Curiosity",
+        "authority": "Authority",
+    },
+    "zh": {
+        "shock": "Shock",
+        "discovery": "Discovery",
+        "curiosity": "Curiosity",
+        "authority": "Authority",
+    },
+    "ko": {
+        "shock": "Shock",
+        "discovery": "Discovery",
+        "curiosity": "Curiosity",
+        "authority": "Authority",
+    },
 }
 
 _ARCHETYPE_LABELS: dict[ThumbnailLang, dict[str, str]] = {
@@ -189,6 +285,41 @@ _ARCHETYPE_LABELS: dict[ThumbnailLang, dict[str, str]] = {
         "curiosity": "Curiosité",
         "power": "Pouvoir",
         "shock": "Choc",
+    },
+    "hi": {
+        "explosion": "Explosion",
+        "transformation": "Transformation",
+        "curiosity": "Curiosity",
+        "power": "Power",
+        "shock": "Shock",
+    },
+    "ur": {
+        "explosion": "Explosion",
+        "transformation": "Transformation",
+        "curiosity": "Curiosity",
+        "power": "Power",
+        "shock": "Shock",
+    },
+    "ja": {
+        "explosion": "Explosion",
+        "transformation": "Transformation",
+        "curiosity": "Curiosity",
+        "power": "Power",
+        "shock": "Shock",
+    },
+    "zh": {
+        "explosion": "Explosion",
+        "transformation": "Transformation",
+        "curiosity": "Curiosity",
+        "power": "Power",
+        "shock": "Shock",
+    },
+    "ko": {
+        "explosion": "Explosion",
+        "transformation": "Transformation",
+        "curiosity": "Curiosity",
+        "power": "Power",
+        "shock": "Shock",
     },
 }
 
