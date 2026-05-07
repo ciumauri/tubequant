@@ -16,6 +16,76 @@ from app.script_modeling.shared.text_cleaner import clean_pt_br
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
+# Hinglish / romanized Urdu guard (Latin-only)
+# ---------------------------------------------------------------------------
+_DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+# Arabic + extended Arabic blocks (covers Urdu script too)
+_ARABIC_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]")
+_HIRAGANA_RE = re.compile(r"[\u3040-\u309F]")
+_KATAKANA_RE = re.compile(r"[\u30A0-\u30FF]")
+_CJK_RE = re.compile(r"[\u3400-\u4DBF\u4E00-\u9FFF]")
+_HANGUL_RE = re.compile(r"[\uAC00-\uD7AF]")
+
+
+def _wants_latin_script(output_language: str | None) -> bool:
+    """True when caller asks for non-Latin languages but wants Latin script (romanization)."""
+    if not output_language:
+        return False
+    s = output_language.strip().lower()
+    # Common forms: hi, hi-in, hindi, ur, ur-pk, urdu
+    return (
+        s.startswith("hi")
+        or s.startswith("hindi")
+        or s.startswith("ur")
+        or s.startswith("urdu")
+        or s.startswith("ja")
+        or s.startswith("japanese")
+        or s.startswith("zh")
+        or s.startswith("chinese")
+        or s.startswith("ko")
+        or s.startswith("korean")
+    )
+
+
+def _contains_forbidden_non_latin_script(text: str) -> bool:
+    """Detect non-Latin scripts we want to forbid in romanized mode."""
+    if not text:
+        return False
+    return bool(
+        _DEVANAGARI_RE.search(text)
+        or _ARABIC_RE.search(text)
+        or _HIRAGANA_RE.search(text)
+        or _KATAKANA_RE.search(text)
+        or _CJK_RE.search(text)
+        or _HANGUL_RE.search(text)
+    )
+
+
+def _romanized_guard_system(loc: MirrorLocale) -> str:
+    """
+    Mandatory instruction: content must be written using Latin characters only (romanization).
+    We keep it locale-aware so the surrounding meta-instructions remain readable.
+    """
+    if loc == "es":
+        return (
+            "REGLA CRÍTICA (SIN EXCEPCIÓN): El texto DEBE estar estrictamente en caracteres LATINOS (romanización). "
+            "PROHIBIDO usar Devanagari (ej: कैसे), escritura árabe/urdu (ej: کیسے), japonés (かな/カナ/漢字), "
+            "chino (汉字) o coreano (한글). Escribe fonéticamente usando alfabeto latino."
+        )
+    if loc == "en":
+        return (
+            "CRITICAL RULE (NO EXCEPTIONS): The text MUST be written strictly using LATIN characters (romanization). "
+            "FORBIDDEN: Devanagari (e.g. कैसे), Arabic/Urdu script (e.g. کیسے), Japanese (かな/カナ/漢字), "
+            "Chinese Han characters (汉字), and Korean Hangul (한글). Write phonetically using the Latin alphabet."
+        )
+    # Default PT-BR meta
+    return (
+        "REGRA CRÍTICA (SEM EXCEÇÃO): o texto DEVE ser escrito estritamente com caracteres LATINOS (romanização). "
+        "PROIBIDO usar Devanagari (ex: कैसे), escrita árabe/urdu (ex: کیسے), japonês (かな/カナ/漢字), "
+        "chinês (汉字) ou coreano (한글). Escreva foneticamente usando alfabeto latino."
+    )
+
+# ---------------------------------------------------------------------------
 # Dicionário de personalidade de gancho (primeiro chunk do vídeo)
 # ---------------------------------------------------------------------------
 HOOK_STYLE_INSTRUCTIONS: dict[str, dict[str, str]] = {
@@ -936,6 +1006,10 @@ def model_chunk(
             system = f"{system}\n\n{cta_instr}"
             logger.debug("CTA style '%s' injetado no system prompt (último chunk).", cta_style)
 
+    # Hindi/Urdu romanized (Hinglish) guard: force Latin-only script
+    if _wants_latin_script(output_language):
+        system = f"{system}\n\n{_romanized_guard_system(loc)}"
+
     mt = estimate_max_tokens_for_words(max_w)
     result = call_llm(
         db=db,
@@ -948,6 +1022,24 @@ def model_chunk(
         model=model,
     )
     raw = (result.get("content") or "").strip()
+    # Hard guard: if LLM returned Devanagari/Arabic, retry once with stronger instruction
+    if _wants_latin_script(output_language) and _contains_forbidden_non_latin_script(raw):
+        logger.warning("model_chunk: forbidden script detected for %s — retrying with stronger romanization guard", output_language)
+        system_retry = (
+            f"{system}\n\nFINAL WARNING: Output must be LATIN characters only. "
+            f"Do NOT output ANY Devanagari/Arabic/CJK/Hangul characters. If unsure, spell phonetically in Latin."
+        )
+        result = call_llm(
+            db=db,
+            user_id=user_id,
+            system_prompt=system_retry,
+            user_prompt=user,
+            max_tokens=mt,
+            temperature=max(0.25, temperature - 0.15),
+            provider=provider,
+            model=model,
+        )
+        raw = (result.get("content") or "").strip()
     generated_text = _post_process_model_output(raw, loc)
 
     # Loop de expansão automático: se veio curto (<80% do alvo), expande uma vez
@@ -1054,6 +1146,10 @@ def expand_chunk(
             niche=niche or "geral",
             subniche=subniche or "geral",
         )
+
+    # Hindi/Urdu romanized (Hinglish) guard: force Latin-only script
+    if _wants_latin_script(output_language):
+        system = f"{system}\n\n{_romanized_guard_system(loc)}"
     mt = estimate_max_tokens_for_words(target_words + 40)
     result = call_llm(
         db=db,
@@ -1066,4 +1162,22 @@ def expand_chunk(
         model=model,
     )
     raw = (result.get("content") or "").strip()
+    if _wants_latin_script(output_language) and _contains_forbidden_non_latin_script(raw):
+        logger.warning("expand_chunk: forbidden script detected for %s — retrying with stronger romanization guard", output_language)
+        system_retry = (
+            f"{system}\n\nFINAL WARNING: Output must be LATIN characters only. "
+            f"Do NOT output ANY Devanagari/Arabic/CJK/Hangul characters. If unsure, spell phonetically in Latin."
+        )
+        result = call_llm(
+            db=db,
+            user_id=user_id,
+            system_prompt=system_retry,
+            user_prompt=user,
+            request_type="script_mirroring_expand",
+            max_tokens=mt,
+            temperature=0.35,
+            provider=provider,
+            model=model,
+        )
+        raw = (result.get("content") or "").strip()
     return _post_process_model_output(raw, loc)
