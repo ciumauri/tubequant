@@ -1,13 +1,22 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link } from '@/components/link';
 import { useRouter } from 'next/navigation';
-import { Users, Eye, BarChart3, Lock, Sparkles, Zap, Rocket } from 'lucide-react';
+import { Users, Eye, BarChart3, Lock, Sparkles, Zap, Rocket, DollarSign, Tags, MessagesSquare, Clapperboard } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { modelChannel, modelChannelStrategy, type ChannelModelResponse } from '@/lib/api/channels';
+import {
+  modelChannel,
+  modelChannelStrategy,
+  enrichChannelModelVideo,
+  getChannelModelVideoComments,
+  type ChannelModelResponse,
+  type ChannelVideoEnrichResponse,
+  type ChannelVideoCommentsResponse,
+} from '@/lib/api/channels';
+import { getEarningsEstimate, type ApiEarningsEstimateResponse } from '@/lib/api/advanced-features';
 import { useAuth } from '@/lib/contexts/auth-context';
 import { toast } from '@/lib/utils/toast';
 import { useLocale } from '@/lib/contexts/locale-context';
@@ -77,6 +86,61 @@ function formatPublishedAgo(isoDate: string | null | undefined): string | null {
 
 const CHANNEL_MODEL_PLANS = ['creator', 'pro', 'enterprise'];
 
+function formatUsd(n: number) {
+  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n);
+}
+
+function aggregateTagsFromVideos(videos: ChannelModelResponse['top_videos'], limit = 18) {
+  const counts = new Map<string, number>();
+  for (const v of videos) {
+    for (const tag of v.tags || []) {
+      const x = String(tag).trim().toLowerCase();
+      if (x.length < 2) continue;
+      counts.set(x, (counts.get(x) || 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .map(([tag, count]) => ({ tag, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, limit);
+}
+
+function computePostingCadence(videos: ChannelModelResponse['top_videos']) {
+  const dates: Date[] = [];
+  for (const v of videos) {
+    if (!v.published_at) continue;
+    const d = new Date(v.published_at);
+    if (!Number.isNaN(d.getTime())) dates.push(d);
+  }
+  if (dates.length < 3) return null;
+  dates.sort((a, b) => b.getTime() - a.getTime());
+  const newest = dates[0]!;
+  const oldest = dates[dates.length - 1]!;
+  const spanDays = Math.max(1, (newest.getTime() - oldest.getTime()) / 86400000);
+  const perWeek = (dates.length / spanDays) * 7;
+  const hourCounts = new Map<number, number>();
+  for (const d of dates) {
+    const h = d.getUTCHours();
+    hourCounts.set(h, (hourCounts.get(h) || 0) + 1);
+  }
+  let peakHour = 0;
+  let peakC = 0;
+  for (const [h, c] of hourCounts) {
+    if (c > peakC) {
+      peakC = c;
+      peakHour = h;
+    }
+  }
+  return { perWeek, peakHourUtc: peakHour, sampleSize: dates.length };
+}
+
+function pacingLabelPt(label: string) {
+  if (label === 'fast_cuts') return 'Cortes rápidos (legendas fragmentadas)';
+  if (label === 'slow_paced') return 'Ritmo pausado';
+  if (label === 'moderate') return 'Ritmo moderado';
+  return label;
+}
+
 export function ChannelModeling() {
   useLocale();
   const router = useRouter();
@@ -91,7 +155,25 @@ export function ChannelModeling() {
   const [strategyTitles, setStrategyTitles] = useState<string[]>([]);
   const [createLaunchLoading, setCreateLaunchLoading] = useState(false);
 
+  const [earningsEstimate, setEarningsEstimate] = useState<ApiEarningsEstimateResponse | null>(null);
+  const [earningsLoading, setEarningsLoading] = useState(false);
+  const [earningsError, setEarningsError] = useState<string | null>(null);
+
+  const [enrichByVideoId, setEnrichByVideoId] = useState<Record<string, ChannelVideoEnrichResponse>>({});
+  const [enrichLoadingId, setEnrichLoadingId] = useState<string | null>(null);
+  const [commentsByVideoId, setCommentsByVideoId] = useState<Record<string, ChannelVideoCommentsResponse>>({});
+  const [commentsLoadingId, setCommentsLoadingId] = useState<string | null>(null);
+
   const canUseChannelModel = CHANNEL_MODEL_PLANS.includes((user?.subscription_plan || 'starter').toLowerCase());
+
+  const cadenceAndTags = useMemo(() => {
+    if (!modelResult?.top_videos?.length) return { cadence: null as ReturnType<typeof computePostingCadence>, tags: [] as { tag: string; count: number }[] };
+    const top = modelResult.top_videos.slice(0, Math.min(modelResult.top_videos.length, 15));
+    return {
+      cadence: computePostingCadence(top),
+      tags: aggregateTagsFromVideos(modelResult.top_videos, 20),
+    };
+  }, [modelResult]);
 
   useEffect(() => {
     const saved = loadSavedModelState();
@@ -100,6 +182,65 @@ export function ChannelModeling() {
       setModelResult(saved.modelResult);
       setModelError(null);
       setStrategyTitles(saved.strategyTitles ?? []);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!canUseChannelModel || !modelResult?.channel_id) {
+      setEarningsEstimate(null);
+      setEarningsError(null);
+      return;
+    }
+    let cancelled = false;
+    setEarningsLoading(true);
+    setEarningsError(null);
+    getEarningsEstimate(modelResult.channel_id, undefined, 30)
+      .then((data) => {
+        if (!cancelled) setEarningsEstimate(data);
+      })
+      .catch((e) => {
+        if (!cancelled) setEarningsError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (!cancelled) setEarningsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canUseChannelModel, modelResult?.channel_id]);
+
+  useEffect(() => {
+    setEnrichByVideoId({});
+    setCommentsByVideoId({});
+  }, [modelResult?.channel_id]);
+
+  const handleEnrichVideo = useCallback(async (videoId: string) => {
+    setEnrichLoadingId(videoId);
+    try {
+      const data = await enrichChannelModelVideo(videoId, true);
+      setEnrichByVideoId((prev) => ({ ...prev, [videoId]: data }));
+      if (data.seo_error) {
+        toast.warning(
+          t('pages.channelModeling.seoPartial', 'SEO parcial ou indisponível'),
+          { description: data.seo_error },
+        );
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setEnrichLoadingId(null);
+    }
+  }, [t]);
+
+  const handleLoadComments = useCallback(async (videoId: string) => {
+    setCommentsLoadingId(videoId);
+    try {
+      const data = await getChannelModelVideoComments(videoId);
+      setCommentsByVideoId((prev) => ({ ...prev, [videoId]: data }));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCommentsLoadingId(null);
     }
   }, []);
 
@@ -134,18 +275,13 @@ export function ChannelModeling() {
     }
   };
 
-  const handleCreateLaunchFromModel = async (referenceVideoId?: string | null) => {
+  const handleCreateLaunchFromModel = async () => {
     if (!modelResult) return;
     setCreateLaunchLoading(true);
     try {
       const r = await bootstrapLaunchFromChannelModel(modelResult);
       const q = new URLSearchParams();
       q.set('launch_id', r.launchId);
-      if (referenceVideoId) {
-        q.set('reference_video_id', referenceVideoId);
-        const v = modelResult.top_videos.find((x) => x.id === referenceVideoId);
-        if (v?.title) q.set('reference_video_title', v.title);
-      }
       let nicheHint: string;
       if (!r.nicheMatched) {
         nicheHint = t(
@@ -344,43 +480,114 @@ export function ChannelModeling() {
                         </p>
                       </div>
                     </div>
+                    <Button
+                      type="button"
+                      className={cn(
+                        'flex min-w-0 items-center justify-center gap-2 rounded-lg border border-border px-4 py-2.5',
+                        'h-auto self-auto whitespace-nowrap text-sm font-semibold',
+                        'bg-emerald-500 text-emerald-950 hover:bg-emerald-400',
+                        'dark:bg-emerald-500 dark:text-emerald-950 dark:hover:bg-emerald-400',
+                        'disabled:opacity-60 disabled:pointer-events-none',
+                      )}
+                      onClick={() => void handleCreateLaunchFromModel()}
+                      disabled={createLaunchLoading}
+                    >
+                      {createLaunchLoading ? (
+                        <>
+                          <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                          {t('pages.channelDiscovery.createLaunchWorking', 'Criando…')}
+                        </>
+                      ) : (
+                        <>
+                          <Rocket className="h-4 w-4" />
+                          {t('pages.channelDiscovery.createLaunchCta', 'Criar lançamento')}
+                        </>
+                      )}
+                    </Button>
                   </div>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-brand/35 bg-brand/5 p-5">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-semibold text-foreground">
-                      {t('pages.channelDiscovery.createLaunchTitle', 'Criar lançamento a partir deste canal')}
-                    </h3>
-                    <p className="mt-1 text-sm text-foreground-subtle">
-                      {t(
-                        'pages.channelDiscovery.createLaunchDesc',
-                        'Cria um lançamento em Meus Lançamentos, importa o canal no otimizador, sugere nicho/subnicho pelo Raio-X e pré-preenche a validação do Dia 1 (sem abrir o Gerador de Roteiro solto). Os roteiros ficam no fluxo do Meu Lançamento.',
-                      )}
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    className="shrink-0 gap-2 sm:self-center"
-                    onClick={() => void handleCreateLaunchFromModel()}
-                    disabled={createLaunchLoading}
-                  >
-                    {createLaunchLoading ? (
-                      <>
-                        <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                        {t('pages.channelDiscovery.createLaunchWorking', 'Criando…')}
-                      </>
-                    ) : (
-                      <>
-                        <Rocket className="h-4 w-4" />
-                        {t('pages.channelDiscovery.createLaunchCta', 'Criar lançamento')}
-                      </>
-                    )}
-                  </Button>
+              {(earningsLoading || earningsEstimate || earningsError) && (
+                <div className="card-neon rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-5">
+                  <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
+                    <DollarSign className="h-4 w-4 text-emerald-500" />
+                    {t('pages.channelModeling.earningsTitle', 'Viabilidade (estimativa automática)')}
+                  </h3>
+                  {earningsLoading && (
+                    <p className="text-sm text-foreground-subtle">{t('pages.channelModeling.earningsLoading', 'A calcular RPM e ganhos…')}</p>
+                  )}
+                  {earningsError && !earningsLoading && (
+                    <p className="text-sm text-destructive">{earningsError}</p>
+                  )}
+                  {earningsEstimate && !earningsLoading && (
+                    <div className="grid gap-3 text-sm sm:grid-cols-2">
+                      <div className="rounded-lg border border-border bg-surface-raised/80 p-3">
+                        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">RPM (CPM est.)</p>
+                        <p className="mt-1 tabular-nums text-foreground">
+                          {formatUsd(earningsEstimate.cpm.min)} – {formatUsd(earningsEstimate.cpm.max)} · média{' '}
+                          {formatUsd(earningsEstimate.cpm.avg)}
+                          {earningsEstimate.cpm.country_code ? ` · ${earningsEstimate.cpm.country_code}` : ''}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-surface-raised/80 p-3">
+                        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                          {t('pages.channelModeling.earningsMonthly', 'Ganhos mensais estimados (USD)')}
+                        </p>
+                        <p className="mt-1 tabular-nums text-foreground">
+                          {formatUsd(earningsEstimate.earnings_monthly.min_usd)} – {formatUsd(earningsEstimate.earnings_monthly.max_usd)} · média{' '}
+                          {formatUsd(earningsEstimate.earnings_monthly.avg_usd)}
+                        </p>
+                      </div>
+                      <p className="sm:col-span-2 text-xs text-foreground-subtle">
+                        {t('pages.channelModeling.earningsHint', 'Baseado no estimador do sistema; views mensais ~{{views}}. Confiança: {{conf}}.')
+                          .replace('{{views}}', formatNumber(earningsEstimate.estimated_monthly_views))
+                          .replace('{{conf}}', earningsEstimate.confidence)}
+                      </p>
+                    </div>
+                  )}
                 </div>
-              </div>
+              )}
+
+              {(cadenceAndTags.cadence || cadenceAndTags.tags.length > 0) && (
+                <div className="grid gap-4 lg:grid-cols-2">
+                  {cadenceAndTags.cadence && (
+                    <div className="card-neon rounded-xl border bg-surface-raised p-5">
+                      <h3 className="mb-2 text-sm font-semibold text-foreground">
+                        {t('pages.channelModeling.cadenceTitle', 'Frequência e horário (amostra do Raio-X)')}
+                      </h3>
+                      <p className="text-sm text-foreground-subtle">
+                        {t('pages.channelModeling.cadenceBody', '~{{perWeek}} publicações/semana (média nos top vídeos analisados). Pico mais comum: ~{{hour}}h UTC ({{n}} datas).')
+                          .replace('{{perWeek}}', cadenceAndTags.cadence.perWeek.toFixed(1))
+                          .replace('{{hour}}', String(cadenceAndTags.cadence.peakHourUtc))
+                          .replace('{{n}}', String(cadenceAndTags.cadence.sampleSize))}
+                      </p>
+                    </div>
+                  )}
+                  {cadenceAndTags.tags.length > 0 && (
+                    <div className="card-neon rounded-xl border bg-surface-raised p-5">
+                      <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground">
+                        <Tags className="h-4 w-4 text-brand" />
+                        {t('pages.channelModeling.tagsTitle', 'Tags e sinais de metadados (vídeos do Raio-X)')}
+                      </h3>
+                      <p className="mb-2 text-xs text-foreground-subtle">
+                        {t('pages.channelModeling.tagsHint', 'Palavras-chave que o criador definiu nos vídeos analisados — úteis para alinhar descoberta e SEO.')}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {cadenceAndTags.tags.map(({ tag, count }) => (
+                          <span
+                            key={tag}
+                            className="rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs text-foreground"
+                            title={`${count}×`}
+                          >
+                            {tag} <span className="text-muted-foreground">({count})</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {modelResult.pillars.length > 0 && (
                 <div className="card-neon rounded-xl border bg-surface-raised p-5">
@@ -537,20 +744,125 @@ export function ChannelModeling() {
                                   </div>
                                 </div>
                               </a>
-                              <div className="border-t border-border px-3 py-2">
-                                <button
-                                  type="button"
-                                  disabled={createLaunchLoading}
-                                  onClick={() => void handleCreateLaunchFromModel(v.id)}
-                                  className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand/15 px-3 py-1.5 text-xs font-medium text-brand hover:bg-brand/25 disabled:pointer-events-none disabled:opacity-60"
-                                >
-                                  {createLaunchLoading ? (
-                                    <span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                                  ) : (
-                                    <Rocket className="size-3.5" />
-                                  )}
-                                  {t('pages.channelDiscovery.createLaunchFromVideoCta', 'Lançamento com este vídeo')}
-                                </button>
+                              <div className="flex flex-col gap-1.5 border-t border-border p-2">
+                                <div className="flex gap-1">
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8 flex-1 gap-1 text-[11px]"
+                                    disabled={enrichLoadingId === v.id}
+                                    onClick={() => void handleEnrichVideo(v.id)}
+                                  >
+                                    {enrichLoadingId === v.id ? (
+                                      <span className="size-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                                    ) : (
+                                      <Clapperboard className="size-3 shrink-0" />
+                                    )}
+                                    {t('pages.channelModeling.enrichCta', 'SEO + ritmo')}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8 flex-1 gap-1 text-[11px]"
+                                    disabled={commentsLoadingId === v.id}
+                                    onClick={() => void handleLoadComments(v.id)}
+                                  >
+                                    {commentsLoadingId === v.id ? (
+                                      <span className="size-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                                    ) : (
+                                      <MessagesSquare className="size-3 shrink-0" />
+                                    )}
+                                    {t('pages.channelModeling.commentsCta', 'Comunidade')}
+                                  </Button>
+                                </div>
+                                {enrichByVideoId[v.id] && (
+                                  <div className="rounded-md border border-border bg-muted/30 p-2 text-left text-[11px] leading-snug text-foreground-subtle">
+                                    {(() => {
+                                      const en = enrichByVideoId[v.id]!;
+                                      if (!en.transcript_available) {
+                                        return <p className="text-destructive">{en.transcript_error || '—'}</p>;
+                                      }
+                                      const st = en.structure;
+                                      const seo = en.seo;
+                                      const tagList =
+                                        seo?.tags
+                                          ?.split(/[,;]/)
+                                          .map((s) => s.trim())
+                                          .filter(Boolean) ?? [];
+                                      return (
+                                        <div className="space-y-2 text-foreground">
+                                          {st && (
+                                            <div>
+                                              <p className="font-semibold text-foreground">
+                                                {t('pages.channelModeling.structureTitle', 'Roteiro / ritmo (legendas)')}
+                                              </p>
+                                              <p>
+                                                {pacingLabelPt(st.pacing_label)} · {st.segments_per_minute}{' '}
+                                                {t('pages.channelModeling.segmentsPerMin', 'segmentos/min')} ·{' '}
+                                                {t('pages.channelModeling.hookRatio', 'densidade no gancho (~{{s}}s): {{pct}}%')
+                                                  .replace('{{s}}', String(Math.round(st.hook_window_sec)))
+                                                  .replace('{{pct}}', (st.words_in_hook_ratio * 100).toFixed(1))}
+                                              </p>
+                                              <ul className="mt-1 list-inside list-disc space-y-0.5 text-[10px] text-foreground-subtle">
+                                                {st.hints.map((h, i) => (
+                                                  <li key={i}>{h}</li>
+                                                ))}
+                                              </ul>
+                                            </div>
+                                          )}
+                                          {seo?.success && (
+                                            <div>
+                                              <p className="font-semibold text-foreground">
+                                                {t('pages.channelModeling.seoFromTranscript', 'SEO Extractor (transcrição)')}
+                                              </p>
+                                              <p>
+                                                <span className="text-muted-foreground">KW:</span> {seo.primary_keyword}
+                                              </p>
+                                              {tagList.length > 0 && (
+                                                <p className="mt-0.5">
+                                                  <span className="text-muted-foreground">Tags:</span>{' '}
+                                                  {tagList.slice(0, 12).join(' · ')}
+                                                  {tagList.length > 12 ? '…' : ''}
+                                                </p>
+                                              )}
+                                              {seo.viral_titles?.length ? (
+                                                <ul className="mt-1 list-inside list-decimal text-[10px] text-foreground-subtle">
+                                                  {seo.viral_titles.slice(0, 3).map((x, i) => (
+                                                    <li key={i}>{x}</li>
+                                                  ))}
+                                                </ul>
+                                              ) : null}
+                                            </div>
+                                          )}
+                                          {en.seo_error && !seo?.success && (
+                                            <p className="text-amber-600 dark:text-amber-400">{en.seo_error}</p>
+                                          )}
+                                        </div>
+                                      );
+                                    })()}
+                                  </div>
+                                )}
+                                {commentsByVideoId[v.id] && (
+                                  <div className="max-h-40 overflow-y-auto rounded-md border border-border bg-muted/20 p-2 text-[10px] leading-snug">
+                                    <p className="mb-1 font-semibold text-foreground">
+                                      {t('pages.channelModeling.commentsTitle', 'Pedidos e temas nos comentários (amostra)')}
+                                    </p>
+                                    {commentsByVideoId[v.id]!.unavailable_reason ? (
+                                      <p className="text-foreground-subtle">{commentsByVideoId[v.id]!.unavailable_reason}</p>
+                                    ) : (
+                                      <ul className="space-y-1.5">
+                                        {commentsByVideoId[v.id]!.items.slice(0, 12).map((c, i) => (
+                                          <li key={i} className="border-b border-border/50 pb-1 last:border-0">
+                                            <span className="text-muted-foreground">{c.author ? `${c.author}: ` : ''}</span>
+                                            {c.text}
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    )}
+                                  </div>
+                                )}
                               </div>
                             </div>
                           );

@@ -1,6 +1,8 @@
 from datetime import datetime
 from pydantic import BaseModel, Field
 
+from app.schemas.seo_schema import SeoExtractionResponse
+
 
 class ChannelCreate(BaseModel):
     """Payload para adicionar um canal (ID do YouTube ou handle @nome)."""
@@ -103,3 +105,42 @@ class ChannelStrategyResponse(BaseModel):
     """Resposta com 3 títulos sugeridos que misturam os pilares."""
 
     suggested_strategy_titles: list[str]
+
+
+class ChannelVideoEnrichRequest(BaseModel):
+    """Enriquecimento técnico de um vídeo do Raio-X (SEO Extractor + análise de transcrição)."""
+
+    video_id: str = Field(..., min_length=6, max_length=32, description="ID do vídeo YouTube")
+    run_seo: bool = Field(True, description="Chamar SEO Extractor Plus sobre a transcrição")
+
+
+class VideoScriptStructureOut(BaseModel):
+    total_duration_sec: float
+    segment_count: int
+    median_segment_duration_sec: float
+    segments_per_minute: float
+    pacing_label: str
+    hook_window_sec: float
+    words_in_hook_ratio: float
+    total_words: int
+    hints: list[str]
+
+
+class ChannelVideoEnrichResponse(BaseModel):
+    video_id: str
+    transcript_available: bool
+    transcript_error: str | None = None
+    structure: VideoScriptStructureOut | None = None
+    seo: SeoExtractionResponse | None = None
+    seo_error: str | None = Field(None, description="Motivo quando run_seo=true mas a extração SEO falhou")
+
+
+class VideoCommentSampleItem(BaseModel):
+    text: str
+    author: str = ""
+
+
+class ChannelVideoCommentsResponse(BaseModel):
+    video_id: str
+    items: list[VideoCommentSampleItem]
+    unavailable_reason: str | None = None
