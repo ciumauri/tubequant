@@ -4005,7 +4005,9 @@ def generate_script_impl(
         )
         raw_first = (result.get("content") or "").strip()
 
-    raw_script = _normalize_script_text_for_markers(normalize_typo_marked_script_markers(raw_first))
+    raw_script = _dedupe_and_clean_marked_script(
+        _normalize_script_text_for_markers(normalize_typo_marked_script_markers(raw_first))
+    )
     script_completion_retries = 0
     max_completion_rounds = 2
     for _completion_round in range(max_completion_rounds):
@@ -4059,7 +4061,7 @@ def generate_script_impl(
                 # Ignore this completion output; keep current raw_script.
                 continue
             if raw2:
-                raw_script = _merge_marked_sections_from_completion(raw_script, raw2)
+                raw_script = _dedupe_and_clean_marked_script(_merge_marked_sections_from_completion(raw_script, raw2))
                 script_completion_retries += 1
                 result["tokens_used"] = int(result.get("tokens_used") or 0) + int(
                     result2.get("tokens_used") or 0
@@ -4109,11 +4111,13 @@ def generate_script_impl(
                     use_platform_runpod=bool(use_platform_runpod),
                     allow_platform_runpod=allow_rp,
                 )
-                raw_solo = _normalize_script_text_for_markers(
-                    normalize_typo_marked_script_markers((result_solo.get("content") or "").strip())
+                raw_solo = _dedupe_and_clean_marked_script(
+                    _normalize_script_text_for_markers(
+                        normalize_typo_marked_script_markers((result_solo.get("content") or "").strip())
+                    )
                 )
                 if raw_solo:
-                    raw_script = _merge_marked_sections_from_completion(raw_script, raw_solo)
+                    raw_script = _dedupe_and_clean_marked_script(_merge_marked_sections_from_completion(raw_script, raw_solo))
                     script_completion_retries += 1
                     result["tokens_used"] = int(result.get("tokens_used") or 0) + int(
                         result_solo.get("tokens_used") or 0
@@ -4292,6 +4296,32 @@ def normalize_typo_marked_script_markers(text: str) -> str:
     while _dup_fe.search(t):
         t = _dup_fe.sub("\n[FECHAMENTO]", t)
     return t
+
+
+def _dedupe_and_clean_marked_script(text: str) -> str:
+    """
+    Remove duplicações comuns de marcadores e linhas soltas de marcador dentro do corpo.
+    Ex.: "[DESENVOLVIMENTO]\\n[DESENVOLVIMENTO]\\n" ou corpo começando com o mesmo marcador novamente.
+    """
+    t = (text or "").strip()
+    if not t:
+        return t
+
+    markers = ("GANCHO", "DESENVOLVIMENTO", "CONTEÚDO PRINCIPAL", "CONTEUDO PRINCIPAL", "FECHAMENTO")
+    # 1) Colapsa repetições consecutivas do MESMO marcador
+    for mk in markers:
+        rx = re.compile(rf"(\n\s*\[{re.escape(mk)}\]\s*\n)+", re.I)
+        # garante pelo menos um \n antes (evita quebrar início de string)
+        t = rx.sub(lambda m: "\n[" + mk + "]\n", "\n" + t).lstrip("\n")
+
+    # 2) Remove uma linha de marcador solta logo após abrir a seção
+    #    Ex.: [DESENVOLVIMENTO]\n[DESENVOLVIMENTO]\nTexto...
+    for mk in markers:
+        rx2 = re.compile(rf"(\[{re.escape(mk)}\]\s*\n)\s*\[{re.escape(mk)}\]\s*\n", re.I)
+        while rx2.search(t):
+            t = rx2.sub(r"\1", t)
+
+    return t.strip()
 
 
 def _gancho_body_looks_truncated(body: str) -> bool:

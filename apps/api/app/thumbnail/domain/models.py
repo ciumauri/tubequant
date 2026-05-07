@@ -11,7 +11,7 @@ class ThumbnailRequest(BaseModel):
     variations: int = Field(5, ge=1, le=20, description="Número de variações (1–20)")
     language: str | None = Field(
         None,
-        description="Idioma do canal (ex.: pt-BR, es, en). Se omitido, deduz-se pelo roteiro/título.",
+        description="Idioma do canal (ex.: pt-BR, es, en, hi-IN, ur-PK, ja, zh-CN, ko). Se omitido, deduz-se pelo roteiro/título.",
     )
     script_sample: str | None = Field(
         None,

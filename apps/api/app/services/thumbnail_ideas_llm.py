@@ -12,7 +12,13 @@ from typing import Any, Callable, Dict, List, Optional
 from app.services.hybrid_llm_service import AllLLMProvidersFailedError, HybridLLMService
 from app.services.image_service import _sanitize_overlay_text
 from app.thumbnail.domain.prompt_builder import build_prompt
-from app.thumbnail.domain.thumbnail_i18n import ThumbnailLang, archetype_label_for_lang, emotion_label_for_lang
+from app.thumbnail.domain.thumbnail_i18n import (
+    FORBIDDEN_NON_LATIN_IN_THUMB_TEXT_RE,
+    ROMANIZED_THUMBNAIL_LANGS,
+    ThumbnailLang,
+    archetype_label_for_lang,
+    emotion_label_for_lang,
+)
 from app.thumbnail.domain.thumbnail_types import ARCHETYPE_EMOTION
 
 logger = logging.getLogger(__name__)
@@ -31,6 +37,103 @@ For each of the N requested items (N is given in the user message):
 - "ctr_score": a number from 1 to 10 (your quick estimate of click appeal for this specific script).
 
 Top-level JSON must be: {"thumbnails": [ { ... } ]} with array length exactly N."""
+
+_ROMANIZATION_BY_LANG: dict[str, str] = {
+    "hi": (
+        "Audience: HINGLISH — romanized Hindi for Indian YouTube. "
+        "For text_overlay, emotion, and visual_hook use ONLY Latin letters (A–Z), digits, and basic punctuation. "
+        "Never Devanagari. Mirror the register of the title/script: mix Hindi roots with natural English "
+        '(e.g. "Raat bhar gayab", "Bharat ki gupt sabhyata", "Kaun tha asli raaz"). '
+        "Do NOT use all-English-only slogans that ignore the Hindi channel voice (e.g. avoid overlay sets where every line is only generic English like VANISHED OVERNIGHT)."
+    ),
+    "ur": (
+        "Audience: Romanized Urdu (Latin letters only). No Arabic script. "
+        "Blend Urdu and English as typical Urdu YouTube thumbnails in PK/IN."
+    ),
+    "ja": (
+        "Audience: Japanese content but ALL user-facing phrase fields in Romaji (Latin letters only). "
+        "No Hiragana, Katakana, or Kanji in text_overlay, emotion, or visual_hook."
+    ),
+    "zh": (
+        "Audience: Chinese content but text_overlay, emotion, and visual_hook in Pinyin (with tone marks optional) "
+        "using Latin letters only. No Han characters."
+    ),
+    "ko": (
+        "Audience: Korean content but text_overlay, emotion, and visual_hook in romanized Korean (Revised Romanization), "
+        "Latin letters only. No Hangul."
+    ),
+}
+
+_LATIN_WORD_RE = re.compile(r"[A-Za-z]+")
+
+
+def _romanization_addon(lang: ThumbnailLang) -> str:
+    if lang not in ROMANIZED_THUMBNAIL_LANGS:
+        return ""
+    body = _ROMANIZATION_BY_LANG.get(lang, _ROMANIZATION_BY_LANG["hi"])
+    return (
+        "\n\nROMANIZATION (mandatory for this request):\n"
+        f"{body}\n"
+        "thumbnail_type must remain one of the allowed lowercase English keys in JSON (curiosity, shock, etc.); "
+        "only human-facing strings (text_overlay, emotion, visual_hook) follow the audience script rules above."
+    )
+
+
+def _items_contain_forbidden_scripts(items: list[dict[str, Any]]) -> bool:
+    for it in items:
+        for key in ("text_overlay", "overlay", "emotion", "visual_hook"):
+            val = it.get(key)
+            if isinstance(val, str) and FORBIDDEN_NON_LATIN_IN_THUMB_TEXT_RE.search(val):
+                return True
+    return False
+
+
+# Palavras curtas típicas de Hinglish; se nenhuma aparece e o overlay é só ASCII "marketing", pedimos retry.
+_HINGLISH_LEXEME_RE = re.compile(
+    r"\b(aap|apne|aur|bharat|bhi|desh|ek|gayab|gupt|hai|hain|hum|jab|"
+    r"ka|kab|kahan|kya|kyun|kyu|lekin|liye|log|magar|main|mein|nahi|nahin|"
+    r"ne|par|raat|raaz|sabhyata|sach|woh|yeh|ye|kaun|kis|kisne|kyun|tab)\b",
+    re.IGNORECASE,
+)
+
+
+def _overlay_lacks_hinglish_voice(overlay: str) -> bool:
+    o = (overlay or "").strip()
+    if len(o) < 6:
+        return False
+    if FORBIDDEN_NON_LATIN_IN_THUMB_TEXT_RE.search(o):
+        return False
+    words = _LATIN_WORD_RE.findall(o)
+    if len(words) < 2:
+        return False
+    if _HINGLISH_LEXEME_RE.search(o):
+        return False
+    return True
+
+
+def _hi_overlays_too_english(items: list[dict[str, Any]]) -> bool:
+    for it in items:
+        raw = (it.get("text_overlay") or it.get("overlay") or "").strip()
+        if _overlay_lacks_hinglish_voice(raw):
+            return True
+    return False
+
+
+def _needs_romanization_retry(lang: ThumbnailLang, items: list[dict[str, Any]]) -> bool:
+    if lang not in ROMANIZED_THUMBNAIL_LANGS:
+        return False
+    if _items_contain_forbidden_scripts(items):
+        return True
+    if lang == "hi" and _hi_overlays_too_english(items):
+        return True
+    return False
+
+
+_RETRY_USER_SUFFIX = (
+    "\n\nREGENERATE ENTIRE JSON: Last output broke rules. "
+    "Fix text_overlay and emotion (and visual_hook) to match ROMANIZATION block — Latin script only where required, "
+    "and for Hinglish include Hindi flavor matching the title/script, not only English."
+)
 
 
 def _unwrap_json_block(text: str) -> str:
@@ -108,6 +211,11 @@ def generate_thumbnail_ideas_with_llm(
         "es": "Spanish",
         "en": "English",
         "fr": "French (fr-FR)",
+        "hi": "Hinglish — romanized Hindi (Latin letters) matching the script/title; not Devanagari, not English-only overlays",
+        "ur": "Romanized Urdu (Latin letters); not Arabic script",
+        "ja": "Japanese topic; Romaji (Latin) for overlay/emotion/visual_hook text fields",
+        "zh": "Chinese topic; Pinyin (Latin) for overlay/emotion/visual_hook text fields",
+        "ko": "Korean topic; romanized Korean (Latin) for overlay/emotion/visual_hook text fields",
     }.get(lang, "the same language as the script and title")
 
     user_prompt = f"""VIDEO_TITLE:
@@ -129,36 +237,61 @@ Produce exactly {count} items in the JSON format from the system message, using 
     count = min(20, max(1, int(count)))
     max_tokens = min(8192, 1200 + count * 450)
     accept = _build_accept_factory(count)
+    system_prompt = f"{THUMBNAIL_IDEAS_SYSTEM}{_romanization_addon(lang)}"
 
     try:
         result = llm.generate_content(
             user_id=user_id,
-            prompt=f"{THUMBNAIL_IDEAS_SYSTEM}\n\n{user_prompt}",
+            prompt=f"{system_prompt}\n\n{user_prompt}",
             request_type="thumbnail_ideas_generation",
             max_tokens=max_tokens,
             temperature=0.45,
             accept_llm_result=accept,
         )
+        raw = (result.get("content") or "").strip()
+        try:
+            items = _parse_thumbnails_json(raw)
+        except json.JSONDecodeError as e:
+            logger.warning("thumbnail ideas: JSON parse after accept: %s", e)
+            raise AllLLMProvidersFailedError(
+                "A LLM devolveu uma resposta inválida após o filtro (erro inesperado de parse). Tente de novo.",
+                original=e,
+                configs_tried=1,
+            ) from e
+        if len(items) != count:
+            raise AllLLMProvidersFailedError(
+                f"Número de ideias inválido após geração (esperado {count}, obtido {len(items)}). Tente de novo.",
+                original=ValueError("thumbnail_ideas_count"),
+                configs_tried=1,
+            )
+        if _needs_romanization_retry(lang, items):
+            logger.info("thumbnail ideas: romanization retry (lang=%s)", lang)
+            result = llm.generate_content(
+                user_id=user_id,
+                prompt=f"{system_prompt}\n\n{user_prompt}{_RETRY_USER_SUFFIX}",
+                request_type="thumbnail_ideas_generation",
+                max_tokens=max_tokens,
+                temperature=0.25,
+                accept_llm_result=accept,
+            )
+            raw = (result.get("content") or "").strip()
+            try:
+                items = _parse_thumbnails_json(raw)
+            except json.JSONDecodeError as e:
+                logger.warning("thumbnail ideas: JSON parse after retry: %s", e)
+                raise AllLLMProvidersFailedError(
+                    "A LLM devolveu uma resposta inválida após o filtro (erro inesperado de parse). Tente de novo.",
+                    original=e,
+                    configs_tried=1,
+                ) from e
+            if len(items) != count:
+                raise AllLLMProvidersFailedError(
+                    f"Número de ideias inválido após geração (esperado {count}, obtido {len(items)}). Tente de novo.",
+                    original=ValueError("thumbnail_ideas_count"),
+                    configs_tried=1,
+                )
     except AllLLMProvidersFailedError:
         raise
-
-    raw = (result.get("content") or "").strip()
-    try:
-        items = _parse_thumbnails_json(raw)
-    except json.JSONDecodeError as e:
-        logger.warning("thumbnail ideas: JSON parse after accept: %s", e)
-        raise AllLLMProvidersFailedError(
-            "A LLM devolveu uma resposta inválida após o filtro (erro inesperado de parse). Tente de novo.",
-            original=e,
-            configs_tried=1,
-        ) from e
-
-    if len(items) != count:
-        raise AllLLMProvidersFailedError(
-            f"Número de ideias inválido após geração (esperado {count}, obtido {len(items)}). Tente de novo.",
-            original=ValueError("thumbnail_ideas_count"),
-            configs_tried=1,
-        )
 
     out: list[dict] = []
     for it in items[:count]:
