@@ -827,7 +827,29 @@ def generate_video_ideas_impl(
     reference_video_title: título do vídeo Outlier para modelagem estrutural das ideias.
     """
     llm_service = get_llm_service(db)
+    lang_l = (language or "").strip().lower()
+    wants_romanized = (
+        lang_l.startswith("hi")
+        or lang_l.startswith("hindi")
+        or lang_l.startswith("ur")
+        or lang_l.startswith("urdu")
+        or lang_l.startswith("ja")
+        or lang_l.startswith("japanese")
+        or lang_l.startswith("zh")
+        or lang_l.startswith("chinese")
+        or lang_l.startswith("ko")
+        or lang_l.startswith("korean")
+    )
+    forbidden_script_re = re.compile(
+        r"[\u0900-\u097F\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u3040-\u309F\u30A0-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]"
+    )
     language_instruction = build_script_language_instruction(language)
+    if wants_romanized:
+        language_instruction += (
+            "\n\nREGRA CRÍTICA (SEM EXCEÇÃO): gere as IDEIAS usando SOMENTE caracteres LATINOS (romanização). "
+            "PROIBIDO qualquer escrita nativa (Devanagari, árabe/urdu, japonês, chinês, coreano). "
+            "Escreva foneticamente no alfabeto latino (ex.: Romaji / Pinyin / romanized Urdu / Hinglish)."
+        )
     day_context = ""
     if day_number is not None and 9 <= day_number <= 18:
         day_context = f"\nEste bloco é para o Dia {day_number - 8} de 10 da sequência de vídeos."
@@ -878,6 +900,23 @@ def generate_video_ideas_impl(
         model=model,
     )
     content = result["content"]
+    if wants_romanized and forbidden_script_re.search(content or ""):
+        prompt_retry = (
+            prompt
+            + "\n\nFINAL WARNING: OUTPUT MUST BE LATIN CHARACTERS ONLY (romanization). "
+            + "DO NOT OUTPUT ANY DEVANAGARI/ARABIC/CJK/HANGUL CHARACTERS. "
+            + "Spell phonetically in Latin.\n"
+        )
+        result = llm_service.generate_content(
+            user_id=user_id,
+            prompt=prompt_retry,
+            request_type="idea_generation",
+            max_tokens=1500,
+            temperature=0.65,
+            provider=provider,
+            model=model,
+        )
+        content = result["content"]
     ideas = _parse_ideas_from_content(content, niche, subniche, count)
     return {
         "ideas": ideas,
