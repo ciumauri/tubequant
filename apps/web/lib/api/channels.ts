@@ -182,6 +182,89 @@ export async function modelChannelStrategy(
   return res.json();
 }
 
+/** Ritmo e gancho inferidos a partir de legendas públicas (Motor D). */
+export interface VideoScriptStructureOut {
+  total_duration_sec: number;
+  segment_count: number;
+  median_segment_duration_sec: number;
+  segments_per_minute: number;
+  pacing_label: string;
+  hook_window_sec: number;
+  words_in_hook_ratio: number;
+  total_words: number;
+  hints: string[];
+}
+
+export interface ChannelVideoEnrichResponse {
+  video_id: string;
+  transcript_available: boolean;
+  transcript_error?: string | null;
+  structure?: VideoScriptStructureOut | null;
+  seo?: {
+    success: boolean;
+    topic: string;
+    primary_keyword: string;
+    viral_titles: string[];
+    youtube_description: string;
+    tags: string;
+    chapters: string;
+    hashtags: string[];
+    metadata?: Record<string, unknown>;
+    error?: string;
+  } | null;
+  seo_error?: string | null;
+}
+
+export interface ChannelVideoCommentItem {
+  text: string;
+  author: string;
+}
+
+export interface ChannelVideoCommentsResponse {
+  video_id: string;
+  items: ChannelVideoCommentItem[];
+  unavailable_reason?: string | null;
+}
+
+/**
+ * Legendas → SEO Extractor Plus + heurística de ritmo (sem substituir /api/script-modeling/mirror).
+ */
+export async function enrichChannelModelVideo(
+  videoId: string,
+  runSeo: boolean = true
+): Promise<ChannelVideoEnrichResponse> {
+  const res = await fetch(`${getApiBaseUrl()}/api/channels/model/enrich-video`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ video_id: videoId.trim(), run_seo: runSeo }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    if (res.status === 402) {
+      const d = typeof err.detail === 'object' ? err.detail : {};
+      throw new Error((d as { message?: string }).message || 'Recurso disponível nos planos Creator e Pro.');
+    }
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao enriquecer vídeo');
+  }
+  return res.json();
+}
+
+export async function getChannelModelVideoComments(videoId: string): Promise<ChannelVideoCommentsResponse> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/channels/model/video-comments/${encodeURIComponent(videoId.trim())}`,
+    { headers: getAuthHeaders() }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    if (res.status === 402) {
+      const d = typeof err.detail === 'object' ? err.detail : {};
+      throw new Error((d as { message?: string }).message || 'Recurso disponível nos planos Creator e Pro.');
+    }
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'Erro ao carregar comentários');
+  }
+  return res.json();
+}
+
 /** Histórico de crescimento (snapshots) — date, view_count, sub_count, video_count */
 export interface GrowthHistoryEntry {
   date: string;

@@ -899,6 +899,25 @@
       "createLaunchFromVideoCta": "Lançamento com este vídeo",
       "titleUseInLaunch": "Use no Meu Lançamento (Dias 9–18), não no gerador solto."
     },
+    "channelModeling": {
+      "intro": "Cole o link de um canal para gerar o Raio-X: pilares, tendência e ideias de títulos. Para buscar canais por palavra-chave, use Descoberta de Canais.",
+      "earningsTitle": "Viabilidade (estimativa automática)",
+      "earningsLoading": "A calcular RPM e ganhos…",
+      "earningsMonthly": "Ganhos mensais estimados (USD)",
+      "earningsHint": "Baseado no estimador do sistema; views mensais ~{{views}}. Confiança: {{conf}}.",
+      "cadenceTitle": "Frequência e horário (amostra do Raio-X)",
+      "cadenceBody": "~{{perWeek}} publicações/semana (média nos top vídeos analisados). Pico mais comum: ~{{hour}}h UTC ({{n}} datas).",
+      "tagsTitle": "Tags e sinais de metadados (vídeos do Raio-X)",
+      "tagsHint": "Palavras-chave que o criador definiu nos vídeos analisados — úteis para alinhar descoberta e SEO.",
+      "enrichCta": "SEO + ritmo",
+      "commentsCta": "Comunidade",
+      "structureTitle": "Roteiro / ritmo (legendas)",
+      "segmentsPerMin": "segmentos/min",
+      "hookRatio": "densidade no gancho (~{{s}}s): {{pct}}%",
+      "seoFromTranscript": "SEO Extractor (transcrição)",
+      "commentsTitle": "Pedidos e temas nos comentários (amostra)",
+      "seoPartial": "SEO parcial ou indisponível"
+    },
     "llm": {
       "noConfigTitle": "Nenhuma configuração LLM",
       "noConfigDesc": "Configure um provedor de IA em Configurações para usar o gerador de scripts, títulos e ideias.",
@@ -1034,6 +1053,10 @@
       "channel-discovery": {
         "title": "Descoberta de Canais",
         "subtitle": "Encontre canais performáticos globalmente"
+      },
+      "channel-modeling": {
+        "title": "Modelar Canal",
+        "subtitle": "Raio-X do canal, pilares e ideias a partir de um link"
       },
       "ranking": {
         "title": "Ranking de Canais",

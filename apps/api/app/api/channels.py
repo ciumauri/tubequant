@@ -18,6 +18,11 @@ from app.schemas.channel import (
     ChannelModelResponse,
     ChannelStrategyRequest,
     ChannelStrategyResponse,
+    ChannelVideoEnrichRequest,
+    ChannelVideoEnrichResponse,
+    ChannelVideoCommentsResponse,
+    VideoCommentSampleItem,
+    VideoScriptStructureOut,
 )
 from app.schemas.ranking import ChannelGradeResponse, RankingListResponse, ChannelComparisonResponse
 from app.pro.application.use_cases import (
@@ -50,7 +55,13 @@ from app.services.channel_model_service import (
     parse_suggested_titles,
     build_strategy_titles_prompt,
     parse_suggested_strategy_titles,
+    fetch_top_video_comments,
 )
+from app.services.youtube_transcript_service import fetch_youtube_transcript_segments
+from app.services.transcript_structure_analysis import analyze_transcript_structure
+from app.core.use_cases.extract_seo_use_case import ExtractSeoUseCase
+from app.services.seo_expert_service import SeoExpertService
+from app.services.llm_ai_service import LLMService
 from app.api.llm import get_llm_service
 
 router = APIRouter(prefix="/api/channels", tags=["channels"])
@@ -195,6 +206,19 @@ def analyze_channel(
 CHANNEL_MODEL_PLANS = ("creator", "pro", "enterprise")
 
 
+def _require_channel_model_plan(current_user: User) -> None:
+    plan = (current_user.subscription_plan or "starter").lower()
+    if plan not in CHANNEL_MODEL_PLANS:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={
+                "code": "CHANNEL_MODEL_PLAN_REQUIRED",
+                "message": "Modelagem de canal está disponível nos planos Creator e Pro. Faça upgrade para desbloquear.",
+                "upgrade_to": "creator",
+            },
+        )
+
+
 @router.post("/model", response_model=ChannelModelResponse)
 async def model_channel(
     body: ChannelModelRequest,
@@ -206,16 +230,7 @@ async def model_channel(
     Raio-X: top vídeos, pilares de conteúdo, tendência e 5 ideias de títulos via IA.
     Disponível apenas para planos Creator e Pro. Starter retorna 402.
     """
-    plan = (current_user.subscription_plan or "starter").lower()
-    if plan not in CHANNEL_MODEL_PLANS:
-        raise HTTPException(
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail={
-                "code": "CHANNEL_MODEL_PLAN_REQUIRED",
-                "message": "Modelagem de canal está disponível nos planos Creator e Pro. Faça upgrade para desbloquear.",
-                "upgrade_to": "creator",
-            },
-        )
+    _require_channel_model_plan(current_user)
 
     api_key = get_user_youtube_api_key(db, current_user)
     if not api_key or len(api_key.strip()) < 10:
@@ -301,16 +316,7 @@ def model_channel_strategy(
     Gera 3 títulos que misturam os pilares (top assuntos) do canal.
     Disponível apenas para planos Creator e Pro.
     """
-    plan = (current_user.subscription_plan or "starter").lower()
-    if plan not in CHANNEL_MODEL_PLANS:
-        raise HTTPException(
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail={
-                "code": "CHANNEL_MODEL_PLAN_REQUIRED",
-                "message": "Estratégia baseada nos dados do canal está disponível nos planos Creator e Pro.",
-                "upgrade_to": "creator",
-            },
-        )
+    _require_channel_model_plan(current_user)
 
     try:
         llm = get_llm_service(db)
@@ -365,6 +371,92 @@ def model_channel_strategy(
         ) from e
 
     return ChannelStrategyResponse(suggested_strategy_titles=suggested)
+
+
+@router.post("/model/enrich-video", response_model=ChannelVideoEnrichResponse)
+async def enrich_channel_model_video(
+    body: ChannelVideoEnrichRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Camada técnica: legendas públicas → ritmo de edição (heurística) + SEO Extractor Plus (LLM).
+    Complementa o Raio-X visual sem substituir o pipeline mirror em /api/script-modeling/mirror.
+    """
+    _require_channel_model_plan(current_user)
+
+    segments = fetch_youtube_transcript_segments(body.video_id.strip())
+    if not segments:
+        return ChannelVideoEnrichResponse(
+            video_id=body.video_id.strip(),
+            transcript_available=False,
+            transcript_error=(
+                "Legendas indisponíveis para este vídeo (idioma, desativadas, vídeo sem falas ou bloqueio temporário)."
+            ),
+            structure=None,
+            seo=None,
+            seo_error=None,
+        )
+
+    raw_structure = analyze_transcript_structure(segments)
+    structure = VideoScriptStructureOut(**raw_structure)
+
+    seo_resp = None
+    seo_err: str | None = None
+    if body.run_seo:
+        joined = " ".join(str(s.get("text") or "").strip() for s in segments)
+        try:
+            ai_service = LLMService(user_id=str(current_user.id))
+            seo_service = SeoExpertService(ai_service=ai_service)
+            use_case = ExtractSeoUseCase(seo_service=seo_service)
+            dur = float(raw_structure.get("total_duration_sec") or 0)
+            vd_sec = dur if dur >= 5.0 else None
+            seo_resp = await use_case.execute(joined, str(current_user.id), video_duration_seconds=vd_sec)
+        except ValueError as e:
+            seo_err = str(e)
+            logger.info("enrich_channel_model_video SEO skip: %s", e)
+        except Exception as e:
+            seo_err = str(e) or "Falha na extração SEO."
+            logger.warning("enrich_channel_model_video SEO error: %s", e, exc_info=True)
+
+    return ChannelVideoEnrichResponse(
+        video_id=body.video_id.strip(),
+        transcript_available=True,
+        transcript_error=None,
+        structure=structure,
+        seo=seo_resp,
+        seo_error=seo_err,
+    )
+
+
+@router.get("/model/video-comments/{video_id}", response_model=ChannelVideoCommentsResponse)
+def get_channel_model_video_comments(
+    video_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Amostra de comentários (relevância) para intenção da comunidade — exige API YouTube do utilizador."""
+    _require_channel_model_plan(current_user)
+    api_key = get_user_youtube_api_key(db, current_user)
+    if not api_key or len(api_key.strip()) < 10:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Configure a API do YouTube em Configurações > Configuração de Dados Híbridos.",
+        )
+
+    vid = (video_id or "").strip()
+    rows = fetch_top_video_comments(vid, api_key, max_results=25)
+    if not rows:
+        return ChannelVideoCommentsResponse(
+            video_id=vid,
+            items=[],
+            unavailable_reason="Sem comentários ou comentários desativados; verifique quota da API ou permissões do vídeo.",
+        )
+    return ChannelVideoCommentsResponse(
+        video_id=vid,
+        items=[VideoCommentSampleItem(text=r["text"], author=r.get("author") or "") for r in rows],
+        unavailable_reason=None,
+    )
 
 
 # ===== ENDPOINTS DE RANKING (SocialBlade-style) =====

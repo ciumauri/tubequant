@@ -24,6 +24,7 @@ import {
   CreditCard,
   Film,
   ScanSearch,
+  ScanLine,
   Wallet,
   Receipt,
 } from 'lucide-react'
@@ -49,6 +50,7 @@ const PAGE_ICONS: Record<PageId, LucideIcon> = {
   'channel-tracker': Radio,
   'title-bank': BookOpen,
   'channel-discovery': Search,
+  'channel-modeling': ScanLine,
   ranking: Trophy,
   'channel-stats': TrendingUp,
   insights: BarChart3,

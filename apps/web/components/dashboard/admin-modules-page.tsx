@@ -34,6 +34,7 @@ const SIDEBAR_PAGE_IDS: PageId[] = [
   'title-bank',
   'seo-extractor',
   'channel-discovery',
+  'channel-modeling',
   'channel-tracker',
   'content-generator',
   'music-studio',

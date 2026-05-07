@@ -1419,7 +1419,27 @@ def generate_video_script(
         from app.api.script_locale_access import resolve_and_check_script_locale
 
         eff_lang = resolve_and_check_script_locale(db, request_data.language, default="pt-BR")
+        eff_lang_l = (eff_lang or "").strip().lower()
+        wants_romanized = (
+            eff_lang_l.startswith("hi")
+            or eff_lang_l.startswith("hindi")
+            or eff_lang_l.startswith("ur")
+            or eff_lang_l.startswith("urdu")
+            or eff_lang_l.startswith("ja")
+            or eff_lang_l.startswith("japanese")
+            or eff_lang_l.startswith("zh")
+            or eff_lang_l.startswith("chinese")
+            or eff_lang_l.startswith("ko")
+            or eff_lang_l.startswith("korean")
+        )
+        forbidden_script_re = re.compile(r"[\u0900-\u097F\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u3040-\u309F\u30A0-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]")
         language_instruction = build_script_language_instruction(eff_lang)
+        if wants_romanized:
+            language_instruction += (
+                "\n\nREGRA CRÍTICA (SEM EXCEÇÃO): gere o roteiro usando SOMENTE caracteres LATINOS (romanização). "
+                "PROIBIDO qualquer escrita nativa (Devanagari, árabe/urdu, japonês, chinês, coreano). "
+                "Escreva foneticamente no alfabeto latino (ex.: Romaji / Pinyin / romanized Urdu / Hinglish)."
+            )
         _out_display = script_output_display_en(eff_lang)
         modeling_block = _build_modeling_block(
             reference_video_title=request_data.reference_video_title,
@@ -1500,6 +1520,25 @@ Use apenas texto puro: sem HTML, sem markdown. Parágrafos curtos (máx. 2 frase
         )
 
         raw_script = result["content"] or ""
+        if wants_romanized and forbidden_script_re.search(raw_script or ""):
+            # Retry once forcing Latin-only (Hinglish) when the model outputs Devanagari/Arabic scripts.
+            prompt_retry = (
+                prompt
+                + "\n\nFINAL WARNING: OUTPUT MUST BE LATIN CHARACTERS ONLY. "
+                + "DO NOT OUTPUT ANY DEVANAGARI/ARABIC/CJK/HANGUL CHARACTERS. "
+                + "If unsure, spell phonetically in Latin.\n"
+            )
+            result = llm_service.generate_content(
+                user_id=str(current_user.id),
+                prompt=prompt_retry,
+                request_type="script_generation",
+                max_tokens=request_data.max_tokens or 2000,
+                temperature=min(0.55, (request_data.temperature or 0.7)),
+                preferred_llm_config_id=(None if request_data.use_platform_runpod else request_data.llm_config_id),
+                use_platform_runpod=bool(request_data.use_platform_runpod),
+                allow_platform_runpod=allow_rp,
+            )
+            raw_script = result["content"] or ""
         narration_ready_text = get_clean_narration_text(raw_script)
 
         word_count = len(narration_ready_text.split())
@@ -3263,7 +3302,26 @@ def _build_extract_thumb_prompt(
         or (not language and _script_looks_english(script))
     )
     lang_instruction = ""
-    if use_english:
+    lang = (language or "").strip().lower()
+    wants_romanized = (
+        lang.startswith("hi")
+        or lang.startswith("hindi")
+        or lang.startswith("ur")
+        or lang.startswith("urdu")
+        or lang.startswith("ja")
+        or lang.startswith("japanese")
+        or lang.startswith("zh")
+        or lang.startswith("chinese")
+        or lang.startswith("ko")
+        or lang.startswith("korean")
+    )
+    if wants_romanized:
+        lang_instruction = """
+
+CRITICAL — SCRIPT LANGUAGE: You MUST write the overlay text using LATIN characters only (romanization).
+FORBIDDEN: Devanagari (e.g. कैसे), Arabic/Urdu script (e.g. کیسے), Japanese kana/kanji, Chinese Han characters, Korean Hangul.
+All fields (thumb_overlay_text, why, options) must be romanized in Latin script (e.g. Romaji / Pinyin / Hinglish). Do NOT output English translations."""
+    elif use_english:
         lang_instruction = """
 
 CRITICAL — SCRIPT LANGUAGE: The script is in ENGLISH. You MUST output thumb_overlay_text, why, and ALL 3 options in ENGLISH only. Never use Portuguese. Examples: question = "BROKE FOR GOOD?", relief = "DEBT FREE NOW", secret = "THEY HIDE THIS". The "why" field must also be in English (e.g. "Triggers fear of not knowing what's happening")."""
@@ -3297,6 +3355,20 @@ def extract_thumbnail_text(
         script = request_data.script[:8000]
         more_urgency = getattr(request_data, "more_urgency", False) or False
         language = getattr(request_data, "language", None) or None
+        lang = (language or "").strip().lower()
+        wants_romanized = (
+            lang.startswith("hi")
+            or lang.startswith("hindi")
+            or lang.startswith("ur")
+            or lang.startswith("urdu")
+            or lang.startswith("ja")
+            or lang.startswith("japanese")
+            or lang.startswith("zh")
+            or lang.startswith("chinese")
+            or lang.startswith("ko")
+            or lang.startswith("korean")
+        )
+        forbidden_script_re = re.compile(r"[\u0900-\u097F\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u3040-\u309F\u30A0-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]")
 
         for attempt in range(2):
             is_retry = attempt == 1
@@ -3310,12 +3382,19 @@ def extract_thumbnail_text(
                 temperature=0.4 if not is_retry else 0.6,
             )
             raw = (result.get("content") or "").strip()
+            if wants_romanized and forbidden_script_re.search(raw or ""):
+                # Force retry when the model outputs Devanagari/Arabic scripts.
+                if not is_retry:
+                    continue
             data = _parse_extract_thumb_json(raw)
             use_english = (
                 (language and (language.lower().startswith("en") or language.upper() == "EN"))
                 or (not language and _script_looks_english(script))
             )
-            default_thumb = "WATCH NOW" if use_english else "ASSISTA AGORA"
+            if wants_romanized:
+                default_thumb = "WATCH NOW"
+            else:
+                default_thumb = "WATCH NOW" if use_english else "ASSISTA AGORA"
             thumb = (data.get("thumb_overlay_text") or "").strip().upper() or default_thumb
             why = (data.get("why") or "").strip() or None
             opts = data.get("options")
@@ -3750,7 +3829,27 @@ def generate_script_impl(
 
     llm_service = get_llm_service(db)
     language = resolve_and_check_script_locale(db, language, default="pt-BR")
+    lang_l = (language or "").strip().lower()
+    wants_romanized = (
+        lang_l.startswith("hi")
+        or lang_l.startswith("hindi")
+        or lang_l.startswith("ur")
+        or lang_l.startswith("urdu")
+        or lang_l.startswith("ja")
+        or lang_l.startswith("japanese")
+        or lang_l.startswith("zh")
+        or lang_l.startswith("chinese")
+        or lang_l.startswith("ko")
+        or lang_l.startswith("korean")
+    )
+    forbidden_script_re = re.compile(r"[\u0900-\u097F\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u3040-\u309F\u30A0-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]")
     language_instruction = build_script_language_instruction(language)
+    if wants_romanized:
+        language_instruction += (
+            "\n\nREGRA CRÍTICA (SEM EXCEÇÃO): gere o roteiro usando SOMENTE caracteres LATINOS (romanização). "
+            "PROIBIDO qualquer escrita nativa (Devanagari, árabe/urdu, japonês, chinês, coreano). "
+            "Escreva foneticamente no alfabeto latino (ex.: Romaji / Pinyin / romanized Urdu / Hinglish)."
+        )
     _out_display = script_output_display_en(language)
 
     modeling_block = _build_modeling_block(
@@ -3845,9 +3944,29 @@ def generate_script_impl(
         use_platform_runpod=bool(use_platform_runpod),
         allow_platform_runpod=allow_rp,
     )
-    raw_script = _normalize_script_text_for_markers(
-        normalize_typo_marked_script_markers((result.get("content") or "").strip())
-    )
+    raw_first = (result.get("content") or "").strip()
+    if wants_romanized and forbidden_script_re.search(raw_first or ""):
+        prompt_retry = (
+            prompt
+            + "\n\nFINAL WARNING: OUTPUT MUST BE LATIN CHARACTERS ONLY (romanization). "
+            + "DO NOT OUTPUT ANY DEVANAGARI/ARABIC/CJK/HANGUL CHARACTERS. "
+            + "If unsure, spell phonetically in Latin.\n"
+        )
+        result = llm_service.generate_content(
+            user_id=user_id,
+            prompt=prompt_retry,
+            request_type="script_generation",
+            max_tokens=script_max_tokens,
+            temperature=0.55,
+            provider=provider,
+            model=model,
+            preferred_llm_config_id=(None if use_platform_runpod else llm_config_id),
+            use_platform_runpod=bool(use_platform_runpod),
+            allow_platform_runpod=allow_rp,
+        )
+        raw_first = (result.get("content") or "").strip()
+
+    raw_script = _normalize_script_text_for_markers(normalize_typo_marked_script_markers(raw_first))
     script_completion_retries = 0
     max_completion_rounds = 2
     for _completion_round in range(max_completion_rounds):
@@ -3876,6 +3995,13 @@ def generate_script_impl(
             gancho_truncated=need_hook,
             body_sections_empty=need_rest,
         )
+        if wants_romanized:
+            comp_prompt = (
+                comp_prompt
+                + "\n\nFINAL WARNING: OUTPUT MUST BE LATIN CHARACTERS ONLY (romanization). "
+                + "DO NOT OUTPUT ANY DEVANAGARI/ARABIC/CJK/HANGUL CHARACTERS. "
+                + "Spell phonetically in Latin.\n"
+            )
         try:
             result2 = llm_service.generate_content(
                 user_id=user_id,
@@ -3890,6 +4016,9 @@ def generate_script_impl(
                 allow_platform_runpod=allow_rp,
             )
             raw2 = (result2.get("content") or "").strip()
+            if wants_romanized and forbidden_script_re.search(raw2 or ""):
+                # Ignore this completion output; keep current raw_script.
+                continue
             if raw2:
                 raw_script = _merge_marked_sections_from_completion(raw_script, raw2)
                 script_completion_retries += 1

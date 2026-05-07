@@ -956,6 +956,25 @@
       "createLaunchFromVideoCta": "Launch with this video",
       "titleUseInLaunch": "Use in My Launch (Days 9–18), not the standalone generator."
     },
+    "channelModeling": {
+      "intro": "Paste a channel link to generate the X-Ray: pillars, trend and title ideas. To search channels by keyword, use Channel Discovery.",
+      "earningsTitle": "Viability (auto estimate)",
+      "earningsLoading": "Calculating RPM and earnings…",
+      "earningsMonthly": "Estimated monthly earnings (USD)",
+      "earningsHint": "Based on the system estimator; monthly views ~{{views}}. Confidence: {{conf}}.",
+      "cadenceTitle": "Posting frequency and timing (X-Ray sample)",
+      "cadenceBody": "~{{perWeek}} posts/week (average across analyzed top videos). Most common peak: ~{{hour}}h UTC ({{n}} dates).",
+      "tagsTitle": "Tags and metadata signals (X-Ray videos)",
+      "tagsHint": "Keywords the creator set on the analyzed videos — useful for aligning discovery and SEO.",
+      "enrichCta": "SEO + pacing",
+      "commentsCta": "Community",
+      "structureTitle": "Script / pacing (captions)",
+      "segmentsPerMin": "segments/min",
+      "hookRatio": "hook density (~{{s}}s): {{pct}}%",
+      "seoFromTranscript": "SEO Extractor (transcript)",
+      "commentsTitle": "Requests and themes in comments (sample)",
+      "seoPartial": "SEO partial or unavailable"
+    },
     "llm": {
       "noConfigTitle": "No LLM configuration",
       "noConfigDesc": "Configure an AI provider in Settings to use the script, title and idea generator.",
@@ -1085,6 +1104,10 @@
       "channel-discovery": {
         "title": "Channel Discovery",
         "subtitle": "Find top-performing channels globally"
+      },
+      "channel-modeling": {
+        "title": "Channel Modeling",
+        "subtitle": "Channel X-ray, pillars and ideas from a link"
       },
       "ranking": { "title": "Channel Ranking", "subtitle": "Explore the best YouTube channels" },
       "channel-stats": { "title": "Channel Stats", "subtitle": "Detailed performance analysis" },

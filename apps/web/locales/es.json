@@ -963,6 +963,25 @@
       "createLaunchFromVideoCta": "Lanzamiento con este vídeo",
       "titleUseInLaunch": "Úsalo en Mi lanzamiento (Días 9–18), no en el generador suelto."
     },
+    "channelModeling": {
+      "intro": "Pega el enlace de un canal para generar el Rayo-X: pilares, tendencia e ideas de títulos. Para buscar canales por palabra clave, usa Descubrimiento de Canales.",
+      "earningsTitle": "Viabilidad (estimación automática)",
+      "earningsLoading": "Calculando RPM y ganancias…",
+      "earningsMonthly": "Ganancias mensuales estimadas (USD)",
+      "earningsHint": "Basado en el estimador del sistema; views mensuales ~{{views}}. Confianza: {{conf}}.",
+      "cadenceTitle": "Frecuencia y horario (muestra del Rayo-X)",
+      "cadenceBody": "~{{perWeek}} publicaciones/semana (media en los vídeos top analizados). Pico más común: ~{{hour}}h UTC ({{n}} fechas).",
+      "tagsTitle": "Tags y señales de metadatos (vídeos del Rayo-X)",
+      "tagsHint": "Palabras clave que el creador definió en los vídeos analizados — útiles para alinear descubrimiento y SEO.",
+      "enrichCta": "SEO + ritmo",
+      "commentsCta": "Comunidad",
+      "structureTitle": "Guion / ritmo (subtítulos)",
+      "segmentsPerMin": "segmentos/min",
+      "hookRatio": "densidad en el gancho (~{{s}}s): {{pct}}%",
+      "seoFromTranscript": "SEO Extractor (transcripción)",
+      "commentsTitle": "Pedidos y temas en los comentarios (muestra)",
+      "seoPartial": "SEO parcial o no disponible"
+    },
     "llm": {
       "noConfigTitle": "Sin configuración LLM",
       "noConfigDesc": "Configura un proveedor de IA en Configuración para usar el generador de guiones, títulos e ideas.",
@@ -1098,6 +1117,10 @@
       "channel-discovery": {
         "title": "Descubrimiento de Canales",
         "subtitle": "Encuentra canales con buen rendimiento"
+      },
+      "channel-modeling": {
+        "title": "Modelar Canal",
+        "subtitle": "Rayos X del canal, pilares e ideas desde un enlace"
       },
       "ranking": {
         "title": "Ranking de Canales",

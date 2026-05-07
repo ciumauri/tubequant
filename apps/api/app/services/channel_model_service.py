@@ -466,3 +466,50 @@ def parse_suggested_strategy_titles(llm_content: str) -> List[str]:
         if s and len(s) > 2 and len(fallback) < 3:
             fallback.append(s)
     return (titles or fallback)[:3]
+
+
+COMMENT_THREADS_URL = "https://www.googleapis.com/youtube/v3/commentThreads"
+
+
+def fetch_top_video_comments(
+    video_id: str,
+    api_key: str,
+    *,
+    max_results: int = 25,
+) -> list[dict[str, str]]:
+    """
+    Amostra de comentários de topo (relevância) para intenção do público.
+    Retorna lista de {text, author} (text truncado na API já vem limpo).
+    """
+    vid = (video_id or "").strip()
+    key = (api_key or "").strip()
+    if not vid or not key or len(key) < 10:
+        return []
+
+    params = {
+        "part": "snippet",
+        "videoId": vid,
+        "maxResults": min(max(max_results, 1), 100),
+        "order": "relevance",
+        "textFormat": "plainText",
+        "key": key,
+    }
+    try:
+        with httpx.Client(timeout=15.0) as client:
+            resp = client.get(COMMENT_THREADS_URL, params=params)
+    except httpx.RequestError:
+        return []
+
+    if resp.status_code != 200:
+        return []
+
+    out: list[dict[str, str]] = []
+    data = resp.json()
+    for it in data.get("items") or []:
+        sn = (it.get("snippet") or {}).get("topLevelComment") or {}
+        sn = (sn.get("snippet") or {}) if isinstance(sn, dict) else {}
+        text = (sn.get("textDisplay") or sn.get("textOriginal") or "").strip()
+        author = (sn.get("authorDisplayName") or "").strip()
+        if text:
+            out.append({"text": text[:2000], "author": author})
+    return out

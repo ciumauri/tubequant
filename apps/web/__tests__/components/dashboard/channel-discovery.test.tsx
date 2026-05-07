@@ -36,8 +36,6 @@ const mockGetRecommendations = discoveryApi.getRecommendations as jest.MockedFun
 const mockListChannels = channelsApi.listChannels as jest.MockedFunction<typeof channelsApi.listChannels>;
 const mockAddChannel = channelsApi.addChannel as jest.MockedFunction<typeof channelsApi.addChannel>;
 const mockAnalyzeChannel = channelsApi.analyzeChannel as jest.MockedFunction<typeof channelsApi.analyzeChannel>;
-const mockModelChannel = channelsApi.modelChannel as jest.MockedFunction<typeof channelsApi.modelChannel>;
-const mockModelChannelStrategy = channelsApi.modelChannelStrategy as jest.MockedFunction<typeof channelsApi.modelChannelStrategy>;
 const mockGetNiches = starterApi.getNiches as jest.MockedFunction<typeof starterApi.getNiches>;
 const mockGetSubnichesByNicheId = starterApi.getSubnichesByNicheId as jest.MockedFunction<typeof starterApi.getSubnichesByNicheId>;
 const mockToast = toast as jest.Mocked<typeof toast>;
@@ -101,7 +99,6 @@ describe('ChannelDiscovery', () => {
 
     expect(screen.getByText(/Buscar [Cc]anais|Search [Cc]hannels/)).toBeInTheDocument();
     expect(screen.getByText(/Nichos|Niches/)).toBeInTheDocument();
-    expect(screen.getByText(/Modelar Canal/)).toBeInTheDocument();
   });
 
   it('shows search filters when search tab is active', async () => {
@@ -252,23 +249,6 @@ describe('ChannelDiscovery', () => {
     await waitFor(() => {
       expect(mockAddChannel).toHaveBeenCalledWith('UC123', 'Tecnologia');
       expect(mockToast.success).toHaveBeenCalled();
-    });
-  });
-
-  it('switches to Modelar Canal tab', async () => {
-    mockGetRecommendations.mockResolvedValue([mockChannelResult]);
-
-    render(<ChannelDiscovery />, { wrapper });
-
-    await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
-
-    fireEvent.click(screen.getByRole('button', { name: /Modelar Canal/ }));
-
-    await waitFor(() => {
-      // Tab content: upgrade CTA (when no plan) or form with URL label
-      expect(
-        screen.getByText(/Fazer upgrade para desbloquear|URL ou ID do canal/)
-      ).toBeInTheDocument();
     });
   });
 
@@ -537,113 +517,6 @@ describe('ChannelDiscovery', () => {
       fireEvent.click(screen.getByRole('button', { name: /Adicionar ao rastreador/i }));
       await waitFor(() => {
         expect(mockToast.error).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ description: expect.any(String) }));
-      });
-    });
-  });
-
-  describe('Modelar Canal tab (creator plan)', () => {
-    beforeEach(() => {
-      mockUseAuth.mockReturnValue({
-        ...defaultAuth,
-        user: { id: '1', email: 'a@b.com', role: 'user', subscription_plan: 'creator' },
-        isAuthenticated: true,
-      });
-    });
-
-    it('shows URL input and Gerar Raio-X button', async () => {
-      render(<ChannelDiscovery />, { wrapper });
-      await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
-      fireEvent.click(screen.getByText(/Modelar Canal/));
-      await waitFor(() => {
-        expect(screen.getByPlaceholderText(/youtube\.com\/@canal/)).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Gerar Raio-X' })).toBeInTheDocument();
-      });
-    });
-
-    it('shows toast when Gerar Raio-X clicked with empty URL', async () => {
-      render(<ChannelDiscovery />, { wrapper });
-      await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
-      fireEvent.click(screen.getByText(/Modelar Canal/));
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar Raio-X' })).toBeInTheDocument());
-      fireEvent.click(screen.getByRole('button', { name: 'Gerar Raio-X' }));
-      await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith(expect.stringMatching(/URL|ID do canal|Cole/)));
-    });
-
-    it('calls modelChannel and shows result on success', async () => {
-      const modelResponse = {
-        channel_id: 'UCxyz',
-        channel_title: 'Canal Modelo',
-        channel_thumbnail_url: 'https://thumb.jpg',
-        channel_subscriber_count: 100000,
-        channel_video_count: 200,
-        channel_view_count: 5000000,
-        total_videos_analyzed: 50,
-        trend: 'up' as const,
-        pillars: [{ topic_label: 'Tech', share: 0.5, pct_views: 50, avg_views: 10000, video_count: 5 }],
-        top_videos: [],
-        suggested_titles: [],
-      };
-      mockModelChannel.mockResolvedValue(modelResponse);
-      render(<ChannelDiscovery />, { wrapper });
-      await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
-      fireEvent.click(screen.getByText(/Modelar Canal/));
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar Raio-X' })).toBeInTheDocument());
-      const input = screen.getByPlaceholderText(/youtube\.com\/@canal/);
-      fireEvent.change(input, { target: { value: 'https://youtube.com/@canal' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Gerar Raio-X' }));
-      await waitFor(() => {
-        expect(mockModelChannel).toHaveBeenCalledWith('https://youtube.com/@canal');
-        expect(mockToast.success).toHaveBeenCalledWith(expect.stringMatching(/Raio-X|sucesso/));
-      });
-      await waitFor(() => expect(screen.getByText('Canal Modelo')).toBeInTheDocument());
-    });
-
-    it('shows modelError and toast when modelChannel rejects', async () => {
-      mockModelChannel.mockRejectedValue(new Error('Canal inválido'));
-      render(<ChannelDiscovery />, { wrapper });
-      await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
-      fireEvent.click(screen.getByText(/Modelar Canal/));
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar Raio-X' })).toBeInTheDocument());
-      const input = screen.getByPlaceholderText(/youtube\.com\/@canal/);
-      fireEvent.change(input, { target: { value: 'https://youtube.com/@x' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Gerar Raio-X' }));
-      await waitFor(() => {
-        expect(screen.getByText('Canal inválido')).toBeInTheDocument();
-        expect(mockToast.error).toHaveBeenCalledWith('Canal inválido');
-      });
-    });
-
-    it('calls modelChannelStrategy and shows success when result has pillars', async () => {
-      const modelResponse = {
-        channel_id: 'UCxyz',
-        channel_title: 'Canal Modelo',
-        channel_thumbnail_url: 'https://thumb.jpg',
-        channel_subscriber_count: 100000,
-        channel_video_count: 200,
-        channel_view_count: 5000000,
-        total_videos_analyzed: 50,
-        trend: 'stable' as const,
-        pillars: [{ topic_label: 'Tech', share: 0.5, pct_views: 50, avg_views: 10000, video_count: 5 }],
-        top_videos: [],
-        suggested_titles: [],
-      };
-      mockModelChannel.mockResolvedValue(modelResponse);
-      mockModelChannelStrategy.mockResolvedValue({
-        suggested_strategy_titles: ['Estratégia A', 'Estratégia B', 'Estratégia C'],
-      });
-      render(<ChannelDiscovery />, { wrapper });
-      await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
-      fireEvent.click(screen.getByText(/Modelar Canal/));
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar Raio-X' })).toBeInTheDocument());
-      const input = screen.getByPlaceholderText(/youtube\.com\/@canal/);
-      fireEvent.change(input, { target: { value: 'https://youtube.com/@canal' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Gerar Raio-X' }));
-      await waitFor(() => expect(screen.getByText('Canal Modelo')).toBeInTheDocument());
-      const strategyBtn = screen.getByRole('button', { name: /gerar estratégias/i });
-      fireEvent.click(strategyBtn);
-      await waitFor(() => {
-        expect(mockModelChannelStrategy).toHaveBeenCalled();
-        expect(mockToast.success).toHaveBeenCalledWith(expect.stringMatching(/ideias|estratégia/));
       });
     });
   });
