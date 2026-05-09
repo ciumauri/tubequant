@@ -1933,6 +1933,57 @@ def generate_plan_day_scripts(
     while len(existing_videos) < 3:
         existing_videos.append({})
 
+    # PicoClaw: se há vídeo de referência (id), exigimos beats estruturados com tempo exato.
+    retention_payload: dict | None = None
+    if ref_id:
+        from app.services.picoclaw_retention_service import (
+            fetch_retention_beats_via_picoclaw,
+            resolve_retention_byok,
+        )
+
+        byok_trip = resolve_retention_byok(
+            db,
+            str(current_user.id),
+            preferred_llm_config_id=preferred_llm,
+        )
+        if not byok_trip:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={
+                    "error": "picoclaw_retention_required",
+                    "reason": "picoclaw_byok_required",
+                    "message": (
+                        "Configure pelo menos uma chave BYOK (OpenAI, Google Gemini, Groq ou Anthropic) "
+                        "em Configurações — o PicoClaw usa a mesma fila que o roteiro para chamar o LLM no vídeo de referência. "
+                        "RunPod da plataforma não substitui este passo."
+                    ),
+                },
+            )
+        _bp, _bkey, _bmodel = byok_trip
+        r = fetch_retention_beats_via_picoclaw(
+            ref_id.strip(),
+            locale_hint=llm_language,
+            byok_provider=_bp,
+            byok_api_key=_bkey,
+            byok_model=_bmodel,
+        )
+        if not r.ok:
+            logger.warning(
+                "PicoClaw retention failed: reason=%s | message=%s",
+                r.reason,
+                (r.message or "")[:2500],
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={
+                    "error": "picoclaw_retention_required",
+                    "reason": r.reason,
+                    "message": r.message
+                    or "PicoClaw não retornou JSON de beats de retenção com tempos exatos; não é possível gerar roteiro modelado.",
+                },
+            )
+        retention_payload = r.payload if isinstance(r.payload, dict) else None
+
     for i in target_indices:
         idea = ideas[i]
         idea_title = idea.get("title") or idea.get("title_idea") or f"Ideia {i + 1}"
@@ -1952,6 +2003,7 @@ def generate_plan_day_scripts(
             style="educational",
             language=llm_language,
             reference_video_title=ref_title,
+            reference_retention_beats=retention_payload,
             hook_style=hook_style_m,
             max_words=max_words_m,
             subscription_plan=str(current_user.subscription_plan or ""),

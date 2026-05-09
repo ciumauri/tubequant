@@ -14,6 +14,9 @@ build/
 # TypeScript incremental (gerado localmente; não versionar)
 *.tsbuildinfo
 
+# PicoClaw (Docker): dados e credenciais locais do agente
+picoclaw_data/
+
 # Environment variables
 .env
 .env.local

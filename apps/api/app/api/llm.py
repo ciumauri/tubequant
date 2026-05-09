@@ -3852,6 +3852,7 @@ def generate_script_impl(
     provider: Optional[str] = None,
     model: Optional[str] = None,
     reference_video_title: Optional[str] = None,
+    reference_retention_beats: Optional[dict[str, Any]] = None,
     hook_style: Optional[str] = None,
     max_words: Optional[int] = None,
     *,
@@ -3898,6 +3899,36 @@ def generate_script_impl(
         subniche=subniche,
         output_language_display_en=_out_display,
     )
+    retention_block = ""
+    if reference_retention_beats and isinstance(reference_retention_beats, dict):
+        try:
+            beats = reference_retention_beats.get("beats")
+            if isinstance(beats, list) and beats:
+                # Mantém compacto: o LLM precisa de tempos e intenção, não do transcript.
+                lines = []
+                for b in beats[:24]:
+                    if not isinstance(b, dict):
+                        continue
+                    s = b.get("start")
+                    e = b.get("end")
+                    label = (b.get("label") or "").strip()
+                    notes = (b.get("notes") or b.get("summary") or "").strip()
+                    if s is None or e is None:
+                        continue
+                    ln = f"- {s}–{e}"
+                    if label:
+                        ln += f" [{label}]"
+                    if notes:
+                        ln += f" — {notes}"
+                    lines.append(ln)
+                if lines:
+                    retention_block = (
+                        "\n\nDADOS DE RETENÇÃO (PicoClaw; beats com tempos exatos):\n"
+                        + "\n".join(lines)
+                        + "\n\nRegra: modele a ESPINHA DORSAL seguindo estes beats (timing + viradas)."
+                    )
+        except Exception:
+            retention_block = ""
     hook_template = HOOK_TEMPLATES.get(hook_style or "beneficio", "")
 
     list_count = 0
@@ -3928,6 +3959,7 @@ def generate_script_impl(
         f"{language_instruction}\n\n"
         f"{RETENTION_COPYWRITER_RULES}\n"
         + (f"{modeling_block}\n" if modeling_block else "")
+        + (f"{retention_block}\n" if retention_block else "")
         + f"{word_limit_instruction}"
         + professional_extra
         + f"ESTILO DE GANCHO: {hook_style or 'beneficio'}. Template: {hook_template}\n"
