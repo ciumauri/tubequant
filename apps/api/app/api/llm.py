@@ -4040,6 +4040,13 @@ def generate_script_impl(
     raw_script = _dedupe_and_clean_marked_script(
         _normalize_script_text_for_markers(normalize_typo_marked_script_markers(raw_first))
     )
+    # Se o modelo ignorar os marcadores (caso comum em pedidos longos), normalizamos aqui
+    # antes da heurística de completude. Deixar isto para o starter embrulhava só o gancho
+    # em [GANCHO] e criava [DESENVOLVIMENTO]/[CONTEÚDO PRINCIPAL]/[FECHAMENTO] vazios
+    # sem acionar retry.
+    if raw_script and not _has_all_modeled_markers(raw_script):
+        hook_guess, script_guess = _parse_hook_and_script(raw_script)
+        raw_script = ensure_modeled_script_markers(script_guess or raw_script, hook_guess)
     script_completion_retries = 0
     max_completion_rounds = 2
     for _completion_round in range(max_completion_rounds):

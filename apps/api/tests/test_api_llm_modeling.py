@@ -31,7 +31,8 @@ def client():
     mock_db = Mock()
     app.dependency_overrides[get_current_user] = lambda: mock_user
     app.dependency_overrides[get_db] = lambda: mock_db
-    yield TestClient(app)
+    with patch("app.api.script_locale_access.resolve_and_check_script_locale", return_value="pt-BR"):
+        yield TestClient(app)
     app.dependency_overrides.clear()
 
 
@@ -96,6 +97,48 @@ class TestGenerateScriptMonolithic:
         assert resp.status_code == status.HTTP_200_OK, f"Falhou para hook_style={hook_style}"
         prompt = mock_llm_service.generate_content.call_args.kwargs["prompt"]
         assert hook_style in prompt or "GANCHO" in prompt
+
+    def test_generate_script_longo_com_texto_sem_marcadores_dispara_completion(self):
+        """Regressão: com max_words alto, Gemini às vezes devolve só o gancho em texto
+        puro. O pipeline precisa normalizar para marcadores antes de validar completude,
+        senão o starter cria secções vazias com `script_completion_retries=0`."""
+        first = (
+            "Sadiyon tak, hume yahi sikhaya gaya ki bade badshah apni taqat se raj karte "
+            "the. Unki faujein, unke mahal, unka khauf. Par kya sach mein yahi tha unke "
+            "raj ka sabse bada raaz?"
+        )
+        body = " ".join(["conteudo"] * 220)
+        completed = (
+            "[GANCHO]\nGancho completo.\n\n"
+            f"[DESENVOLVIMENTO]\nContexto substancial com várias frases completas. {body}\n\n"
+            f"[CONTEÚDO PRINCIPAL]\nConteúdo principal substancial com detalhes, exemplos e viradas. {body}\n\n"
+            "[FECHAMENTO]\nFechamento completo com síntese e CTA."
+        )
+        service = MagicMock()
+        service.generate_content.side_effect = [_script_response(first), _script_response(completed)]
+        from app.api.llm import generate_script_impl
+
+        with (
+            patch("app.api.llm.get_llm_service", return_value=service),
+            patch("app.api.script_locale_access.resolve_and_check_script_locale", return_value="pt-BR"),
+        ):
+            data = generate_script_impl(
+                db=MagicMock(),
+                user_id="user-1",
+                niche="história",
+                subniche="religião",
+                topic="Tema",
+                language="pt-BR",
+                max_words=2000,
+                reference_video_title="Allah Ne Firaun Ko Kaise Tabah Kiya?",
+            )
+
+        assert data["metadata"]["script_completion_retries"] >= 1
+        assert service.generate_content.call_count >= 2
+        script = data["script"]
+        assert "[DESENVOLVIMENTO]\nContexto substancial" in script
+        assert "[CONTEÚDO PRINCIPAL]\nConteúdo principal" in script
+        assert "[FECHAMENTO]\nFechamento completo" in script
 
     def test_generate_script_sem_auth_retorna_401(self, client):
         app.dependency_overrides.clear()
