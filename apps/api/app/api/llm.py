@@ -3852,6 +3852,7 @@ def generate_script_impl(
     provider: Optional[str] = None,
     model: Optional[str] = None,
     reference_video_title: Optional[str] = None,
+    reference_retention_beats: Optional[dict[str, Any]] = None,
     hook_style: Optional[str] = None,
     max_words: Optional[int] = None,
     *,
@@ -3898,6 +3899,36 @@ def generate_script_impl(
         subniche=subniche,
         output_language_display_en=_out_display,
     )
+    retention_block = ""
+    if reference_retention_beats and isinstance(reference_retention_beats, dict):
+        try:
+            beats = reference_retention_beats.get("beats")
+            if isinstance(beats, list) and beats:
+                # Mantém compacto: o LLM precisa de tempos e intenção, não do transcript.
+                lines = []
+                for b in beats[:24]:
+                    if not isinstance(b, dict):
+                        continue
+                    s = b.get("start")
+                    e = b.get("end")
+                    label = (b.get("label") or "").strip()
+                    notes = (b.get("notes") or b.get("summary") or "").strip()
+                    if s is None or e is None:
+                        continue
+                    ln = f"- {s}–{e}"
+                    if label:
+                        ln += f" [{label}]"
+                    if notes:
+                        ln += f" — {notes}"
+                    lines.append(ln)
+                if lines:
+                    retention_block = (
+                        "\n\nDADOS DE RETENÇÃO (PicoClaw; beats com tempos exatos):\n"
+                        + "\n".join(lines)
+                        + "\n\nRegra: modele a ESPINHA DORSAL seguindo estes beats (timing + viradas)."
+                    )
+        except Exception:
+            retention_block = ""
     hook_template = HOOK_TEMPLATES.get(hook_style or "beneficio", "")
 
     list_count = 0
@@ -3928,6 +3959,7 @@ def generate_script_impl(
         f"{language_instruction}\n\n"
         f"{RETENTION_COPYWRITER_RULES}\n"
         + (f"{modeling_block}\n" if modeling_block else "")
+        + (f"{retention_block}\n" if retention_block else "")
         + f"{word_limit_instruction}"
         + professional_extra
         + f"ESTILO DE GANCHO: {hook_style or 'beneficio'}. Template: {hook_template}\n"
@@ -4008,6 +4040,13 @@ def generate_script_impl(
     raw_script = _dedupe_and_clean_marked_script(
         _normalize_script_text_for_markers(normalize_typo_marked_script_markers(raw_first))
     )
+    # Se o modelo ignorar os marcadores (caso comum em pedidos longos), normalizamos aqui
+    # antes da heurística de completude. Deixar isto para o starter embrulhava só o gancho
+    # em [GANCHO] e criava [DESENVOLVIMENTO]/[CONTEÚDO PRINCIPAL]/[FECHAMENTO] vazios
+    # sem acionar retry.
+    if raw_script and not _has_all_modeled_markers(raw_script):
+        hook_guess, script_guess = _parse_hook_and_script(raw_script)
+        raw_script = ensure_modeled_script_markers(script_guess or raw_script, hook_guess)
     script_completion_retries = 0
     max_completion_rounds = 2
     for _completion_round in range(max_completion_rounds):

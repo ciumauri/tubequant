@@ -1,0 +1,39 @@
+---
+description: PicoClaw no Docker — integração com a API, falhas típicas e config
+alwaysApply: true
+---
+
+# PicoClaw (TubeQuant)
+
+## Arquitetura
+
+- Compose overlay: `docker-compose.picoclaw.yml` (perfil `picoclaw`). Gateway: **`tubequant-picoclaw-gateway`**, volume **`./picoclaw_data` → `/root/.picoclaw`**, porto no host **`18790`** (override: `PICOCLAW_HOST_PORT`).
+- Health no browser no host: **`gateway.host` deve ser `0.0.0.0`** em `config.json` — só `localhost` dentro do container não aceita tráfego da bridge Docker após `-p 18790:18790`.
+- A **API** invoca `picoclaw agent` via **`docker exec -i <container>`** quando `PICOCLAW_DOCKER_CONTAINER` está definido (cliente Docker na imagem + socket montado + `DOCKER_GID` no host).
+- **BYOK (overlay automático):** na retenção PicoClaw, a API usa a mesma fila que o roteiro (`llm_config_id` preferido ou ordem BYOK). Sem BYOK compatível → `picoclaw_byok_required`. Para suportar **qualquer modelo BYOK sem editar o `picoclaw_data/config.json` partilhado**, a API faz dois `docker exec`: (1) `cat /root/.picoclaw/config.json` para herdar a config real do gateway (`_read_picoclaw_base_config`), e (2) `sh -lc` que escreve `config.json` modificado (`_picoclaw_inject_byok_into_config`: entry `byok-active` à frente do `model_list` + `agents.defaults.model_name="byok-active"`) e `.security.yml` (`model_list.byok-active.api_keys: [<chave>]`) numa pasta tmp dentro do container, exporta `PICOCLAW_CONFIG` e corre `picoclaw agent --no-color --model byok-active`. `trap cleanup EXIT` apaga a pasta. `--model` é sempre `byok-active`, nunca o id real.
+- **Tools herdadas obrigatoriamente:** o overlay tem de manter `tools.*` do config base (`exec`, `skills`, `web`, `web_fetch`, etc.). Se o overlay for gerado sem ler o base (modo degradado / testes), o agente cai em `Tool not found tool=shell` e responde com desculpa em idioma errado, terminando em `picoclaw_no_json`.
+- **Transcript primeiro, agente depois:** o PicoClaw stock **não consegue analisar vídeos** (sem tool de download/transcrição). A API obtém o transcript do YouTube via `fetch_youtube_transcript_segments` *antes* de invocar o agente e injecta-o no prompt em formato `mm:ss-mm:ss text` (limitado a 240 segmentos / 14000 chars). O prompt instrui explicitamente: **«Não use ferramentas externas, apenas o transcript abaixo.»** Sem transcript → resposta cedo `picoclaw_transcript_unavailable` (HTTP 503), sem invocar o agente. Sintoma do bug antigo: agente Gemini desistia inventando que precisava de uma tool `summarize` e respondia em hindi com banner ASCII (`picoclaw_no_json`).
+- **Idioma do transcript é livre:** `fetch_youtube_transcript_segments` aceita qualquer idioma disponível (pt > en > es > qualquer outro, manual > auto-gerado). O agente recebe instrução explícita no prompt para traduzir labels/notes para `pt-BR` mantendo os tempos. **Não filtres por idioma específico** — vídeos com auto-gerado em hindi/japonês/etc passam a funcionar; LLMs modernos (Gemini Flash, GPT-4o, Claude, Groq) leem qualquer idioma sem perda. Restringir a `pt/en/es` produzia falsos `picoclaw_transcript_unavailable`.
+- **Nomes de modelo:** com o overlay BYOK acima, o `--model` enviado é sempre `byok-active` e não depende do `model_list` partilhado. O catálogo `picoclaw_data/config.json` continua útil para chamadas **sem** BYOK ou para o gateway interativo. Se aparecer `picoclaw_model_not_in_gateway` no fluxo BYOK significa que o overlay não foi gerado (BYOK ausente, ou caminho non-Docker activado).
+- **Formato `model:` em `model_list` (litellm router):** o campo `model` **tem de ter prefixo do provider** para o roteador autenticar o pedido. Sem prefixo, o pedido sai sem chave e o upstream devolve 403 “Method doesn't allow unregistered callers” (Gemini) ou similar. Exemplos: `gemini/gemini-2.0-flash`, `openai/gpt-5.4`, `anthropic/claude-sonnet-4.6`, `groq/llama-3.3-70b-versatile`. Apenas o `model_name` continua livre (é o que a API envia em `--model`).
+- **Handler `openai/` para Groq:** o handler nativo `groq/` despoja agressivamente prefixos `groq/` do id (envia só `compound` ao upstream em vez de `groq/compound`, dando 404 `The model 'compound' does not exist`). Por isso a entry BYOK Groq usa `model: "openai/<id_real>"` + `api_base: "https://api.groq.com/openai/v1"` — o handler `openai/` apenas remove o primeiro segmento, preservando `groq/compound`, `openai/gpt-oss-120b`, `llama-3.3-70b-versatile`, etc. Os outros providers BYOK usam o handler nativo (`gemini/`, `openai/`, `anthropic/`).
+- Lógica Python: `apps/api/app/services/picoclaw_retention_service.py`. Geração de roteiros com vídeo de referência: `apps/api/app/api/starter.py` (exige JSON de beats; sem fallback genérico).
+
+## Erro do gateway (crash loop)
+
+- Log típico: **`model "" not found in model_list`** (ou “not found in model_list or providers”).
+- **Causa:** em **`picoclaw_data/config.json`**, o modelo por defeito está **vazio** ou **não existe** na `model_list` / providers configurados.
+- **Correção:** editar `config.json` (modelo + providers/API keys alinhados à doc oficial), depois `docker compose … up -d picoclaw-gateway` e validar `docker logs tubequant-picoclaw-gateway` sem esse erro.
+
+## Respostas HTTP 503 no fluxo de retenção
+
+- `picoclaw_container_stopped` / “cannot exec in a stopped container”: gateway **parado** ou a reiniciar — corrigir config acima ou subir o serviço.
+- `picoclaw_model_not_configured`: output do CLI com modelo vazio / `model_list` — mesmo que crash loop.
+- `picoclaw_provider_auth_failed` / HTTP **401** (“Authentication Fails”, “governor”): API key ou segredo do **provider LLM** errado/ausente no PicoClaw (`picoclaw_data`, secrets por modelo).
+- `picoclaw_provider_forbidden` / HTTP **403** (“Method doesn't allow unregistered callers” — Gemini): o pedido sai **sem chave**. Causa típica: `model:` na entry do `model_list` **sem prefixo provider** (`gemini/…`, `openai/…`, etc.). Corrigir o `config.json` e reiniciar `picoclaw-gateway`. Outras causas: chave restringida (IP/referer) ou “Generative Language API” não ativada no projeto Google Cloud da chave.
+- `picoclaw_no_json`: gateway pode estar a responder sem JSON válido; após gateway saudável, reavaliar prompt/output.
+- A `message` da resposta inclui um trecho `Trecho: Status: NNN  Body: …` com o body real do upstream (4xx/5xx) — usar isso como primeira pista antes de abrir `docker logs`.
+
+## Referência
+
+- Documentação imagem: https://docs.picoclaw.io/docs/docker/

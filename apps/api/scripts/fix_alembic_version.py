@@ -17,6 +17,13 @@ RENAMES: dict[str, str] = {
     # Se o DB só tinha esta revisão aplicada (tabela outlier_patterns já existe), avançar para a próxima
     # revisão linear que ainda existe no código.
     "032_add_outlier_patterns_table": "032_thumbnail_history",
+    # OpenClaw removido do repo; head atual é 053_script_locale_widen.
+    "054_openclaw_observations": "053_script_locale_widen",
+}
+
+# Após renomear estas revisões, remover tabela órfã (se existir).
+_DROP_TABLE_AFTER_RENAME: dict[str, str] = {
+    "054_openclaw_observations": "openclaw_observations",
 }
 
 
@@ -41,6 +48,13 @@ def main() -> int:
                         f"[fix_alembic_version] alembic_version atualizado: {old!r} -> {new!r}",
                         file=sys.stderr,
                     )
+                    tbl = _DROP_TABLE_AFTER_RENAME.get(old)
+                    if tbl:
+                        conn.execute(text(f'DROP TABLE IF EXISTS "{tbl}" CASCADE'))
+                        print(
+                            f"[fix_alembic_version] removida tabela órfã (se existia): {tbl!r}",
+                            file=sys.stderr,
+                        )
     except OSError as e:
         print(f"[fix_alembic_version] ignorado (DB indisponível): {e}", file=sys.stderr)
         return 0

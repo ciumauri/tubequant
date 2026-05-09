@@ -48,6 +48,10 @@ RUN python -c "import whisper; whisper.load_model('base')" || echo "Whisper serÃ
 RUN groupadd --gid ${APP_GID} tubequant \
     && useradd --uid ${APP_UID} --gid ${APP_GID} --no-log-init --home-dir /app --shell /usr/sbin/nologin tubequant
 
+# Cliente Docker (sem daemon): `PICOCLAW_DOCKER_CONTAINER` â†’ `docker exec` no container PicoClaw (ver docker-compose.picoclaw.yml).
+COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
+RUN chmod 755 /usr/local/bin/docker
+
 COPY . .
 RUN chmod +x scripts/meta_ai_worker_entrypoint.sh
 RUN chown -R tubequant:tubequant /app /opt/ms-playwright
