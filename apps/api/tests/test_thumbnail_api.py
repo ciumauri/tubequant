@@ -96,6 +96,38 @@ def test_thumbnails_generate_passes_script(mock_llm, client: TestClient):
 
 
 @patch("app.services.thumbnail_ideas_llm.generate_thumbnail_ideas_with_llm")
+def test_thumbnails_generate_passes_language_hi(mock_llm, client: TestClient):
+    mock_llm.return_value = [MOCK_THUMB]
+    response = client.post(
+        "/api/thumbnails/generate",
+        json={
+            "video_title": "Bharat Ki Woh Gupt Sabhyatayein",
+            "variations": 1,
+            "language": "hi-IN",
+            "script_sample": "Yeh video Bharat ki gupt sabhyataon par hai.",
+        },
+    )
+    assert response.status_code == 200
+    assert mock_llm.call_args.kwargs.get("lang") == "hi"
+
+
+@patch("app.services.thumbnail_ideas_llm.generate_thumbnail_ideas_with_llm")
+def test_thumbnails_generate_infers_hi_from_romanized_title(mock_llm, client: TestClient):
+    """Sem `language`, título/roteiro em Hinglish deve mapear para lang=hi (overlays não ficam presos em en)."""
+    mock_llm.return_value = [MOCK_THUMB]
+    response = client.post(
+        "/api/thumbnails/generate",
+        json={
+            "video_title": "Bharat Ki Woh Gupt Sabhyatayein Jo Raaton Raat Gayab Ho Gayi",
+            "variations": 1,
+            "script_sample": "Short sample with ki and hai.",
+        },
+    )
+    assert response.status_code == 200
+    assert mock_llm.call_args.kwargs.get("lang") == "hi"
+
+
+@patch("app.services.thumbnail_ideas_llm.generate_thumbnail_ideas_with_llm")
 def test_thumbnails_generate_passes_language_fr(mock_llm, client: TestClient):
     mock_llm.return_value = [MOCK_THUMB]
     response = client.post(

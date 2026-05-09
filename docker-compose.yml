@@ -1,3 +1,6 @@
+# PicoClaw (opcional): docker compose -f docker-compose.yml -f docker-compose.picoclaw.yml --profile picoclaw up -d
+# Ver docker-compose.picoclaw.yml e https://docs.picoclaw.io/docs/docker/
+#
 # Build da imagem API: APP_UID/APP_GID alinhados ao host (make dev define HOST_UID/HOST_GID)
 # para bind mounts sem ficheiros só root no Nautilus.
 x-tubequant-api-build: &tubequant_api_build
@@ -350,8 +353,25 @@ services:
     restart: unless-stopped
     mem_limit: ${STOCK_VIDEO_WORKER_MEM_LIMIT:-2048m}
 
+  # PicoClaw (imagem oficial) — gateway long-running; a API pode invocar `picoclaw agent` via docker exec.
+  # Ver https://docs.picoclaw.io/docs/docker/ e ficheiro docker-compose.picoclaw.yml (socket + env).
+  # Primeira subida pode terminar após onboarding; configure config.json e reinicie.
+  picoclaw-gateway:
+    image: docker.io/sipeed/picoclaw:latest
+    container_name: tubequant-picoclaw-gateway
+    profiles:
+      - picoclaw
+    restart: unless-stopped
+    volumes:
+      - picoclaw_data:/root/.picoclaw
+    networks:
+      - tubequant-network
+    mem_limit: ${PICOCLAW_MEM_LIMIT:-768m}
+
 volumes:
   postgres_data:
+    driver: local
+  picoclaw_data:
     driver: local
 
 networks:

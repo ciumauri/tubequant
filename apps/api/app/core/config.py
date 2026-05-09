@@ -25,6 +25,14 @@ class Settings(BaseSettings):
     #    https://developers.google.com/youtube/reporting/v1/reference/rest
     youtube_api_key: str = ""  # Data API v3 (quota: 10k units/day)
 
+    # PicoClaw (agente local, "bare metal")
+    # Por defeito, invocamos `picoclaw` via subprocesso (sem "mock"). Se não existir, falha com 503 no Meu Lançamento.
+    picoclaw_bin: str = "picoclaw"  # override: PICOCLAW_BIN
+    picoclaw_config_path: str = ""  # opcional; override: PICOCLAW_CONFIG
+    # Se definido, a API chama `docker exec -i <container> picoclaw agent ...` (imagem oficial no Compose).
+    picoclaw_docker_container: str = ""  # PICOCLAW_DOCKER_CONTAINER, ex.: tubequant-picoclaw-gateway
+    picoclaw_docker_bin: str = "docker"  # PICOCLAW_DOCKER_BIN
+
     # Redis (Celery broker, lock para scrapers)
     redis_url: str = "redis://localhost:6379/0"
     enable_redis: bool = True  # Se False, usa Postgres advisory lock para scrapers

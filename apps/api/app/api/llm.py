@@ -827,7 +827,29 @@ def generate_video_ideas_impl(
     reference_video_title: título do vídeo Outlier para modelagem estrutural das ideias.
     """
     llm_service = get_llm_service(db)
+    lang_l = (language or "").strip().lower()
+    wants_romanized = (
+        lang_l.startswith("hi")
+        or lang_l.startswith("hindi")
+        or lang_l.startswith("ur")
+        or lang_l.startswith("urdu")
+        or lang_l.startswith("ja")
+        or lang_l.startswith("japanese")
+        or lang_l.startswith("zh")
+        or lang_l.startswith("chinese")
+        or lang_l.startswith("ko")
+        or lang_l.startswith("korean")
+    )
+    forbidden_script_re = re.compile(
+        r"[\u0900-\u097F\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u3040-\u309F\u30A0-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]"
+    )
     language_instruction = build_script_language_instruction(language)
+    if wants_romanized:
+        language_instruction += (
+            "\n\nREGRA CRÍTICA (SEM EXCEÇÃO): gere as IDEIAS usando SOMENTE caracteres LATINOS (romanização). "
+            "PROIBIDO qualquer escrita nativa (Devanagari, árabe/urdu, japonês, chinês, coreano). "
+            "Escreva foneticamente no alfabeto latino (ex.: Romaji / Pinyin / romanized Urdu / Hinglish)."
+        )
     day_context = ""
     if day_number is not None and 9 <= day_number <= 18:
         day_context = f"\nEste bloco é para o Dia {day_number - 8} de 10 da sequência de vídeos."
@@ -878,6 +900,23 @@ def generate_video_ideas_impl(
         model=model,
     )
     content = result["content"]
+    if wants_romanized and forbidden_script_re.search(content or ""):
+        prompt_retry = (
+            prompt
+            + "\n\nFINAL WARNING: OUTPUT MUST BE LATIN CHARACTERS ONLY (romanization). "
+            + "DO NOT OUTPUT ANY DEVANAGARI/ARABIC/CJK/HANGUL CHARACTERS. "
+            + "Spell phonetically in Latin.\n"
+        )
+        result = llm_service.generate_content(
+            user_id=user_id,
+            prompt=prompt_retry,
+            request_type="idea_generation",
+            max_tokens=1500,
+            temperature=0.65,
+            provider=provider,
+            model=model,
+        )
+        content = result["content"]
     ideas = _parse_ideas_from_content(content, niche, subniche, count)
     return {
         "ideas": ideas,
@@ -3813,6 +3852,7 @@ def generate_script_impl(
     provider: Optional[str] = None,
     model: Optional[str] = None,
     reference_video_title: Optional[str] = None,
+    reference_retention_beats: Optional[dict[str, Any]] = None,
     hook_style: Optional[str] = None,
     max_words: Optional[int] = None,
     *,
@@ -3859,6 +3899,36 @@ def generate_script_impl(
         subniche=subniche,
         output_language_display_en=_out_display,
     )
+    retention_block = ""
+    if reference_retention_beats and isinstance(reference_retention_beats, dict):
+        try:
+            beats = reference_retention_beats.get("beats")
+            if isinstance(beats, list) and beats:
+                # Mantém compacto: o LLM precisa de tempos e intenção, não do transcript.
+                lines = []
+                for b in beats[:24]:
+                    if not isinstance(b, dict):
+                        continue
+                    s = b.get("start")
+                    e = b.get("end")
+                    label = (b.get("label") or "").strip()
+                    notes = (b.get("notes") or b.get("summary") or "").strip()
+                    if s is None or e is None:
+                        continue
+                    ln = f"- {s}–{e}"
+                    if label:
+                        ln += f" [{label}]"
+                    if notes:
+                        ln += f" — {notes}"
+                    lines.append(ln)
+                if lines:
+                    retention_block = (
+                        "\n\nDADOS DE RETENÇÃO (PicoClaw; beats com tempos exatos):\n"
+                        + "\n".join(lines)
+                        + "\n\nRegra: modele a ESPINHA DORSAL seguindo estes beats (timing + viradas)."
+                    )
+        except Exception:
+            retention_block = ""
     hook_template = HOOK_TEMPLATES.get(hook_style or "beneficio", "")
 
     list_count = 0
@@ -3889,6 +3959,7 @@ def generate_script_impl(
         f"{language_instruction}\n\n"
         f"{RETENTION_COPYWRITER_RULES}\n"
         + (f"{modeling_block}\n" if modeling_block else "")
+        + (f"{retention_block}\n" if retention_block else "")
         + f"{word_limit_instruction}"
         + professional_extra
         + f"ESTILO DE GANCHO: {hook_style or 'beneficio'}. Template: {hook_template}\n"
@@ -3966,7 +4037,16 @@ def generate_script_impl(
         )
         raw_first = (result.get("content") or "").strip()
 
-    raw_script = _normalize_script_text_for_markers(normalize_typo_marked_script_markers(raw_first))
+    raw_script = _dedupe_and_clean_marked_script(
+        _normalize_script_text_for_markers(normalize_typo_marked_script_markers(raw_first))
+    )
+    # Se o modelo ignorar os marcadores (caso comum em pedidos longos), normalizamos aqui
+    # antes da heurística de completude. Deixar isto para o starter embrulhava só o gancho
+    # em [GANCHO] e criava [DESENVOLVIMENTO]/[CONTEÚDO PRINCIPAL]/[FECHAMENTO] vazios
+    # sem acionar retry.
+    if raw_script and not _has_all_modeled_markers(raw_script):
+        hook_guess, script_guess = _parse_hook_and_script(raw_script)
+        raw_script = ensure_modeled_script_markers(script_guess or raw_script, hook_guess)
     script_completion_retries = 0
     max_completion_rounds = 2
     for _completion_round in range(max_completion_rounds):
@@ -4020,7 +4100,7 @@ def generate_script_impl(
                 # Ignore this completion output; keep current raw_script.
                 continue
             if raw2:
-                raw_script = _merge_marked_sections_from_completion(raw_script, raw2)
+                raw_script = _dedupe_and_clean_marked_script(_merge_marked_sections_from_completion(raw_script, raw2))
                 script_completion_retries += 1
                 result["tokens_used"] = int(result.get("tokens_used") or 0) + int(
                     result2.get("tokens_used") or 0
@@ -4070,11 +4150,13 @@ def generate_script_impl(
                     use_platform_runpod=bool(use_platform_runpod),
                     allow_platform_runpod=allow_rp,
                 )
-                raw_solo = _normalize_script_text_for_markers(
-                    normalize_typo_marked_script_markers((result_solo.get("content") or "").strip())
+                raw_solo = _dedupe_and_clean_marked_script(
+                    _normalize_script_text_for_markers(
+                        normalize_typo_marked_script_markers((result_solo.get("content") or "").strip())
+                    )
                 )
                 if raw_solo:
-                    raw_script = _merge_marked_sections_from_completion(raw_script, raw_solo)
+                    raw_script = _dedupe_and_clean_marked_script(_merge_marked_sections_from_completion(raw_script, raw_solo))
                     script_completion_retries += 1
                     result["tokens_used"] = int(result.get("tokens_used") or 0) + int(
                         result_solo.get("tokens_used") or 0
@@ -4253,6 +4335,32 @@ def normalize_typo_marked_script_markers(text: str) -> str:
     while _dup_fe.search(t):
         t = _dup_fe.sub("\n[FECHAMENTO]", t)
     return t
+
+
+def _dedupe_and_clean_marked_script(text: str) -> str:
+    """
+    Remove duplicações comuns de marcadores e linhas soltas de marcador dentro do corpo.
+    Ex.: "[DESENVOLVIMENTO]\\n[DESENVOLVIMENTO]\\n" ou corpo começando com o mesmo marcador novamente.
+    """
+    t = (text or "").strip()
+    if not t:
+        return t
+
+    markers = ("GANCHO", "DESENVOLVIMENTO", "CONTEÚDO PRINCIPAL", "CONTEUDO PRINCIPAL", "FECHAMENTO")
+    # 1) Colapsa repetições consecutivas do MESMO marcador
+    for mk in markers:
+        rx = re.compile(rf"(\n\s*\[{re.escape(mk)}\]\s*\n)+", re.I)
+        # garante pelo menos um \n antes (evita quebrar início de string)
+        t = rx.sub(lambda m: "\n[" + mk + "]\n", "\n" + t).lstrip("\n")
+
+    # 2) Remove uma linha de marcador solta logo após abrir a seção
+    #    Ex.: [DESENVOLVIMENTO]\n[DESENVOLVIMENTO]\nTexto...
+    for mk in markers:
+        rx2 = re.compile(rf"(\[{re.escape(mk)}\]\s*\n)\s*\[{re.escape(mk)}\]\s*\n", re.I)
+        while rx2.search(t):
+            t = rx2.sub(r"\1", t)
+
+    return t.strip()
 
 
 def _gancho_body_looks_truncated(body: str) -> bool:

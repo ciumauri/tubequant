@@ -1,5 +1,7 @@
 node_modules
 .next
+# Volume PicoClaw no host (ficheiros root impedem o daemon de ler o contexto de build)
+picoclaw_data
 .git
 .gitignore
 *.md

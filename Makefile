@@ -1,7 +1,10 @@
-.PHONY: help dev dev-up dev-down dev-logs dev-build dev-fresh prod prod-up prod-down prod-logs prod-build build clean logs shell-web shell-api migrate makemigrations install-deterministic meta-ai-playwright-install meta-ai-login
+.PHONY: help dev dev-up dev-down dev-logs dev-build dev-fresh dev-picoclaw dev-picoclaw-up dev-picoclaw-down dev-picoclaw-logs dev-picoclaw-build prod prod-up prod-down prod-logs prod-build prod-picoclaw prod-picoclaw-up prod-picoclaw-down prod-picoclaw-logs prod-picoclaw-build build clean logs shell-web shell-api migrate makemigrations install-deterministic meta-ai-playwright-install meta-ai-login
 
 # Variáveis (use `docker compose` v2; override: make DC="docker-compose" dev)
 DC ?= docker compose
+# PicoClaw (imagem oficial + docker exec na API): GID do grupo `docker` no host (Linux).
+# Ex.: getent group docker | cut -d: -f3  — necessário para a API ler /var/run/docker.sock
+DOCKER_GID ?= $(shell getent group docker 2>/dev/null | cut -d: -f3)
 # Sessão Meta (Playwright): correr na máquina com ambiente gráfico; abre Chromium ligado a ESTE terminal.
 META_AI_EXPORT_URL ?= https://www.meta.ai/create
 # Alinhado com ``default_meta_ai_playwright_storage_path`` (apps/api/meta_ai/meta_ai_session.json).
@@ -9,27 +12,30 @@ META_AI_EXPORT_FILE ?= meta_ai/meta_ai_session.json
 # META_AI_AUTO=1 → grava o JSON quando o campo de criação aparecer (sem precisar de ENTER no fim).
 META_AI_AUTO ?=
 # HOST_UID/HOST_GID: ficheiros criados nos bind mounts ficam com o teu utilizador (evita root no host).
-COMPOSE_DEV = HOST_UID=$(shell id -u) HOST_GID=$(shell id -g) $(DC) -f docker-compose.yml -f docker-compose.dev.yml
-COMPOSE_PROD = HOST_UID=$(shell id -u) HOST_GID=$(shell id -g) $(DC) -f docker-compose.tubequant.yml
+# PicoClaw: merge + perfil `picoclaw` em todos os `make dev` / `make prod` (ver docker-compose.picoclaw.yml).
+COMPOSE_DEV = DOCKER_GID=$(DOCKER_GID) COMPOSE_PROFILES=picoclaw HOST_UID=$(shell id -u) HOST_GID=$(shell id -g) $(DC) -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.picoclaw.yml
+COMPOSE_PROD = DOCKER_GID=$(DOCKER_GID) COMPOSE_PROFILES=picoclaw HOST_UID=$(shell id -u) HOST_GID=$(shell id -g) $(DC) -f docker-compose.tubequant.yml -f docker-compose.picoclaw.yml
 
 # Ajuda
 help:
 	@echo "Comandos disponíveis:"
 	@echo ""
 	@echo "Desenvolvimento:"
-	@echo "  make dev          - Inicia api, web, redis, video_worker e meta_ai_worker (dev)"
-	@echo "  make dev-up       - Sobe os containers em modo desenvolvimento"
+	@echo "  make dev          - Dev + PicoClaw (api, web, redis, workers, picoclaw-gateway)"
+	@echo "  make dev-up       - Sobe o stack dev (inclui PicoClaw)"
 	@echo "  make dev-down     - Para os containers em modo desenvolvimento"
 	@echo "  make dev-logs     - Mostra logs dos containers em desenvolvimento"
 	@echo "  make dev-build    - Faz build das imagens em modo desenvolvimento"
 	@echo "  make dev-fresh    - down + build sem cache + sobe com recriação (útil após mudar .env / deps)"
+	@echo "  (dev-picoclaw* são aliases dos targets dev* — PicoClaw já vem no dev)"
 	@echo ""
 	@echo "Produção:"
-	@echo "  make prod         - Inicia todos os serviços em modo produção"
+	@echo "  make prod         - Produção completa + PicoClaw (docker-compose.tubequant + picoclaw)"
 	@echo "  make prod-up      - Sobe os containers em modo produção"
 	@echo "  make prod-down    - Para os containers em modo produção"
 	@echo "  make prod-logs    - Mostra logs dos containers em produção"
 	@echo "  make prod-build   - Faz build das imagens em modo produção"
+	@echo "  (prod-picoclaw* são aliases dos targets prod*)"
 	@echo ""
 	@echo "Utilitários:"
 	@echo "  make build        - Builda todas as imagens"
@@ -45,13 +51,15 @@ help:
 
 # Desenvolvimento
 dev: dev-build dev-up
-	@echo "✅ Serviços iniciados em modo desenvolvimento"
+	@echo "✅ Serviços iniciados em modo desenvolvimento (+ PicoClaw)"
 	@echo "Web: http://localhost:3001"
 	@echo "API: http://localhost:8001"
+	@echo "PicoClaw: ./picoclaw_data → tubequant-picoclaw-gateway"
+	@if [ -z "$(DOCKER_GID)" ]; then echo "⚠️  DOCKER_GID vazio — a API precisa do socket Docker (grupo docker no host). Ver docker-compose.picoclaw.yml"; fi
 
 dev-up:
-	@mkdir -p generated_videos
-	@$(COMPOSE_DEV) up -d --force-recreate --remove-orphans api web redis video_worker meta_ai_worker
+	@mkdir -p generated_videos picoclaw_data
+	@$(COMPOSE_DEV) up -d --force-recreate --remove-orphans api web redis video_worker meta_ai_worker picoclaw-gateway
 	@echo "⏳ Aguardando serviços iniciarem..."
 	@sleep 3
 	@$(COMPOSE_DEV) ps
@@ -62,8 +70,9 @@ dev-down:
 
 # Recria imagens e containers (útil quando .env ou dependências não refletem com dev-up sozinho)
 dev-fresh: dev-down
+	@mkdir -p picoclaw_data
 	@$(COMPOSE_DEV) build --no-cache api web
-	@$(COMPOSE_DEV) up -d --force-recreate --remove-orphans api web redis video_worker meta_ai_worker
+	@$(COMPOSE_DEV) up -d --force-recreate --remove-orphans api web redis video_worker meta_ai_worker picoclaw-gateway
 	@echo "✅ Stack dev recriada (build --no-cache + up --force-recreate)"
 	@$(COMPOSE_DEV) ps
 
@@ -73,13 +82,23 @@ dev-logs:
 dev-build:
 	$(COMPOSE_DEV) build
 
+# Aliases (PicoClaw já está em make dev / COMPOSE_DEV)
+dev-picoclaw: dev
+dev-picoclaw-up: dev-up
+dev-picoclaw-down: dev-down
+dev-picoclaw-logs: dev-logs
+dev-picoclaw-build: dev-build
+
 # Produção
 prod: prod-build prod-up
-	@echo "✅ Serviços iniciados em modo produção"
+	@echo "✅ Serviços iniciados em modo produção (+ PicoClaw)"
 	@echo "Web: http://localhost:3001"
 	@echo "API: http://localhost:8001"
+	@echo "PicoClaw: ./picoclaw_data → tubequant-picoclaw-gateway"
+	@if [ -z "$(DOCKER_GID)" ]; then echo "⚠️  DOCKER_GID vazio — defina no .env ou no host (grupo docker). Ver docker-compose.picoclaw.yml"; fi
 
 prod-up:
+	@mkdir -p picoclaw_data
 	$(COMPOSE_PROD) up -d
 	@echo "⏳ Aguardando serviços iniciarem..."
 	@sleep 5
@@ -94,6 +113,13 @@ prod-logs:
 
 prod-build:
 	$(COMPOSE_PROD) build
+
+# Aliases (PicoClaw já está em make prod / COMPOSE_PROD)
+prod-picoclaw: prod
+prod-picoclaw-up: prod-up
+prod-picoclaw-down: prod-down
+prod-picoclaw-logs: prod-logs
+prod-picoclaw-build: prod-build
 
 # Utilitários
 build:
