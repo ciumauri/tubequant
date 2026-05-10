@@ -375,7 +375,7 @@ class OutlierFavoriteMetadata(BaseModel):
 
 
 class GenerateDayIdeasModeling(BaseModel):
-    """Corpo de POST …/generate-ideas: só referência + gancho (sem max_words — limite é só para roteiros)."""
+    """Corpo de POST …/generate-ideas: só referência + gancho."""
     model_config = ConfigDict(extra="ignore")
     reference_video_id: str | None = None
     reference_video_title: str | None = None
@@ -383,11 +383,15 @@ class GenerateDayIdeasModeling(BaseModel):
 
 
 class GenerateDayModelingContext(BaseModel):
-    """Contexto de modelagem para geração de roteiros por dia (inclui max_words)."""
+    """Contexto de modelagem para geração de roteiros por dia.
+
+    O comprimento do roteiro é calibrado automaticamente pelo PicoClaw a partir
+    dos beats de retenção do vídeo de referência (duração + ritmo). Não há mais
+    input de `max_words` — quem manda no tamanho final é o vídeo modelado.
+    """
     reference_video_id: str | None = None
     reference_video_title: str | None = None
     hook_style: str | None = None
-    max_words: int | None = None
     video_index: int | None = None
     llm_config_id: str | None = None
     use_platform_runpod: bool = False
@@ -1884,7 +1888,6 @@ def generate_plan_day_scripts(
         _parse_hook_and_script,
         ensure_modeled_script_markers,
         _extract_gancho_from_marked_script,
-        enforce_max_words_preserving_script_markers,
     )
     from app.models.user import subscription_allows_platform_script_runpod
     from app.services.video_runpod_integration_service import (
@@ -1895,7 +1898,6 @@ def generate_plan_day_scripts(
     ref_title = modeling.reference_video_title if modeling else None
     ref_id = modeling.reference_video_id if modeling else None
     hook_style_m = modeling.hook_style if modeling else None
-    max_words_m = modeling.max_words if modeling else None
 
     requested_video_index = modeling.video_index if modeling else None
     use_platform_rp = bool(modeling and modeling.use_platform_runpod)
@@ -1914,13 +1916,6 @@ def generate_plan_day_scripts(
                 detail="RunPod da plataforma não está configurado no Admin.",
             )
 
-    requested_max_words = modeling.max_words if modeling and modeling.max_words else None
-    if requested_max_words is not None:
-        # Alinhado ao Meu Lançamento: mínimo 300 palavras no slider.
-        requested_max_words = max(300, min(2000, int(requested_max_words)))
-
-    def _enforce_max_words(text: str, max_words: int | None) -> str:
-        return enforce_max_words_preserving_script_markers(text, max_words)
     if requested_video_index is not None and requested_video_index not in (1, 2, 3):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -2005,12 +2000,11 @@ def generate_plan_day_scripts(
             reference_video_title=ref_title,
             reference_retention_beats=retention_payload,
             hook_style=hook_style_m,
-            max_words=max_words_m,
             subscription_plan=str(current_user.subscription_plan or ""),
             llm_config_id=preferred_llm,
             use_platform_runpod=use_platform_rp,
         )
-        raw = _enforce_max_words(script_result.get("script") or "", requested_max_words)
+        raw = script_result.get("script") or ""
         raw = normalize_typo_marked_script_markers(raw)
         if not (raw or "").strip() and (idea_desc or "").strip():
             raw = (idea_desc or "").strip()

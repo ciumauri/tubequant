@@ -1292,15 +1292,7 @@
       "openKitViralHint": "The same script opens in the kit: there you add narration, thumbnail and exports. It is not another step to “model” the script again.",
       "generateThumbPrompt": "Generate Thumbnail Prompt",
       "copyThumbPrompt": "Thumbnail Prompt",
-      "thumbPromptGenerated": "Thumbnail prompt generated. Now click \"Generate Thumbnail\".",
-      "wordLimit": "Word limit",
-      "wordLimitHint": "This limit applies when generating each script for this day.",
-      "wordLimitWordsUnit": "words",
-      "wordLimitReferenceAria": "Reference: script word count and approximate narration length",
-      "wordLimitReferenceLine1": "~2K words ≈ ~15 min narration",
-      "wordLimitReferenceLine2": "~1.5K words ≈ ~10 min narration",
-      "wordLimitReferenceLine3": "~800 words ≈ ~5 min narration",
-      "wordLimitReferenceNote": "Approximate values; speaking pace and editing change the final video length."
+      "thumbPromptGenerated": "Thumbnail prompt generated. Now click \"Generate Thumbnail\"."
     },
     "scriptGenerated": "Script generated successfully!",
     "titlesGenerated": "Titles generated successfully!",

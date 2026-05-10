@@ -1112,7 +1112,6 @@ export interface GenerateDayModelingContext {
   reference_video_id?: string;
   reference_video_title?: string;
   hook_style?: import('@/lib/hook-templates').HookStyle;
-  max_words?: number;
   video_index?: number;
   /** UUID de uma config BYOK: tentar primeiro ao gerar roteiros (ignorado se use_platform_runpod). */
   llm_config_id?: string;
@@ -1120,7 +1119,7 @@ export interface GenerateDayModelingContext {
   use_platform_runpod?: boolean;
 }
 
-/** Corpo de generate-ideas: referência + gancho (sem max_words). */
+/** Corpo de generate-ideas: referência + gancho. */
 export type GenerateDayIdeasModeling = Pick<
   GenerateDayModelingContext,
   'reference_video_id' | 'reference_video_title' | 'hook_style'
@@ -1304,7 +1303,6 @@ export interface ScriptGenerationRequest {
   model?: string;
   max_tokens?: number;
   temperature?: number;
-  max_words?: number;
   // Modelagem de sucesso
   reference_video_title?: string;
   reference_video_id?: string;

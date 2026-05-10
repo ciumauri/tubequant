@@ -266,7 +266,6 @@ export function ScriptGenerator({
         language: scriptRequest.language,
         provider: config?.provider,
         model: config?.model,
-        max_words: scriptRequest.max_words,
       };
       if (scriptRequest.topic) {
         request.topic = scriptRequest.topic;
@@ -437,7 +436,7 @@ export function ScriptGenerator({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <Label htmlFor="script-duration" className="text-xs font-medium">
                 {t('llmGen.durationMin', 'Duração (min)')}
@@ -477,24 +476,6 @@ export function ScriptGenerator({
                   ))}
                 </SelectContent>
               </Select>
-            </div>
-            <div>
-              <Label htmlFor="script-max-words" className="text-xs font-medium">
-                Limite de Palavras
-              </Label>
-              <Input
-                id="script-max-words"
-                type="number"
-                value={scriptRequest.max_words || ''}
-                onChange={(e) =>
-                  setScriptRequest((prev) => ({
-                    ...prev,
-                    max_words: e.target.value ? parseInt(e.target.value) : undefined,
-                  }))
-                }
-                placeholder="Opcional"
-                className="h-8 text-xs"
-              />
             </div>
           </div>
 

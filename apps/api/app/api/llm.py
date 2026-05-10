@@ -3839,6 +3839,137 @@ Sua tarefa: MODELAR o vídeo de sucesso "{reference_video_title}".
 """
 
 
+# Words-per-second médios por família de idioma (TTS narrado, ritmo de retenção).
+# Usado para converter "duração dos beats" em "orçamento de palavras". Valores
+# conservadores: melhor ficar abaixo do limite do que estourar e ter de cortar.
+_RETENTION_WPS_BY_LANG: dict[str, float] = {
+    "pt": 2.4,
+    "es": 2.5,
+    "en": 2.6,
+    "fr": 2.4,
+    "it": 2.5,
+    "de": 2.2,
+    "hi": 3.0,  # Hinglish romanizado: palavras curtas, fala rápida
+    "ur": 3.0,
+    "ja": 2.7,  # Romaji
+    "zh": 2.7,  # Pinyin
+    "ko": 2.6,
+}
+
+
+def _retention_seconds_from_value(v: Any) -> Optional[float]:
+    """Aceita seg numéricos OU "mm:ss"/"hh:mm:ss" e devolve segundos float."""
+    if v is None:
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    s = str(v).strip()
+    if not s:
+        return None
+    if ":" in s:
+        try:
+            parts = s.split(":")
+            secs = 0.0
+            for p in parts:
+                secs = secs * 60.0 + float(p)
+            return secs
+        except (TypeError, ValueError):
+            return None
+    try:
+        return float(s)
+    except (TypeError, ValueError):
+        return None
+
+
+def _retention_format_mmss(seconds: float) -> str:
+    s = max(0, int(round(seconds)))
+    return f"{s // 60}:{s % 60:02d}"
+
+
+def _retention_wps_for(language: str) -> float:
+    code = (language or "").strip().lower()
+    if not code:
+        return 2.5
+    head = code.split("-", 1)[0]
+    return _RETENTION_WPS_BY_LANG.get(head, 2.5)
+
+
+def _compute_retention_word_budget(
+    beats: List[dict[str, Any]],
+    *,
+    language: str,
+    max_words: Optional[int],
+) -> Optional[dict[str, Any]]:
+    """Constrói o bloco de retenção do prompt com orçamento de palavras por beat.
+
+    Retorna `{"block": str, "effective_max_words": int}` ou None se nenhum beat
+    válido. Cada beat ganha um alvo concreto (ex.: "ALVO: 14 palavras"); a soma
+    define o teto efectivo de `max_words` — assim o LLM deixa de inventar
+    "barriga" filosófica para esticar o roteiro até `max_words` quando o vídeo
+    de referência tem só 4 minutos.
+    """
+    wps = _retention_wps_for(language)
+    items: List[dict[str, Any]] = []
+    for b in beats:
+        if not isinstance(b, dict):
+            continue
+        s = _retention_seconds_from_value(b.get("start"))
+        e = _retention_seconds_from_value(b.get("end"))
+        if s is None or e is None:
+            continue
+        if e <= s:
+            continue
+        items.append(
+            {
+                "start": s,
+                "end": e,
+                "label": (b.get("label") or "").strip(),
+                "notes": (b.get("notes") or b.get("summary") or "").strip(),
+            }
+        )
+    if not items:
+        return None
+
+    total_seconds = sum(it["end"] - it["start"] for it in items)
+    # Buffer de 10%: dá margem ao LLM mas continua muito abaixo de "max_words" inflado.
+    effective_max_words = max(80, int(round(total_seconds * wps * 1.10)))
+    if max_words and max_words > 0:
+        effective_max_words = min(effective_max_words, int(max_words))
+
+    lines: List[str] = []
+    for it in items:
+        dur = it["end"] - it["start"]
+        target = max(4, int(round(dur * wps)))
+        ln = (
+            f"- {_retention_format_mmss(it['start'])}–{_retention_format_mmss(it['end'])}"
+            f" (~{int(round(dur))}s, ALVO: {target} palavras)"
+        )
+        if it["label"]:
+            ln += f" [{it['label']}]"
+        if it["notes"]:
+            ln += f" — {it['notes']}"
+        lines.append(ln)
+
+    block = (
+        "\n\nDADOS DE RETENÇÃO (PicoClaw; beats com tempos exatos do vídeo modelado):\n"
+        + "\n".join(lines)
+        + (
+            "\n\nREGRAS DE RETENÇÃO (OBRIGATÓRIAS — sobrepõem qualquer outro orçamento):\n"
+            "1. Distribua o roteiro pelos beats acima, na ordem.\n"
+            "2. Em cada parágrafo, escreva no MÁXIMO o nº de palavras de «ALVO» do beat correspondente "
+            "(±10%). Não estique para encher max_words.\n"
+            "3. Comece cada parágrafo com o tempo inline em formato `mm:ss-mm:ss` (ex.: `0:00-0:09`) "
+            "ANTES do texto da narração.\n"
+            "4. Cadência sincopada: frases curtas, viradas a cada 8–12s, sem prólogos filosóficos.\n"
+            "5. Mantém os 4 marcadores [GANCHO]/[DESENVOLVIMENTO]/[CONTEÚDO PRINCIPAL]/[FECHAMENTO]; "
+            "agrupa beats consecutivos no bloco em que se encaixam tematicamente.\n"
+            f"6. ORÇAMENTO TOTAL DO ROTEIRO: ~{effective_max_words} palavras "
+            f"({int(round(total_seconds))}s × {wps:.1f} palavras/s). PROIBIDO ultrapassar."
+        )
+    )
+    return {"block": block, "effective_max_words": effective_max_words}
+
+
 def generate_script_impl(
     db: Session,
     user_id: str,
@@ -3900,35 +4031,26 @@ def generate_script_impl(
         output_language_display_en=_out_display,
     )
     retention_block = ""
+    retention_budget_max_words: Optional[int] = None
     if reference_retention_beats and isinstance(reference_retention_beats, dict):
         try:
             beats = reference_retention_beats.get("beats")
             if isinstance(beats, list) and beats:
-                # Mantém compacto: o LLM precisa de tempos e intenção, não do transcript.
-                lines = []
-                for b in beats[:24]:
-                    if not isinstance(b, dict):
-                        continue
-                    s = b.get("start")
-                    e = b.get("end")
-                    label = (b.get("label") or "").strip()
-                    notes = (b.get("notes") or b.get("summary") or "").strip()
-                    if s is None or e is None:
-                        continue
-                    ln = f"- {s}–{e}"
-                    if label:
-                        ln += f" [{label}]"
-                    if notes:
-                        ln += f" — {notes}"
-                    lines.append(ln)
-                if lines:
-                    retention_block = (
-                        "\n\nDADOS DE RETENÇÃO (PicoClaw; beats com tempos exatos):\n"
-                        + "\n".join(lines)
-                        + "\n\nRegra: modele a ESPINHA DORSAL seguindo estes beats (timing + viradas)."
-                    )
+                budget = _compute_retention_word_budget(
+                    beats[:24], language=language, max_words=max_words
+                )
+                if budget is not None:
+                    retention_block = budget["block"]
+                    retention_budget_max_words = budget["effective_max_words"]
         except Exception:
             retention_block = ""
+
+    # PicoClaw entregou beats com tempos exatos: o teto de palavras passa a ser
+    # físico (duração do vídeo × words-per-second do idioma). Sem isto, com
+    # max_words=2000 o LLM escrevia 1200 palavras de "barriga" filosófica para um
+    # vídeo de 4 min — destruindo retenção.
+    if retention_budget_max_words is not None:
+        max_words = retention_budget_max_words
     hook_template = HOOK_TEMPLATES.get(hook_style or "beneficio", "")
 
     list_count = 0

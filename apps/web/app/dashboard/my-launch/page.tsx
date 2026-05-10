@@ -212,125 +212,6 @@ function RecordingDayScriptEngineCard({
   );
 }
 
-/** Cartão de limite de palavras por dia de gravação (persiste em localStorage por lançamento). */
-function RecordingDayWordLimitCard({
-  dayNumber,
-  maxWordsPerDay,
-  setMaxWordsPerDay,
-  launchId,
-  appLocale,
-  className,
-}: {
-  dayNumber: number;
-  maxWordsPerDay: Record<number, number | undefined>;
-  setMaxWordsPerDay: Dispatch<SetStateAction<Record<number, number | undefined>>>;
-  launchId: string | null | undefined;
-  appLocale: string;
-  className?: string;
-}) {
-  const currentWords = maxWordsPerDay[dayNumber] ?? 300;
-  const numberLocale = appLocale === 'pt-BR' ? 'pt-BR' : appLocale === 'es' ? 'es' : 'en';
-  const refLine1 = t(
-    'dashboard.myLaunch.wordLimitReferenceLine1',
-    '~2 mil palavras ≈ ~15 min de narração'
-  );
-  const refLine2 = t(
-    'dashboard.myLaunch.wordLimitReferenceLine2',
-    '~1.500 palavras ≈ ~10 min de narração'
-  );
-  const refLine3 = t(
-    'dashboard.myLaunch.wordLimitReferenceLine3',
-    '~800 palavras ≈ ~5 min de narração'
-  );
-  const refNote = t(
-    'dashboard.myLaunch.wordLimitReferenceNote',
-    'Valores aproximados; ritmo da fala e edição alteram a duração final do vídeo.'
-  );
-  const refAria = t(
-    'dashboard.myLaunch.wordLimitReferenceAria',
-    'Referência: quantidade de palavras e duração aproximada da narração'
-  );
-  const titleFallback = [refLine1, refLine2, refLine3, refNote].join(' ');
-  const setWords = (val: number) => {
-    const safeVal = Number.isFinite(val) ? val : 300;
-    const clamped = Math.max(300, Math.min(2000, safeVal));
-    setMaxWordsPerDay((prev) => {
-      const next = { ...prev, [dayNumber]: clamped };
-      if (launchId) {
-        localStorage.setItem(`maxWords_${launchId}`, JSON.stringify(next));
-      }
-      return next;
-    });
-  };
-  return (
-    <div
-      className={cn(
-        'flex w-full min-w-0 flex-col rounded-xl border border-border/70 bg-card/50 p-3 shadow-sm',
-        className
-      )}
-    >
-      <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-1">
-          📝 {t('dashboard.myLaunch.wordLimit', 'Limite de palavras')}
-        </span>
-        <span className="text-xs tabular-nums text-muted-foreground">
-          {currentWords.toLocaleString(numberLocale)}{' '}
-          {t('dashboard.myLaunch.wordLimitWordsUnit', 'palavras')}
-        </span>
-        <span className="relative inline-flex">
-          <button
-            type="button"
-            className="peer rounded-full border border-border bg-muted/50 p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label={refAria}
-            title={titleFallback}
-          >
-            <Info className="size-3.5 shrink-0" aria-hidden />
-          </button>
-          <div
-            role="tooltip"
-            className="pointer-events-none invisible absolute bottom-[calc(100%+6px)] left-1/2 z-50 w-max max-w-[min(18rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border border-border bg-popover px-3 py-2 text-left text-[11px] leading-snug text-popover-foreground shadow-md opacity-0 transition-opacity duration-150 sm:peer-hover:visible sm:peer-hover:opacity-100 sm:peer-focus-visible:visible sm:peer-focus-visible:opacity-100"
-          >
-            <p className="font-medium text-foreground mb-1.5">{refAria}</p>
-            <ul className="space-y-1 text-muted-foreground">
-              <li>{refLine1}</li>
-              <li>{refLine2}</li>
-              <li>{refLine3}</li>
-            </ul>
-            <p className="mt-2 border-t border-border pt-2 text-[10px] text-muted-foreground">
-              {refNote}
-            </p>
-          </div>
-        </span>
-      </div>
-      <div className="flex min-h-10 items-center gap-2">
-        <input
-          type="range"
-          min={300}
-          max={2000}
-          step={10}
-          value={currentWords}
-          onChange={(e) => setWords(parseInt(e.target.value, 10))}
-          className="recording-day-range min-w-0 flex-1 accent-brand"
-        />
-        <Input
-          type="number"
-          value={currentWords}
-          onChange={(e) => setWords(parseInt(e.target.value || '300', 10))}
-          className="h-10 w-20 shrink-0 rounded-md border-border/80 bg-background/80 text-xs shadow-sm ring-1 ring-border/40 transition-shadow focus-visible:ring-brand/30 sm:w-24"
-          min="300"
-          max="2000"
-        />
-      </div>
-      <p className="mt-2 border-t border-border/50 pt-2 text-[11px] leading-snug text-muted-foreground">
-        {t(
-          'dashboard.myLaunch.wordLimitHint',
-          'Esse limite é aplicado na geração de cada roteiro deste dia.'
-        )}
-      </p>
-    </div>
-  );
-}
-
 import {
   HOOK_LABELS,
   SCRIPT_BLOCK_MARKERS,
@@ -715,8 +596,6 @@ function MyLaunchPageContent() {
   const [selectedOutlierRef, setSelectedOutlierRef] = useState<Record<number, string>>({});
   /** Mapa dayNumber → estilo de gancho selecionado. */
   const [selectedHookStyle, setSelectedHookStyle] = useState<Record<number, HookStyle>>({});
-  /** Mapa dayNumber → limite de palavras para roteiros. */
-  const [maxWordsPerDay, setMaxWordsPerDay] = useState<Record<number, number | undefined>>({});
   /** Dia → `_auto` | uuid BYOK | `__platform__` (RunPod plataforma). */
   const [scriptEngineByDay, setScriptEngineByDay] = useState<Record<number, string>>({});
   const [scriptEngineOptions, setScriptEngineOptions] = useState<
@@ -866,18 +745,9 @@ function MyLaunchPageContent() {
             }
           }
 
-          // Carregar limite de palavras salvo
-          const savedMaxWords = localStorage.getItem(`maxWords_${launchId}`);
-          if (savedMaxWords) {
+          if (typeof window !== 'undefined') {
             try {
-              const parsed = JSON.parse(savedMaxWords) as Record<string, number>;
-              const sanitized: Record<number, number> = {};
-              for (const [dayStr, val] of Object.entries(parsed)) {
-                const n = Number(val);
-                const clamped = Math.max(300, Math.min(2000, Number.isFinite(n) ? n : 300));
-                sanitized[Number(dayStr)] = clamped;
-              }
-              setMaxWordsPerDay(sanitized);
+              window.localStorage.removeItem(`maxWords_${launchId}`);
             } catch {
               /* ignore */
             }
@@ -1351,7 +1221,6 @@ function MyLaunchPageContent() {
   };
 
   const _getScriptGenerationContext = (dayNumber: number, persisted?: ScriptGenPersistedRef) => {
-    const maxWords = maxWordsPerDay[dayNumber];
     const eng = scriptEngineByDay[dayNumber] ?? '';
     const engineBits =
       eng === '__platform__'
@@ -1366,7 +1235,6 @@ function MyLaunchPageContent() {
         reference_video_id: fav.video_id,
         reference_video_title: fav.title ?? undefined,
         hook_style: selectedHookStyle[dayNumber],
-        max_words: maxWords || 300,
         ...engineBits,
       };
     }
@@ -1375,12 +1243,10 @@ function MyLaunchPageContent() {
         reference_video_id: persisted.reference_video_id,
         reference_video_title: persisted.reference_video_title,
         hook_style: persisted.hook_style || selectedHookStyle[dayNumber],
-        max_words: maxWords || 300,
         ...engineBits,
       };
     }
     return {
-      max_words: maxWords || 300,
       ...engineBits,
     };
   };
@@ -2721,7 +2587,7 @@ function MyLaunchPageContent() {
                                                 <p className="text-[11px] text-muted-foreground leading-snug">
                                                   {t(
                                                     'dashboard.myLaunch.recordingIdeasOnlyHint',
-                                                    'Escolha o vídeo de referência e o estilo de gancho, depois gere as ideias. Nas abas «1º», «2º» e «3º vídeo» ajuste o limite de palavras e a IA dos roteiros e use «Gerar roteiro».'
+                                                    'Escolha o vídeo de referência e o estilo de gancho, depois gere as ideias. Nas abas «1º», «2º» e «3º vídeo» escolha a IA dos roteiros e use «Gerar roteiro» — o tamanho do roteiro é calibrado automaticamente pelo PicoClaw com base na duração e ritmo do vídeo de referência.'
                                                   )}
                                                 </p>
                                               </div>
@@ -2735,15 +2601,7 @@ function MyLaunchPageContent() {
                                                 'Opções de roteiro'
                                               )}
                                             </p>
-                                            <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 sm:items-start sm:gap-4">
-                                              <RecordingDayWordLimitCard
-                                                dayNumber={task.day_number}
-                                                maxWordsPerDay={maxWordsPerDay}
-                                                setMaxWordsPerDay={setMaxWordsPerDay}
-                                                launchId={launchId}
-                                                appLocale={appLocale}
-                                                className="min-w-0"
-                                              />
+                                            <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:items-start sm:gap-4">
                                               <RecordingDayScriptEngineCard
                                                 dayNumber={task.day_number}
                                                 scriptEngineOptions={scriptEngineOptions}
