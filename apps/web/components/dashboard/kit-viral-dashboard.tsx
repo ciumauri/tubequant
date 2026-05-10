@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -40,6 +40,7 @@ import { Progress } from '@/components/ui/progress';
 import { ThumbnailCard } from '@/components/dashboard/thumbnail-card';
 import { ImageSkeleton } from '@/components/dashboard/skeletons';
 import { Dialog } from '@/components/ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SeoExtractor } from './llm/seo-extractor';
 import { Link } from '@/components/link';
 import { useSearchParams } from 'next/navigation';
@@ -1541,9 +1542,6 @@ export function KitViralDashboard() {
   /** URL resolvida para exibir imagem da galeria no modal (path → fetch + blob URL). */
   const [galleryPreviewImageUrl, setGalleryPreviewImageUrl] = useState<string | null>(null);
 
-  /** Refs para igualar altura: card da esquerda = altura da coluna da direita */
-  const rightColRef = useRef<HTMLDivElement>(null);
-  const leftCardWrapRef = useRef<HTMLDivElement>(null);
   /** content_plan_id do launch (para persistir kit no plano). Preenchido ao carregar com kitContext. */
   const contentPlanIdRef = useRef<string | null>(null);
   /** Evita closure obsoleta ao concluir narração assíncrona (merge de várias configs). */
@@ -1568,28 +1566,6 @@ export function KitViralDashboard() {
       releaseNext();
     }
   }, []);
-
-  useLayoutEffect(() => {
-    const right = rightColRef.current;
-    const left = leftCardWrapRef.current;
-    if (!right || !left) return;
-    const syncHeight = () => {
-      if (!window.matchMedia('(min-width: 1024px)').matches) {
-        left.style.height = '';
-        return;
-      }
-      const h = right.offsetHeight;
-      if (h > 0) left.style.height = `${h}px`;
-    };
-    syncHeight();
-    const ro = new ResizeObserver(syncHeight);
-    ro.observe(right);
-    window.addEventListener('resize', syncHeight);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener('resize', syncHeight);
-    };
-  }, [kit]);
 
   const searchParams = useSearchParams();
   const launchIdParam = searchParams.get('launch_id') ?? undefined;
@@ -4100,10 +4076,45 @@ export function KitViralDashboard() {
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
-        {/* Esquerda: altura fixada via JS à altura da coluna direita; scroll só no roteiro */}
-        <div className="flex min-h-0 min-w-0 flex-col">
-          <div ref={leftCardWrapRef} className="min-h-0 overflow-hidden flex flex-col">
+      <Tabs defaultValue="script" className="space-y-6">
+        <TabsList className="flex h-auto w-full justify-start gap-1 overflow-x-auto rounded-xl border border-border/70 bg-muted/30 p-1.5">
+          <TabsTrigger value="script" className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs">
+            <FileText className="h-3.5 w-3.5" />
+            {t('kitViral.tabScript', 'Roteiro')}
+          </TabsTrigger>
+          <TabsTrigger
+            value="thumbnail"
+            className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs"
+          >
+            <ImageIcon className="h-3.5 w-3.5" />
+            {t('kitViral.tabThumbnail', 'Thumbnail')}
+          </TabsTrigger>
+          <TabsTrigger value="audio" className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs">
+            <Mic className="h-3.5 w-3.5" />
+            {t('kitViral.tabAudio', 'Áudio')}
+          </TabsTrigger>
+          <TabsTrigger
+            value="production"
+            className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs"
+          >
+            <Film className="h-3.5 w-3.5" />
+            {t('kitViral.tabProduction', 'Cenas e vídeo')}
+          </TabsTrigger>
+          <TabsTrigger value="seo" className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs">
+            <Lightbulb className="h-3.5 w-3.5" />
+            {t('kitViral.tabSeo', 'SEO')}
+          </TabsTrigger>
+          <TabsTrigger
+            value="checklist"
+            className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs"
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            {t('kitViral.tabChecklist', 'Checklist')}
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="script" className="mt-0">
+          <div className="flex min-h-[520px] min-w-0 flex-col">
             <Card className="flex min-h-0 flex-1 flex-col overflow-hidden h-full">
               <CardHeader className="shrink-0 pb-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -4157,10 +4168,10 @@ export function KitViralDashboard() {
               </CardContent>
             </Card>
           </div>
-        </div>
+        </TabsContent>
 
-        {/* Direita: altura natural; a esquerda recebe essa altura via ref + useLayoutEffect */}
-        <div ref={rightColRef} className="flex min-w-0 flex-col gap-4">
+        <TabsContent value="thumbnail" className="mt-0">
+          <div className="flex min-w-0 flex-col gap-4">
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-base">
@@ -4701,11 +4712,12 @@ export function KitViralDashboard() {
               </Card>
             </div>
           )}
-        </div>
-      </div>
+          </div>
+        </TabsContent>
 
-      {/* Áudio (TTS): painel alinhado à referência premium (Kit Viral) */}
-      <div className="shrink-0 space-y-4 rounded-2xl border border-emerald-500/20 bg-linear-to-b from-zinc-900/90 to-zinc-950 p-4 shadow-lg ring-1 ring-white/5">
+        <TabsContent value="audio" className="mt-0">
+          {/* Áudio (TTS): painel alinhado à referência premium (Kit Viral) */}
+          <div className="shrink-0 space-y-4 rounded-2xl border border-emerald-500/20 bg-linear-to-b from-zinc-900/90 to-zinc-950 p-4 shadow-lg ring-1 ring-white/5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 space-y-0.5">
             <h4 className="flex items-center gap-2 text-base font-semibold tracking-tight text-foreground">
@@ -5390,10 +5402,12 @@ export function KitViralDashboard() {
             {t('kitViral.audioHintSuffix', ': adicione chaves ElevenLabs, AWS Polly ou Noiz.ai.')}
           </p>
         ) : null}
-      </div>
+          </div>
+        </TabsContent>
 
-      {/* Guia Viral de Produção: tabela Tempo | Narração | B-Roll | Preview | Ação */}
-      {viralProductionGuide.length > 0 && (
+        <TabsContent value="production" className="mt-0">
+          {/* Guia Viral de Produção: tabela Tempo | Narração | B-Roll | Preview | Ação */}
+          {viralProductionGuide.length > 0 ? (
         <Card>
           <CardHeader className="space-y-4 pb-4">
             <div>
@@ -5843,10 +5857,48 @@ export function KitViralDashboard() {
             </div>
           </CardContent>
         </Card>
-      )}
+          ) : (
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Film className="h-4 w-4 shrink-0" />
+                  {t('kitViral.viralProductionGuideTitle', 'Guia Viral de Produção')}
+                </CardTitle>
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    'kitViral.sceneGuideEmptyDesc',
+                    'Gere o guia visual de cenas para criar prompts de imagem, prompts de vídeo e o fluxo do vídeo final.'
+                  )}
+                </p>
+              </CardHeader>
+              <CardContent>
+                <Button
+                  variant="default"
+                  size="sm"
+                  className="gap-2"
+                  disabled={generatingVisualScript}
+                  onClick={handleGenerateVisualScript}
+                >
+                  {generatingVisualScript ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      {t('kitViral.generatingScenes', 'Gerando cenas...')}
+                    </>
+                  ) : (
+                    <>
+                      <Film className="h-4 w-4" />
+                      {t('kitViral.generateSceneGuide', 'Gerar guia visual de cenas')}
+                    </>
+                  )}
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+        </TabsContent>
 
-      {/* SEO Extractor Plus - Extração de elementos virais */}
-      {scriptDisplay && (
+        <TabsContent value="seo" className="mt-0">
+          {/* SEO Extractor Plus - Extração de elementos virais */}
+          {scriptDisplay && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-base">
@@ -5882,10 +5934,12 @@ export function KitViralDashboard() {
             />
           </CardContent>
         </Card>
-      )}
+          )}
+        </TabsContent>
 
-      {/* Checklist de Postagem */}
-      <Card>
+        <TabsContent value="checklist" className="mt-0">
+          {/* Checklist de Postagem */}
+          <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-base">
             {t('kitViral.checklistTitle', 'Checklist de Postagem')}
@@ -5929,7 +5983,9 @@ export function KitViralDashboard() {
             ))}
           </ul>
         </CardContent>
-      </Card>
+          </Card>
+        </TabsContent>
+      </Tabs>
 
       {/* Modal Regeneração Estratégica: feedback → Groq sugere novo prompt → nova thumb */}
       <Dialog
