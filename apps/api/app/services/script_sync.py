@@ -17,6 +17,41 @@ from app.services.editing_rhythm import (
 )
 
 
+def parse_picoclaw_inline_beats(raw: str) -> list[tuple[str, str]]:
+    """
+    Batidas PicoClaw / retenção no roteiro: cada bloco começa com `m:ss-mm:ss` na linha.
+    Devolve lista de (rótulo tipo `0:00-0:07`, corpo do texto sem reestruturar).
+    Espelha a lógica do Kit Viral (`parseRetentionInlineBeats` no frontend).
+    """
+    text = (raw or "").replace("\r\n", "\n")
+    for dash in ("\u2013", "\u2014"):
+        text = text.replace(dash, "-")
+    lines = text.split("\n")
+    head = re.compile(r"^\s*(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})\s*(.*)$")
+    chunks: list[tuple[str, list[str]]] = []
+    current: tuple[str, list[str]] | None = None
+    for line in lines:
+        m = head.match(line)
+        if m:
+            if current:
+                chunks.append(current)
+            tl = f"{m.group(1)}-{m.group(2)}"
+            rest = (m.group(3) or "").strip()
+            current = (tl, [rest] if rest else [])
+        elif current:
+            t = line.strip()
+            if t:
+                current[1].append(t)
+    if current:
+        chunks.append(current)
+    out: list[tuple[str, str]] = []
+    for tl, body_lines in chunks:
+        body = "\n".join(body_lines).strip()
+        if body:
+            out.append((tl, body))
+    return out
+
+
 def _parse_timestamp_range_to_seconds(ts: str) -> tuple[float, float]:
     """
     Interpreta labels como '0:00 - 0:15', '00:00-00:15', '0:11-0:17.5' (segundos podem ser decimais; internamente arredondam-se a int).

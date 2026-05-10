@@ -540,6 +540,22 @@ class TestLLMGeneration:
 class TestStarterAIEndpoints:
     """Testes para endpoints específicos do Starter AI."""
 
+    @pytest.fixture(autouse=True)
+    def _patch_script_locale_for_mock_db(self):
+        """O fixture `client` local injeta `get_db` como Mock; a whitelist de idiomas exige sessão real."""
+        from app.core.script_locale_catalog import resolve_canonical_locale
+
+        def _fake_resolve(db, raw, *, default="pt-BR"):
+            if raw is None or not str(raw).strip():
+                return default
+            return resolve_canonical_locale(str(raw), default=default)
+
+        with patch(
+            "app.api.script_locale_access.resolve_and_check_script_locale",
+            side_effect=_fake_resolve,
+        ):
+            yield
+
     @patch("app.api.llm.get_llm_service")
     def test_generate_video_script_success(self, mock_get_service, client):
         """Testa geração de script de vídeo (uma chamada LLM)."""
@@ -641,18 +657,19 @@ class TestStarterAIEndpoints:
             "cost_usd": "0",
         }
         mock_get_service.return_value = mock_service
-        for lang in ("pt-pt", "es", "en"):
+        # Entrada → tag canónica do catálogo (ex.: en só como en-US / en-GB)
+        for raw, expected in (("pt-pt", "pt-PT"), ("es", "es"), ("en-us", "en-US")):
             response = client.post(
                 "/api/llm/generate-script",
                 json={
                     "niche": "Tech",
                     "subniche": "AI",
                     "duration_minutes": 10,
-                    "language": lang,
+                    "language": raw,
                 },
             )
             assert response.status_code == 200
-            assert response.json()["metadata"]["language"] == lang
+            assert response.json()["metadata"]["language"] == expected
     
     @patch('app.api.llm.get_llm_service')
     def test_generate_video_titles_different_languages(self, mock_get_service, client):

@@ -2,13 +2,20 @@
 Use case: gera narração (TTS) a partir do texto usando o provider escolhido pelo usuário.
 Orquestra providers (ElevenLabs, AWS Polly, Noiz.ai, Kokoro local) com BYOK quando aplicável.
 Texto longo é dividido por sentenças (TextSplitterService) para evitar timeout e manter entonação.
+
+Modo segmentado: cortes injetados externamente (ex.: beats PicoClaw); paralelismo com ThreadPoolExecutor
++ limite de workers; retry exponencial por segmento; duração real via ffprobe.
 """
+from __future__ import annotations
+
 import logging
 import os
 import subprocess
 import tempfile
+import time
 import uuid
-from typing import Any, Dict, List
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from typing import Any, Dict, List, Optional
 
 from app.audio.domain import IAudioProvider, AudioProviderError
 from app.audio.application.services import TextSplitterService
@@ -21,6 +28,53 @@ DEFAULT_AUDIO_STORAGE = "storage/audio"
 
 # Limite por chunk (sentenças completas) — evita timeout e limite da API
 MAX_CHARS_PER_CHUNK = 1500
+
+# Modo segmentado: pools de threads (providers síncronos) + retry por segmento
+DEFAULT_MAX_PARALLEL_SEGMENTS = 5
+DEFAULT_SEGMENT_MAX_ATTEMPTS = 3
+
+
+def _get_ffprobe_exe() -> str:
+    """Mesmo bundle que ffmpeg (imageio-ffmpeg) quando disponível."""
+    try:
+        import imageio_ffmpeg
+
+        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        d = os.path.dirname(ffmpeg)
+        name = "ffprobe.exe" if os.name == "nt" else "ffprobe"
+        candidate = os.path.join(d, name)
+        if os.path.isfile(candidate):
+            return candidate
+    except Exception:
+        pass
+    return "ffprobe"
+
+
+def ffprobe_duration_sec(path: str) -> float:
+    """Duração em segundos via ffprobe (format=duration)."""
+    if not os.path.isfile(path):
+        raise AudioProviderError(f"Arquivo inexistente para ffprobe: {path}", provider="system")
+    ffprobe = _get_ffprobe_exe()
+    result = subprocess.run(
+        [
+            ffprobe,
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            path,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=45,
+    )
+    if result.returncode != 0:
+        err = (result.stderr or result.stdout or "")[:400]
+        raise AudioProviderError(f"ffprobe falhou ({result.returncode}): {err}", provider="system")
+    line = (result.stdout or "").strip().split("\n")[0].strip()
+    return float(line)
 
 
 def _get_ffmpeg_exe() -> str:
@@ -205,6 +259,142 @@ class GenerateNarrationUseCase:
                 f"Erro ao gerar narração ({provider_name}): {e}",
                 provider=provider_name,
             ) from e
+
+    def execute_segmented(
+        self,
+        provider_name: str,
+        segments: List[Dict[str, Any]],
+        credentials: Dict[str, str],
+        settings: Dict[str, Any],
+        project_id: str | None = None,
+        *,
+        generate_master: bool = True,
+        max_parallel: int = DEFAULT_MAX_PARALLEL_SEGMENTS,
+        max_retries_per_segment: int = DEFAULT_SEGMENT_MAX_ATTEMPTS,
+    ) -> Dict[str, Any]:
+        """
+        Gera um MP3 por segmento em paralelo (pool limitado), mede duração com ffprobe,
+        opcionalmente concatena master. Falhas parciais não abortam a task inteira.
+
+        Cada item de `segments`: {"index": int, "text": str, "timestamp": optional str}
+
+        Retorno JSON-compatível:
+            master_path: abs path ou None
+            segments: [{index, path, duration_sec, status, timestamp_ref, error?}]
+            errors: [{index, message}]
+            partial_success: bool
+            any_success: bool
+        """
+        provider = self.providers.get((provider_name or "").lower())
+        if not provider:
+            raise ValueError(
+                f"Provedor de áudio '{provider_name}' não suportado. "
+                f"Disponíveis: {', '.join(self.providers.keys())}"
+            )
+        if not segments:
+            raise ValueError("Lista de segmentos vazia.")
+
+        ordered = sorted(segments, key=lambda s: int(s.get("index", 0)))
+        filename_prefix = f"narration_seg_{uuid.uuid4().hex}"
+        if project_id:
+            subdir = f"project_{project_id}"
+            base_dir = os.path.join(self.storage_dir, subdir)
+        else:
+            base_dir = self.storage_dir
+        ensure_audio_output_dir(base_dir)
+        base_abs = os.path.abspath(base_dir)
+
+        workers = max(1, min(int(max_parallel), len(ordered)))
+
+        def synthesize_one(seg: Dict[str, Any]) -> Dict[str, Any]:
+            idx = int(seg.get("index", -1))
+            text = (seg.get("text") or "").strip()
+            ts = seg.get("timestamp")
+            ts_str = str(ts).strip() if ts is not None else None
+            if not text:
+                return {
+                    "index": idx,
+                    "path": None,
+                    "duration_sec": None,
+                    "status": "failed",
+                    "timestamp_ref": ts_str,
+                    "error": "texto vazio",
+                }
+            part_path = os.path.join(
+                base_abs, f"{filename_prefix}_i{idx}_{uuid.uuid4().hex[:8]}.mp3"
+            )
+            delay = 0.5
+            last_err: Optional[BaseException] = None
+            for attempt in range(max_retries_per_segment):
+                try:
+                    provider.generate_audio(text, credentials, settings, part_path)
+                    dur = ffprobe_duration_sec(part_path)
+                    return {
+                        "index": idx,
+                        "path": os.path.abspath(part_path),
+                        "duration_sec": round(dur, 3),
+                        "status": "success",
+                        "timestamp_ref": ts_str,
+                        "error": None,
+                    }
+                except BaseException as e:
+                    last_err = e
+                    logger.warning(
+                        "Segmento %s tentativa %s/%s falhou: %s",
+                        idx,
+                        attempt + 1,
+                        max_retries_per_segment,
+                        e,
+                    )
+                    try:
+                        if os.path.isfile(part_path):
+                            os.unlink(part_path)
+                    except OSError:
+                        pass
+                    if attempt < max_retries_per_segment - 1:
+                        time.sleep(delay)
+                        delay = min(delay * 2.0, 8.0)
+            msg = str(last_err)[:500] if last_err else "falha desconhecida"
+            return {
+                "index": idx,
+                "path": None,
+                "duration_sec": None,
+                "status": "failed",
+                "timestamp_ref": ts_str,
+                "error": msg,
+            }
+
+        outcomes: List[Dict[str, Any]] = []
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            futures = [executor.submit(synthesize_one, seg) for seg in ordered]
+            for fut in as_completed(futures):
+                outcomes.append(fut.result())
+
+        outcomes.sort(key=lambda x: x["index"])
+        errors_list = [
+            {"index": o["index"], "message": o["error"]}
+            for o in outcomes
+            if o["status"] == "failed" and o.get("error")
+        ]
+        successes = [o for o in outcomes if o["status"] == "success" and o.get("path")]
+        any_success = len(successes) > 0
+        partial_success = any_success and len(errors_list) > 0
+
+        master_path: Optional[str] = None
+        if generate_master and successes:
+            paths_ordered = [s["path"] for s in successes]
+            master_fn = f"narration_master_{uuid.uuid4().hex}.mp3"
+            master_path = os.path.join(base_abs, master_fn)
+            _concat_mp3_files(paths_ordered, master_path)
+            master_path = os.path.abspath(master_path)
+
+        return {
+            "master_path": master_path,
+            "segments": outcomes,
+            "errors": errors_list,
+            "partial_success": partial_success,
+            "any_success": any_success,
+        }
 
     def execute_single_chunk(
         self,

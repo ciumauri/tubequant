@@ -86,10 +86,27 @@ export interface AudioConfigWithCredentials extends AudioConfig {
   credentials: Record<string, unknown>
 }
 
+/** Item por beat na narração segmentada (TTS + duração medida). */
+export interface NarrationSegmentResultItem {
+  index: number
+  file_path?: string
+  duration_sec?: number
+  status: string
+  timestamp_ref?: string
+  error?: string
+  download_url?: string
+}
+
 export interface GenerateNarrationResponse {
   file_path: string
   download_url: string
   provider: string
+  /** Modo segmentado: alguns beats falharam, outros entregaram áudio. */
+  partial_success?: boolean
+  /** Beats cujo TTS falhou; vazio se todos OK. */
+  failed_indices?: number[]
+  segment_errors?: { index: number; message: string }[]
+  segments?: NarrationSegmentResultItem[]
 }
 
 export interface GenerateNarrationAsyncResponse {
@@ -107,6 +124,11 @@ export interface NarrationStatusResponse {
   result_path?: string
   download_url?: string
   error_message?: string
+  /** Presente quando o resultado veio do modo segmentado (payload persistido). */
+  partial_success?: boolean
+  /** Índices dos beats com falha; permite ícone de alerta sem filtrar segment_results. */
+  failed_indices?: number[]
+  segment_results?: NarrationSegmentResultItem[]
 }
 
 export async function listAudioProviders(): Promise<ListProvidersResponse> {

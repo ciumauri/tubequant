@@ -3,6 +3,7 @@ API endpoints para geração de áudio (TTS).
 ElevenLabs, AWS Polly, Noiz.ai — BYOK.
 Múltiplas configs por provedor (várias chaves).
 """
+import json
 import logging
 import os
 import uuid
@@ -10,7 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
@@ -37,30 +38,94 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/audio", tags=["audio"])
 
 
+def _rel_under_audio_storage(abs_path: str) -> str:
+    """Path relativo sob storage/audio para URLs de download."""
+    base_dir = os.path.abspath("storage/audio")
+    abs_norm = os.path.abspath(abs_path)
+    if abs_norm.startswith(base_dir):
+        rel = os.path.relpath(abs_norm, base_dir)
+    else:
+        rel = os.path.basename(abs_norm)
+    return rel.replace(os.sep, "/")
+
+
 def get_audio_config_service(db: Session = Depends(get_db)) -> AudioConfigService:
     """Dependency para obter serviço de config de áudio."""
     key = settings.encryption_key or "default-encryption-key-change-in-production"
     return AudioConfigService(db, key)
 
 
+class NarrationSegmentInput(BaseModel):
+    """Um segmento atômico (ex.: beat PicoClaw)."""
+    index: int = Field(..., ge=0, description="Ordem na timeline")
+    text: str = Field(..., min_length=1, description="Texto narrado neste segmento")
+    timestamp: Optional[str] = Field(
+        None, description='Referência temporal opcional (ex.: "0:00-0:09")'
+    )
+
+
+class NarrationGenerationOptions(BaseModel):
+    """Opções do modo segmentado."""
+    generate_master: bool = Field(True, description="Concatenar MP3 único para preview")
+    max_parallel_segments: int = Field(5, ge=1, le=16)
+    max_retries_per_segment: int = Field(3, ge=1, le=8)
+
+
 class GenerateNarrationRequest(BaseModel):
-    """Request para geração de narração."""
-    text: str = Field(..., min_length=1, description="Texto/roteiro a ser narrado")
+    """Request para geração de narração (monolítico ou segmentado)."""
+    text: Optional[str] = Field(
+        None,
+        description="Modo clássico: roteiro inteiro (dividido por sentenças no use case)",
+    )
+    segments: Optional[List[NarrationSegmentInput]] = Field(
+        None,
+        description="Modo segmentado: ignora divisão por sentenças; um TTS por item",
+    )
+    options: Optional[NarrationGenerationOptions] = None
     project_id: Optional[str] = Field(None, description="ID do projeto para organizar no storage")
     config_id: Optional[str] = Field(None, description="ID da config de áudio. Se omitido, usa a primária.")
-    # Overrides de TTS (responsabilidade do Kit Viral / execução), não da config BYOK.
     voice_id: Optional[str] = Field(None, description="Override: ID/nome da voz para o provider")
     model_id: Optional[str] = Field(None, description="Override: modelo (ElevenLabs)")
     voice_settings: Optional[Dict[str, Any]] = Field(
         None, description="Override: parâmetros específicos (ex.: kokoro lang_code/speed, polly engine)"
     )
 
+    @model_validator(mode="after")
+    def text_or_segments(self) -> "GenerateNarrationRequest":
+        if self.segments and len(self.segments) > 0:
+            return self
+        if self.text and str(self.text).strip():
+            return self
+        raise ValueError("Informe `text` não vazio ou `segments` com pelo menos um item.")
+
+
+class NarrationSegmentResultItem(BaseModel):
+    index: int
+    file_path: Optional[str] = None
+    duration_sec: Optional[float] = None
+    status: str
+    timestamp_ref: Optional[str] = None
+    error: Optional[str] = None
+    download_url: Optional[str] = None
+
 
 class GenerateNarrationResponse(BaseModel):
     """Response da geração de narração."""
-    file_path: str = Field(..., description="Path relativo do arquivo (ex.: storage/audio/narration_xxx.mp3)")
-    download_url: str = Field(..., description="URL para download: GET /api/audio/download/{path}")
+    file_path: str = Field(
+        ...,
+        description="Path relativo do master ou arquivo principal",
+    )
+    download_url: str = Field(..., description="URL para download do arquivo principal")
     provider: str = Field(..., description="Provedor usado (elevenlabs, aws_polly, etc.)")
+    partial_success: bool = Field(False, description="Alguns segmentos falharam (modo segmentado)")
+    failed_indices: Optional[List[int]] = Field(
+        None,
+        description="Beats que falharam TTS (modo segmentado); vazio se todos OK",
+    )
+    segment_errors: Optional[List[Dict[str, Any]]] = Field(
+        None, description="Lista de {index, message} quando há falhas parciais"
+    )
+    segments: Optional[List[NarrationSegmentResultItem]] = None
 
 
 class GenerateNarrationAsyncResponse(BaseModel):
@@ -80,6 +145,37 @@ class NarrationStatusResponse(BaseModel):
     result_path: Optional[str] = Field(None, description="Path relativo quando completed")
     download_url: Optional[str] = Field(None, description="URL para download quando completed")
     error_message: Optional[str] = Field(None, description="Erro quando status=failed")
+    partial_success: Optional[bool] = Field(
+        None,
+        description="True se houve sucesso parcial (alguns beats OK, outros falharam); só modo segmentado",
+    )
+    failed_indices: Optional[List[int]] = Field(
+        None,
+        description="Índices dos beats com falha de TTS; facilita retry seletivo na UI sem varrer segment_results",
+    )
+    segment_results: Optional[List[NarrationSegmentResultItem]] = Field(
+        None,
+        description="Metadados completos por segmento (path, duração, status, URLs)",
+    )
+
+
+def _failed_indices_from_segment_payload(payload: Dict[str, Any]) -> List[int]:
+    """Deriva índices falhados a partir de errors[] ou status failed em segments[]."""
+    seen: set[int] = set()
+    for e in payload.get("errors") or []:
+        if isinstance(e, dict) and e.get("index") is not None:
+            seen.add(int(e["index"]))
+    if seen:
+        return sorted(seen)
+    for s in payload.get("segments") or []:
+        if not isinstance(s, dict):
+            continue
+        if str(s.get("status", "")).lower() != "failed":
+            continue
+        idx = s.get("index")
+        if idx is not None:
+            seen.add(int(idx))
+    return sorted(seen)
 
 
 def _get_use_case() -> GenerateNarrationUseCase:
@@ -87,19 +183,65 @@ def _get_use_case() -> GenerateNarrationUseCase:
     return GenerateNarrationUseCase()
 
 
+def _finalize_segmented_outputs(
+    raw: Dict[str, Any], user_id: str
+) -> tuple[str, List[Dict[str, Any]]]:
+    """Upload R2 por path único; devolve (rel_path principal, lista segmentos com paths relativos)."""
+    primary_abs = raw.get("master_path")
+    if not primary_abs:
+        for o in sorted(raw["segments"], key=lambda x: x["index"]):
+            if o["status"] == "success" and o.get("path"):
+                primary_abs = o["path"]
+                break
+    if not primary_abs:
+        raise ValueError("Nenhum áudio gerado.")
+
+    seen_rel: set[str] = set()
+    paths_order: List[str] = []
+    if raw.get("master_path"):
+        paths_order.append(raw["master_path"])
+    for o in raw["segments"]:
+        if o["status"] == "success" and o.get("path"):
+            paths_order.append(o["path"])
+    for p in paths_order:
+        rel = _rel_under_audio_storage(p)
+        if rel in seen_rel:
+            continue
+        seen_rel.add(rel)
+        finalize_narration_storage(p, user_id, rel)
+
+    rel_primary = _rel_under_audio_storage(primary_abs)
+    api_segments: List[Dict[str, Any]] = []
+    for o in raw["segments"]:
+        rel = _rel_under_audio_storage(o["path"]) if o.get("path") else None
+        api_segments.append(
+            {
+                "index": o["index"],
+                "file_path": rel,
+                "duration_sec": o.get("duration_sec"),
+                "status": o["status"],
+                "timestamp_ref": o.get("timestamp_ref"),
+                "error": o.get("error"),
+                "download_url": f"/api/audio/download/{rel}" if rel else None,
+            }
+        )
+    return rel_primary, api_segments
+
+
 def _run_narration_background(
     task_id: str,
-    text: str,
+    text: Optional[str],
     user_id: str,
     config_id: str,
     project_id: Optional[str],
     voice_id: Optional[str] = None,
     model_id: Optional[str] = None,
     voice_settings: Optional[Dict[str, Any]] = None,
+    segments: Optional[List[Dict[str, Any]]] = None,
+    options: Optional[Dict[str, Any]] = None,
 ) -> None:
     """
-    Worker que roda em background: divide texto por sentenças, gera cada chunk,
-    atualiza progresso na tarefa, concatena e salva o path final.
+    Worker em background: modo sentenças (legado) ou modo segmentado (paralelo + ffprobe).
     """
     db = SessionLocal()
     try:
@@ -118,7 +260,6 @@ def _run_narration_background(
             task.error_message = "Config de áudio não encontrada."
             db.commit()
             return
-        # Overrides vindos do Kit Viral (runtime)
         if voice_id is not None:
             settings_dict["voice_id"] = voice_id
         if model_id:
@@ -126,14 +267,87 @@ def _run_narration_background(
         if isinstance(voice_settings, dict) and voice_settings:
             settings_dict.update(voice_settings)
 
+        use_case = _get_use_case()
+
+        if segments and len(segments) > 0:
+            opts = options or {}
+            task.total_chunks = len(segments)
+            task.status = "processing"
+            task.progress = 5
+            task.current_step = f"Sintetizando {len(segments)} segmento(s) em paralelo..."
+            db.commit()
+            try:
+                raw = use_case.execute_segmented(
+                    provider_name=provider,
+                    segments=segments,
+                    credentials=credentials,
+                    settings=settings_dict,
+                    project_id=project_id,
+                    generate_master=bool(opts.get("generate_master", True)),
+                    max_parallel=int(opts.get("max_parallel_segments", 5)),
+                    max_retries_per_segment=int(opts.get("max_retries_per_segment", 3)),
+                )
+            except Exception as e:
+                logger.exception("Narração segmentada falhou task_id=%s", task_id)
+                task.status = "failed"
+                task.error_message = str(e)[:2000]
+                db.commit()
+                return
+
+            if not raw["any_success"]:
+                task.status = "failed"
+                errs = raw.get("errors") or []
+                task.error_message = (
+                    "Todos os segmentos falharam. "
+                    + "; ".join(f"#{e.get('index')}: {e.get('message', '')}" for e in errs)[:1900]
+                )
+                task.progress = 100
+                db.commit()
+                return
+
+            try:
+                rel_primary, api_segments = _finalize_segmented_outputs(raw, user_id)
+            except Exception as ex:
+                logger.exception("Finalize segmentado task_id=%s", task_id)
+                task.status = "failed"
+                task.error_message = str(ex)[:2000]
+                db.commit()
+                return
+
+            task.result_path = rel_primary
+            task.progress = 100
+            task.status = "completed"
+            task.current_step = "Concluído"
+            fi = _failed_indices_from_segment_payload(
+                {"errors": raw.get("errors") or [], "segments": raw.get("segments") or []}
+            )
+            task.result_payload_json = json.dumps(
+                {
+                    "partial_success": raw["partial_success"],
+                    "errors": raw["errors"],
+                    "failed_indices": fi,
+                    "segments": api_segments,
+                },
+                ensure_ascii=False,
+            )
+            db.commit()
+            audio_svc.mark_last_used(user_id, config_id)
+            logger.info(
+                "Narração segmentada concluída task_id=%s master=%s partial=%s",
+                task_id,
+                task.result_path,
+                raw["partial_success"],
+            )
+            return
+
+        # ── Legado: divisão por sentenças ─────────────────────────────────
         splitter = TextSplitterService()
-        chunks = splitter.split_by_sentences(text, max_chars=1500)
+        chunks = splitter.split_by_sentences(text or "", max_chars=1500)
         task.total_chunks = len(chunks)
         task.status = "processing"
         task.progress = 0
         task.current_step = f"Gerando parte 1 de {len(chunks)}..." if chunks else "Preparando..."
         db.commit()
-        use_case = _get_use_case()
         storage_dir = "storage/audio"
         if project_id:
             base_dir = os.path.join(storage_dir, f"project_{project_id}")
@@ -145,7 +359,6 @@ def _run_narration_background(
         temp_paths: List[str] = []
         try:
             for i, chunk in enumerate(chunks):
-                # Atualiza progresso no início da parte para o polling refletir logo (evita "travou em 0%")
                 task.progress = int((i / len(chunks)) * 90)
                 task.current_step = f"Gerando parte {i + 1} de {len(chunks)}..."
                 db.commit()
@@ -159,6 +372,7 @@ def _run_narration_background(
                 db.commit()
             if len(temp_paths) == 1:
                 import shutil
+
                 shutil.move(temp_paths[0], final_path)
             else:
                 _concat_mp3_files(temp_paths, final_path)
@@ -172,7 +386,6 @@ def _run_narration_background(
             audio_svc.mark_last_used(user_id, config_id)
             finalize_narration_storage(final_path, user_id, task.result_path)
             logger.info("Narração assíncrona concluída task_id=%s result_path=%s", task_id, task.result_path)
-            # Só remove temporários após commit OK; assim não perdemos arquivos se algo falhar depois
             for p in temp_paths:
                 try:
                     if os.path.isfile(p):
@@ -184,7 +397,6 @@ def _run_narration_background(
             task.status = "failed"
             task.error_message = str(e)[:2000]
             db.commit()
-            # Não apaga temp_paths em falha: arquivos parciais ficam para debug/recuperação
     finally:
         db.close()
 
@@ -852,6 +1064,8 @@ def generate_narration_async(
     db.add(task)
     db.commit()
     db.refresh(task)
+    seg_payload = [s.model_dump() for s in request.segments] if request.segments else None
+    opts_payload = request.options.model_dump() if request.options else None
     background_tasks.add_task(
         _run_narration_background,
         str(task.id),
@@ -862,6 +1076,8 @@ def generate_narration_async(
         request.voice_id,
         request.model_id,
         request.voice_settings,
+        seg_payload,
+        opts_payload,
     )
     return GenerateNarrationAsyncResponse(
         task_id=str(task.id),
@@ -891,6 +1107,40 @@ def get_narration_status(
     download_url = None
     if task.status == "completed" and task.result_path:
         download_url = f"/api/audio/download/{task.result_path}"
+    partial_success = None
+    failed_indices: Optional[List[int]] = None
+    segment_results: Optional[List[NarrationSegmentResultItem]] = None
+    if task.result_payload_json:
+        try:
+            payload = json.loads(task.result_payload_json)
+            ps = payload.get("partial_success")
+            partial_success = bool(ps) if ps is not None else None
+            fi = payload.get("failed_indices")
+            if isinstance(fi, list) and all(isinstance(x, int) for x in fi):
+                failed_indices = sorted(set(fi))
+            elif isinstance(fi, list):
+                try:
+                    failed_indices = sorted({int(x) for x in fi})
+                except (TypeError, ValueError):
+                    failed_indices = _failed_indices_from_segment_payload(payload)
+            else:
+                failed_indices = _failed_indices_from_segment_payload(payload)
+            segs = payload.get("segments") or []
+            segment_results = [
+                NarrationSegmentResultItem(
+                    index=int(s.get("index", 0)),
+                    file_path=s.get("file_path"),
+                    duration_sec=s.get("duration_sec"),
+                    status=str(s.get("status", "")),
+                    timestamp_ref=s.get("timestamp_ref"),
+                    error=s.get("error"),
+                    download_url=s.get("download_url"),
+                )
+                for s in segs
+            ]
+        except (json.JSONDecodeError, TypeError, ValueError):
+            segment_results = None
+            failed_indices = None
     return NarrationStatusResponse(
         task_id=str(task.id),
         status=task.status,
@@ -900,6 +1150,9 @@ def get_narration_status(
         result_path=task.result_path,
         download_url=download_url,
         error_message=task.error_message,
+        partial_success=partial_success,
+        failed_indices=failed_indices,
+        segment_results=segment_results,
     )
 
 
@@ -944,10 +1197,67 @@ def generate_narration(
         settings.update(request.voice_settings)
 
     use_case = _get_use_case()
+
+    if request.segments and len(request.segments) > 0:
+        opts = request.options or NarrationGenerationOptions()
+        try:
+            raw = use_case.execute_segmented(
+                provider_name=provider,
+                segments=[s.model_dump() for s in request.segments],
+                credentials=credentials,
+                settings=settings,
+                project_id=request.project_id,
+                generate_master=opts.generate_master,
+                max_parallel=opts.max_parallel_segments,
+                max_retries_per_segment=opts.max_retries_per_segment,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+        except AudioProviderError as e:
+            code = status.HTTP_400_BAD_REQUEST if e.status_code in (401, 404, 422) else status.HTTP_502_BAD_GATEWAY
+            if e.status_code == 429:
+                code = status.HTTP_429_TOO_MANY_REQUESTS
+            raise HTTPException(status_code=code, detail=e.message)
+
+        if not raw["any_success"]:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Todos os segmentos de narração falharam.",
+            )
+        try:
+            rel_primary, api_segments = _finalize_segmented_outputs(raw, str(current_user.id))
+        except ValueError as e:
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+        audio_svc.mark_last_used(str(current_user.id), config_id)
+        items = [
+            NarrationSegmentResultItem(
+                index=int(s["index"]),
+                file_path=s.get("file_path"),
+                duration_sec=s.get("duration_sec"),
+                status=str(s.get("status", "")),
+                timestamp_ref=s.get("timestamp_ref"),
+                error=s.get("error"),
+                download_url=s.get("download_url"),
+            )
+            for s in api_segments
+        ]
+        return GenerateNarrationResponse(
+            file_path=rel_primary,
+            download_url=f"/api/audio/download/{rel_primary}",
+            provider=provider,
+            partial_success=raw["partial_success"],
+            failed_indices=_failed_indices_from_segment_payload(
+                {"errors": raw.get("errors") or [], "segments": raw.get("segments") or []}
+            ),
+            segment_errors=raw["errors"] or None,
+            segments=items,
+        )
+
     try:
         file_path = use_case.execute(
             provider_name=provider,
-            text=request.text,
+            text=request.text or "",
             credentials=credentials,
             settings=settings,
             project_id=request.project_id,

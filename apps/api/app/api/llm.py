@@ -64,6 +64,7 @@ from app.script_modeling.domain.language import (
 )
 from app.core.database import get_db, SessionLocal
 from app.models.image_generation_task import ImageGenerationTask
+from app.schemas.script_generation import ScriptGenerationResponse
 
 router = APIRouter(prefix="/api/llm")
 
@@ -342,6 +343,13 @@ class ScriptGenerationRequest(BaseModel):
     expert_pipeline_state: Optional[Dict[str, Any]] = Field(
         None,
         description="Legado: ignorado (geração atual usa uma chamada LLM).",
+    )
+    strict_retention: bool = Field(
+        False,
+        description=(
+            "Reservado: quando o pipeline enviar beats PicoClaw no mesmo pedido, "
+            "`True` obrigará roteiro a passar na validação de retenção (422 se falhar)."
+        ),
     )
 
 
@@ -1428,7 +1436,7 @@ def test_llm_connection(
 
 
 # Endpoints específicos para o Starter AI
-@router.post("/generate-script", response_model=Dict[str, Any])
+@router.post("/generate-script", response_model=ScriptGenerationResponse)
 def generate_video_script(
     request_data: ScriptGenerationRequest,
     current_user: User = Depends(get_current_user),
@@ -1437,6 +1445,9 @@ def generate_video_script(
 ):
     """
     Gera script para vídeo usando LLM do usuário (uma chamada; respeita max_tokens / max_words).
+
+    Resposta (`ScriptGenerationResponse`): `metadata` pode incluir `retention_validation` quando o fluxo
+    repassa beats PicoClaw (Meu Lançamento / pipeline Expert); ver schema OpenAPI.
     """
     try:
         llm_service = get_llm_service(db)
@@ -1935,12 +1946,26 @@ def _run_visual_script_llm_chunk(
     n_segments: int = 1,
     voice_time_start_sec: float = 0.0,
     prompt_suffix: str = "",
+    picoclaw_mode: bool = False,
     temperature: float = 0.35,
     accept_llm_result: Optional[Callable[[Dict[str, Any]], bool]] = None,
 ) -> tuple[List[VisualSceneItem], str]:
     max_out = _visual_script_max_tokens(target_scenes)
     suffix = f"\n{prompt_suffix.strip()}\n" if prompt_suffix.strip() else ""
-    if n_segments <= 1 or segment_index == 0:
+    if picoclaw_mode:
+        if n_segments <= 1 or segment_index == 0:
+            timeline_rule = (
+                "TIMELINE (PICOCLAW / retention): Each paragraph in AUDIO SCRIPT starts with M:SS-M:SS from "
+                "reference-video modeling. Every timestamp_estimated MUST fall inside that paragraph's window; "
+                "do not substitute an artificial grid. Scene order = paragraph order."
+            )
+        else:
+            t0 = _voice_time_mmss(voice_time_start_sec)
+            timeline_rule = (
+                f"TIMELINE (PICOCLAW): Segment {segment_index + 1} of {n_segments}. First scene here aligns near "
+                f"**{t0}** per paragraph markers in AUDIO SCRIPT; contiguous with the previous segment (no gap/overlap)."
+            )
+    elif n_segments <= 1 or segment_index == 0:
         timeline_rule = (
             "TIMELINE: This is the **first** part of the full script. The **first** scene's "
             "timestamp_estimated must **start** at 0:00 (full video start)."
@@ -1990,10 +2015,15 @@ def generate_visual_script(
     _: None = Depends(rate_limit_generation),
 ):
     """
-    Motor F: guia de cenas para retenção (canal dark) — muitas cenas curtas (~4–6s no corpo),
-    hook mais rápido, clímax um pouco mais lento. Prompts prontos para Midjourney/DALL-E.
+    Motor F: guia de cenas para retenção (canal dark).
+
+    Se o roteiro tiver batidas PicoClaw (`m:ss-mm:ss` por parágrafo), o número de cenas e os
+    segmentos enviados ao LLM seguem **essas batidas**, não um corte fixo por palavra.
+    Caso contrário, mantém o modo por contagem de palavras (~155 wpm).
     """
     try:
+        from app.services.script_sync import _parse_timestamp_range_to_seconds, parse_picoclaw_inline_beats
+
         llm_service = get_llm_service(db)
         script_body = (request_data.script or "")[:_VISUAL_SCRIPT_MAX_INPUT_CHARS].strip()
         words = script_body.split()
@@ -2001,45 +2031,100 @@ def generate_visual_script(
         if wc == 0:
             return VisualScriptResponse(scenes=[])
 
-        target_scenes, est_min, est_sec = _visual_script_targets(wc)
-        n_chunks = max(1, math.ceil(target_scenes / float(_VISUAL_SCRIPT_SCENES_PER_LLM_CALL)))
-        word_counts = _distribute_int_across_chunks(wc, n_chunks)
-        scene_targets = _distribute_int_across_chunks(target_scenes, n_chunks)
-
+        beats = parse_picoclaw_inline_beats(script_body)
         scenes: List[VisualSceneItem] = []
         last_raw = ""
-        base_idx = 0
-        w_offset = 0
-        for ci in range(n_chunks):
-            wc_c = word_counts[ci] if ci < len(word_counts) else 0
-            t_c = scene_targets[ci] if ci < len(scene_targets) else 0
-            if wc_c < 1 or t_c < 1:
-                w_offset += wc_c
-                continue
-            chunk_words = words[w_offset : w_offset + wc_c]
-            w_offset += wc_c
-            script_chunk = " ".join(chunk_words)
-            est_min_c = wc_c / _VISUAL_SCRIPT_WPM
-            est_sec_c = est_min_c * 60.0
-            cum_words_before = w_offset - wc_c
-            voice_time_start_sec = (cum_words_before / _VISUAL_SCRIPT_WPM) * 60.0
-            accept = _visual_script_chunk_accept_factory(t_c)
-            part, last_raw = _run_visual_script_llm_chunk(
-                llm_service,
-                str(current_user.id),
-                script_chunk,
-                t_c,
-                wc_c,
-                est_min_c,
-                est_sec_c,
-                base_idx,
-                segment_index=ci,
-                n_segments=n_chunks,
-                voice_time_start_sec=voice_time_start_sec,
-                accept_llm_result=accept,
+        target_scenes = 0
+
+        if len(beats) >= 2:
+            beats_eff = beats[:_VISUAL_SCRIPT_MAX_TARGET_SCENES]
+            N = len(beats_eff)
+            target_scenes = N
+            n_chunks = max(1, math.ceil(N / float(_VISUAL_SCRIPT_SCENES_PER_LLM_CALL)))
+            beat_counts = _distribute_int_across_chunks(N, n_chunks)
+
+            picoclaw_suffix = (
+                "PICOCLAW / RETENÇÃO (TubeQuant): AUDIO SCRIPT has exactly TARGET_SCENE_COUNT paragraphs, each "
+                "starting with `m:ss-mm:ss` from reference-video retention modeling. Output EXACTLY that many scenes in order. "
+                "audio_segment = only the spoken words for that paragraph (no timestamp prefix)."
             )
-            scenes.extend(part)
-            base_idx += len(part)
+
+            base_idx = 0
+            beat_offset = 0
+            for ci in range(n_chunks):
+                n_beats = beat_counts[ci] if ci < len(beat_counts) else 0
+                if n_beats < 1:
+                    continue
+                chunk_beats = beats_eff[beat_offset : beat_offset + n_beats]
+                beat_offset += n_beats
+
+                script_chunk = "\n".join(f"{tl} {body}" for tl, body in chunk_beats)
+                t_c = len(chunk_beats)
+                wc_c = len(script_chunk.split())
+                est_min_c = wc_c / _VISUAL_SCRIPT_WPM
+                est_sec_c = est_min_c * 60.0
+
+                first_tl = chunk_beats[0][0]
+                vs0, _ve = _parse_timestamp_range_to_seconds(first_tl)
+                voice_time_start_sec = float(vs0)
+
+                accept = _visual_script_chunk_accept_factory(t_c)
+                part, last_raw = _run_visual_script_llm_chunk(
+                    llm_service,
+                    str(current_user.id),
+                    script_chunk,
+                    t_c,
+                    wc_c,
+                    est_min_c,
+                    est_sec_c,
+                    base_idx,
+                    segment_index=ci,
+                    n_segments=n_chunks,
+                    voice_time_start_sec=voice_time_start_sec,
+                    prompt_suffix=picoclaw_suffix,
+                    picoclaw_mode=True,
+                    accept_llm_result=accept,
+                )
+                scenes.extend(part)
+                base_idx += len(part)
+        else:
+            target_scenes, est_min, est_sec = _visual_script_targets(wc)
+            n_chunks = max(1, math.ceil(target_scenes / float(_VISUAL_SCRIPT_SCENES_PER_LLM_CALL)))
+            word_counts = _distribute_int_across_chunks(wc, n_chunks)
+            scene_targets = _distribute_int_across_chunks(target_scenes, n_chunks)
+
+            base_idx = 0
+            w_offset = 0
+            for ci in range(n_chunks):
+                wc_c = word_counts[ci] if ci < len(word_counts) else 0
+                t_c = scene_targets[ci] if ci < len(scene_targets) else 0
+                if wc_c < 1 or t_c < 1:
+                    w_offset += wc_c
+                    continue
+                chunk_words = words[w_offset : w_offset + wc_c]
+                w_offset += wc_c
+                script_chunk = " ".join(chunk_words)
+                est_min_c = wc_c / _VISUAL_SCRIPT_WPM
+                est_sec_c = est_min_c * 60.0
+                cum_words_before = w_offset - wc_c
+                voice_time_start_sec = (cum_words_before / _VISUAL_SCRIPT_WPM) * 60.0
+                accept = _visual_script_chunk_accept_factory(t_c)
+                part, last_raw = _run_visual_script_llm_chunk(
+                    llm_service,
+                    str(current_user.id),
+                    script_chunk,
+                    t_c,
+                    wc_c,
+                    est_min_c,
+                    est_sec_c,
+                    base_idx,
+                    segment_index=ci,
+                    n_segments=n_chunks,
+                    voice_time_start_sec=voice_time_start_sec,
+                    accept_llm_result=accept,
+                )
+                scenes.extend(part)
+                base_idx += len(part)
 
         if _visual_scenes_degenerate(scenes, target_scenes):
             raise HTTPException(
@@ -3990,11 +4075,15 @@ def generate_script_impl(
     subscription_plan: Optional[str] = None,
     llm_config_id: Optional[str] = None,
     use_platform_runpod: bool = False,
+    strict_retention: bool = False,
 ) -> Dict[str, Any]:
     """
     Gera um script de vídeo via LLM. Usado pelo endpoint /generate-script e pelo starter (Meu Lançamento).
     Quando reference_video_title é fornecido, ativa o modo de modelagem estrutural.
     Retorna {"script": str, "metadata": {...}}.
+
+    strict_retention: com beats PicoClaw, se True e a validação pós-LLM falhar,
+    levanta HTTP 422 (detalhe = RetentionValidationResult em JSON) em vez de devolver o roteiro.
     """
     from app.api.script_locale_access import resolve_and_check_script_locale
 
@@ -4301,30 +4390,78 @@ def generate_script_impl(
     word_count = len(narration_ready_text.split())
     exceeded_limit = bool(max_words and word_count > max_words)
 
+    retention_validation: Optional[dict[str, Any]] = None
+    if reference_retention_beats and isinstance(reference_retention_beats, dict):
+        _rb = reference_retention_beats.get("beats")
+        if isinstance(_rb, list) and len(_rb) >= 1:
+            try:
+                from app.services.script_retention_validation import validate_script_retention
+
+                retention_validation = validate_script_retention(
+                    raw_script,
+                    reference_retention_beats,
+                    language,
+                )
+            except Exception as exc:
+                import logging
+
+                logging.getLogger(__name__).warning(
+                    "retention_validation_failed user_id=%s err=%s",
+                    user_id,
+                    exc,
+                    exc_info=True,
+                )
+                retention_validation = {
+                    "is_valid": False,
+                    "skipped": True,
+                    "reason": "validator_exception",
+                    "detail": str(exc)[:200],
+                }
+
+    if strict_retention and retention_validation is not None and not retention_validation.get(
+        "is_valid", True
+    ):
+        from app.schemas.script_generation import RetentionValidationResult
+
+        try:
+            _detail_payload = RetentionValidationResult.model_validate(
+                retention_validation
+            ).model_dump()
+        except Exception:
+            _detail_payload = dict(retention_validation)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=_detail_payload,
+        )
+
+    metadata: Dict[str, Any] = {
+        "niche": niche,
+        "subniche": subniche,
+        "provider": result["provider"],
+        "model": result["model"],
+        "byok_provider": result["provider"],
+        "byok_model": result["model"],
+        "byok_config_id": result.get("config_id"),
+        "tokens_used": result["tokens_used"],
+        "cost_usd": result["cost_usd"],
+        "reference_video_title": reference_video_title,
+        "hook_style": hook_style,
+        "modeled": bool(reference_video_title),
+        "word_count": word_count,
+        "word_limit": max_words,
+        "exceeded_limit": exceeded_limit,
+        "script_pipeline": "single_call",
+        "use_platform_runpod": bool(use_platform_runpod),
+        "script_completion_retries": script_completion_retries,
+    }
+    if retention_validation is not None:
+        metadata["retention_validation"] = retention_validation
+
     return {
         "script": raw_script,
         "formatted_script": raw_script,
         "narration_ready_text": narration_ready_text,
-        "metadata": {
-            "niche": niche,
-            "subniche": subniche,
-            "provider": result["provider"],
-            "model": result["model"],
-            "byok_provider": result["provider"],
-            "byok_model": result["model"],
-            "byok_config_id": result.get("config_id"),
-            "tokens_used": result["tokens_used"],
-            "cost_usd": result["cost_usd"],
-            "reference_video_title": reference_video_title,
-            "hook_style": hook_style,
-            "modeled": bool(reference_video_title),
-            "word_count": word_count,
-            "word_limit": max_words,
-            "exceeded_limit": exceeded_limit,
-            "script_pipeline": "single_call",
-            "use_platform_runpod": bool(use_platform_runpod),
-            "script_completion_retries": script_completion_retries,
-        },
+        "metadata": metadata,
     }
 
 

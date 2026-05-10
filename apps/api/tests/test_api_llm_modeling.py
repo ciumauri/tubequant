@@ -172,6 +172,93 @@ class TestRetentionWordBudget:
         assert 500 <= eff <= 580
 
 
+class TestStrictRetentionEnforcement:
+    def test_strict_retention_raises_422_when_validation_invalid(self):
+        from fastapi import HTTPException
+
+        from app.api.llm import generate_script_impl
+
+        fake_invalid = {
+            "is_valid": False,
+            "skipped": False,
+            "error_codes": ["ERR_OVERFLOW_BEAT"],
+            "failed_beat_indices": [0],
+            "segments": [],
+            "error_report": "Reduzir palavras",
+            "language": "pt-BR",
+            "wps_used": 2.4,
+            "overflow_tolerance": 0.15,
+            "underflow_warning_ratio": 0.3,
+            "parsed_segment_count": 2,
+            "beat_count": 2,
+        }
+        service = MagicMock()
+        service.generate_content.return_value = _script_response()
+        with (
+            patch("app.api.llm.get_llm_service", return_value=service),
+            patch(
+                "app.api.script_locale_access.resolve_and_check_script_locale",
+                return_value="pt-BR",
+            ),
+            patch(
+                "app.services.script_retention_validation.validate_script_retention",
+                return_value=fake_invalid,
+            ),
+        ):
+            with pytest.raises(HTTPException) as ei:
+                generate_script_impl(
+                    db=MagicMock(),
+                    user_id="u",
+                    niche="n",
+                    subniche="s",
+                    language="pt-BR",
+                    reference_retention_beats={"beats": [{"start": 0, "end": 10}]},
+                    strict_retention=True,
+                )
+        assert ei.value.status_code == 422
+        assert ei.value.detail["is_valid"] is False
+        assert "ERR_OVERFLOW_BEAT" in ei.value.detail["error_codes"]
+
+    def test_strict_retention_false_returns_metadata_even_when_invalid(self):
+        from app.api.llm import generate_script_impl
+
+        fake_invalid = {
+            "is_valid": False,
+            "skipped": False,
+            "error_codes": ["ERR_OVERFLOW_BEAT"],
+            "failed_beat_indices": [0],
+            "segments": [],
+            "error_report": "",
+            "language": "pt-BR",
+            "wps_used": 2.4,
+            "parsed_segment_count": 1,
+            "beat_count": 1,
+        }
+        service = MagicMock()
+        service.generate_content.return_value = _script_response()
+        with (
+            patch("app.api.llm.get_llm_service", return_value=service),
+            patch(
+                "app.api.script_locale_access.resolve_and_check_script_locale",
+                return_value="pt-BR",
+            ),
+            patch(
+                "app.services.script_retention_validation.validate_script_retention",
+                return_value=fake_invalid,
+            ),
+        ):
+            out = generate_script_impl(
+                db=MagicMock(),
+                user_id="u",
+                niche="n",
+                subniche="s",
+                language="pt-BR",
+                reference_retention_beats={"beats": [{"start": 0, "end": 10}]},
+                strict_retention=False,
+            )
+        assert out["metadata"]["retention_validation"]["is_valid"] is False
+
+
 # ---------------------------------------------------------------------------
 # generate-script (uma chamada LLM)
 # ---------------------------------------------------------------------------

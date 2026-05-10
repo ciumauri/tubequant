@@ -395,6 +395,13 @@ class GenerateDayModelingContext(BaseModel):
     video_index: int | None = None
     llm_config_id: str | None = None
     use_platform_runpod: bool = False
+    strict_retention: bool = Field(
+        False,
+        description=(
+            "Se True, falha com HTTP 422 quando o roteiro não passar na validação determinística "
+            "contra os beats PicoClaw (overflow, mismatch de parágrafos, etc.)."
+        ),
+    )
 
 
 @router.get("/launches/{launch_id}/outlier-favorites")
@@ -2003,6 +2010,7 @@ def generate_plan_day_scripts(
             subscription_plan=str(current_user.subscription_plan or ""),
             llm_config_id=preferred_llm,
             use_platform_runpod=use_platform_rp,
+            strict_retention=bool(modeling and modeling.strict_retention),
         )
         raw = script_result.get("script") or ""
         raw = normalize_typo_marked_script_markers(raw)

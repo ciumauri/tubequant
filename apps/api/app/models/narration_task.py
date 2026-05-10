@@ -30,6 +30,8 @@ class NarrationTask(Base):
 
     result_path = Column(String(500), nullable=True)  # path relativo em storage/audio
     error_message = Column(Text, nullable=True)
+    # JSON: modo segmentado — lista de segmentos, erros parciais, flags (ver GenerateNarrationUseCase)
+    result_payload_json = Column(Text, nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())

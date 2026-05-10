@@ -8,8 +8,10 @@ import {
   generatePlanDayIdeas,
   generatePlanDayScripts,
   analyzeCTR,
+  RetentionValidationError,
   type GenerateDayModelingContext,
   type CTRAdvisorRequest,
+  type RetentionValidationResult,
 } from '@/lib/api/starter'
 import { getStoredToken } from '@/lib/api/auth'
 
@@ -97,9 +99,43 @@ describe('starter modeling API', () => {
     it('propaga mensagem do backend no erro', async () => {
       ;(global.fetch as jest.Mock).mockResolvedValueOnce({
         ok: false,
+        status: 400,
         json: () => Promise.resolve({ detail: 'Gere as ideias primeiro.' }),
       })
       await expect(generatePlanDayScripts('plan-1', 9)).rejects.toThrow('Gere as ideias primeiro.')
+    })
+
+    it('HTTP 422 com validação de retenção lança RetentionValidationError tipado', async () => {
+      const payload: RetentionValidationResult = {
+        is_valid: false,
+        skipped: false,
+        error_codes: ['ERR_OVERFLOW_BEAT'],
+        failed_beat_indices: [0, 2],
+        segments: [],
+        error_report: 'Reduzir palavras nos beats FAIL.',
+        language: 'pt-BR',
+        wps_used: 2.4,
+        parsed_segment_count: 4,
+        beat_count: 4,
+      }
+      ;(global.fetch as jest.Mock).mockResolvedValueOnce({
+        ok: false,
+        status: 422,
+        json: () => Promise.resolve({ detail: payload }),
+      })
+      let err: unknown
+      try {
+        await generatePlanDayScripts('plan-1', 9)
+      } catch (e) {
+        err = e
+      }
+      expect(err).toBeInstanceOf(RetentionValidationError)
+      if (err instanceof RetentionValidationError) {
+        expect(err.status).toBe(422)
+        expect(err.details).toEqual(payload)
+        expect(err.details.failed_beat_indices).toEqual([0, 2])
+        expect(err.message).toContain('Reduzir')
+      }
     })
   })
 

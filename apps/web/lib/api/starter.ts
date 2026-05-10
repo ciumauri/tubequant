@@ -1117,6 +1117,11 @@ export interface GenerateDayModelingContext {
   llm_config_id?: string;
   /** RunPod da plataforma (Pro/Enterprise + chave no Admin). */
   use_platform_runpod?: boolean;
+  /**
+   * Se true, a API responde HTTP 422 com corpo `detail` = RetentionValidationResult quando o roteiro
+   * não passa na validação contra os beats PicoClaw (evita TTS com roteiro “estourado”).
+   */
+  strict_retention?: boolean;
 }
 
 /** Corpo de generate-ideas: referência + gancho. */
@@ -1175,8 +1180,18 @@ export async function generatePlanDayScripts(
     }
   );
   if (!response.ok) {
-    const msg = await response.json().catch(() => ({}));
-    throw new Error((msg as { detail?: string }).detail ?? 'Falha ao gerar roteiros do dia');
+    const msg = (await response.json().catch(() => ({}))) as { detail?: unknown };
+    const d = msg.detail;
+    if (response.status === 422 && isRetentionValidationResultPayload(d)) {
+      throw new RetentionValidationError(d);
+    }
+    const message =
+      typeof d === 'string'
+        ? d
+        : d != null && typeof d === 'object'
+          ? JSON.stringify(d)
+          : 'Falha ao gerar roteiros do dia';
+    throw new Error(message);
   }
   return response.json();
 }
@@ -1288,6 +1303,72 @@ export async function getScriptEngineOptions(): Promise<ScriptEngineOptionsRespo
   };
 }
 
+/** Resultado da validação PicoClaw × roteiro (metadata da API; opcional). */
+export interface RetentionValidationSegmentItem {
+  beat_index: number;
+  timestamp?: string | null;
+  text?: string;
+  target_duration_sec?: number | null;
+  target_words?: number | null;
+  actual_words?: number;
+  delta_ratio?: number | null;
+  estimated_speech_sec?: number | null;
+  status: string;
+  code?: string | null;
+}
+
+export interface RetentionValidationResult {
+  is_valid: boolean;
+  skipped?: boolean;
+  reason?: string | null;
+  error_codes?: string[];
+  failed_beat_indices?: number[];
+  segments?: RetentionValidationSegmentItem[];
+  error_report?: string;
+  language?: string;
+  wps_used?: number | null;
+  overflow_tolerance?: number | null;
+  underflow_warning_ratio?: number | null;
+  parsed_segment_count?: number | null;
+  beat_count?: number | null;
+  detail?: string | null;
+}
+
+/** Identifica o payload `detail` do HTTP 422 emitido por `strict_retention` no backend. */
+export function isRetentionValidationResultPayload(d: unknown): d is RetentionValidationResult {
+  if (d === null || typeof d !== 'object') return false;
+  const o = d as Record<string, unknown>;
+  if (typeof o.is_valid !== 'boolean') return false;
+  return (
+    Array.isArray(o.error_codes) ||
+    typeof o.skipped === 'boolean' ||
+    Array.isArray(o.segments) ||
+    typeof o.parsed_segment_count === 'number' ||
+    Array.isArray(o.failed_beat_indices)
+  );
+}
+
+/**
+ * Erro HTTP 422 da validação determinística de retenção (PicoClaw × roteiro).
+ * O cliente pode inspecionar `details` sem `JSON.parse` manual.
+ */
+export class RetentionValidationError extends Error {
+  readonly status = 422 as const;
+  readonly details: RetentionValidationResult;
+
+  constructor(details: RetentionValidationResult, message?: string) {
+    const msg =
+      message?.trim() ||
+      details.error_report?.trim() ||
+      (details.error_codes?.length ? details.error_codes.join(', ') : '') ||
+      'Validação de retenção falhou.';
+    super(msg);
+    this.name = 'RetentionValidationError';
+    this.details = details;
+    Object.setPrototypeOf(this, RetentionValidationError.prototype);
+  }
+}
+
 // Types para geração de conteúdo com LLM
 export interface ScriptGenerationRequest {
   niche: string;
@@ -1311,6 +1392,11 @@ export interface ScriptGenerationRequest {
   retention_level?: 'default' | 'hardcore';
   /** Legado: ignorado pela API atual (geração em uma chamada). */
   expert_pipeline_state?: Record<string, unknown>;
+  /**
+   * Reservado para quando o mesmo pedido incluir beats PicoClaw; com pipeline unificado,
+   * `true` pode forçar HTTP 422 se a validação de retenção falhar.
+   */
+  strict_retention?: boolean;
 }
 
 export interface ScriptGenerationResponse {
@@ -1339,6 +1425,8 @@ export interface ScriptGenerationResponse {
     /** `single_call` = uma chamada LLM; `expert` apenas em dados antigos. */
     script_pipeline?: 'single_call' | 'expert';
     expert?: Record<string, unknown>;
+    /** Presente no pipeline Meu Lançamento com vídeo de referência / beats PicoClaw. */
+    retention_validation?: RetentionValidationResult;
   };
 }
 

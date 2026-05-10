@@ -40,6 +40,7 @@ import { Progress } from '@/components/ui/progress';
 import { ThumbnailCard } from '@/components/dashboard/thumbnail-card';
 import { ImageSkeleton } from '@/components/dashboard/skeletons';
 import { Dialog } from '@/components/ui/dialog';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SeoExtractor } from './llm/seo-extractor';
 import { Link } from '@/components/link';
@@ -1008,6 +1009,8 @@ export interface ViralProductionGuideRow {
 const WPM = 155;
 /** Referência ~7s por batida no cálculo de N linhas (Motor F / API); durações reais no guia usam jitter. */
 const GUIDE_SECONDS_PER_BEAT = 7;
+/** Diferença mínima (s) entre fim do guia e duração do MP3 para mostrar aviso — guia é referência, áudio adapta. */
+const GUIDE_AUDIO_MISMATCH_THRESHOLD_SEC = 5;
 
 /** Multiplicador determinístico ~[0.84, 1.20] por linha — evita cadência idêntica cena a cena. */
 function guideJitterMultiplier(rowIndex: number): number {
@@ -1059,7 +1062,7 @@ function parseTimeLabelToStartEndSeconds(timeLabel: string): { start: number; en
   return { start, end };
 }
 
-/** Ajusta a linha do tempo para a primeira cena começar em 0:00 (Motor F/LLM costumam deslocar o início). */
+/** Primeira batida em 0:00 na UI/PDF (Motor F às vezes desloca o início). */
 function rebaseGuideTimeLabelsToStartAtZero(
   rows: ViralProductionGuideRow[]
 ): ViralProductionGuideRow[] {
@@ -1089,6 +1092,65 @@ function formatTimeLabelCompact(raw: string): string {
   }
   const s = (raw || '').trim();
   return s || `${formatMMSS(0)}-${formatMMSS(GUIDE_SECONDS_PER_BEAT)}`;
+}
+
+/**
+ * PicoClaw / retenção: cada linha pode começar por `m:ss-mm:ss` antes do texto da narração.
+ * Devolve batidas na ordem do roteiro (corpo por linha, continuações sem novo timestamp acumulam).
+ */
+function parseRetentionInlineBeats(raw: string): Array<{ timeLabel: string; bodyRaw: string }> {
+  const text = (raw || '').replace(/\r\n/g, '\n').replace(/[–—]/g, '-');
+  const lines = text.split('\n');
+  const head =
+    /^\s*(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})\s*(.*)$/;
+  type Acc = { timeLabel: string; bodyLines: string[] };
+  const chunks: Acc[] = [];
+  let current: Acc | null = null;
+  for (const line of lines) {
+    const m = line.match(head);
+    if (m) {
+      if (current) chunks.push(current);
+      current = {
+        timeLabel: `${m[1]}-${m[2]}`,
+        bodyLines: [m[3].trim()].filter(Boolean),
+      };
+    } else if (current) {
+      const t = line.trim();
+      if (t) current.bodyLines.push(t);
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks
+    .map((c) => ({
+      timeLabel: c.timeLabel,
+      bodyRaw: c.bodyLines.join('\n').trim(),
+    }))
+    .filter((c) => c.bodyRaw.length > 0);
+}
+
+/**
+ * Batidas PicoClaw no card + prompts do Motor F por índice (exige regenerar guia visual após PicoClaw
+ * para N batidas = N cenas).
+ */
+function buildGuideFromRetentionBeats(
+  beats: Array<{ timeLabel: string; bodyRaw: string }>,
+  visualScenes: VisualSceneItem[] | undefined
+): ViralProductionGuideRow[] {
+  const vs = visualScenes ?? [];
+  const rows: ViralProductionGuideRow[] = [];
+  for (let i = 0; i < beats.length; i++) {
+    const beat = beats[i]!;
+    const s = vs[i];
+    rows.push({
+      timeLabel: formatTimeLabelCompact(beat.timeLabel),
+      narrationText: getCleanNarrationText(beat.bodyRaw),
+      sceneDescriptionPt: (s?.scene_description_pt || '').trim(),
+      suggestedVisual: (s?.scene_prompt_en || '').trim(),
+      videoPromptEn: (s?.video_prompt_en || '').trim(),
+      stockVideoQuery: (s?.stock_video_query || '').trim(),
+    });
+  }
+  return rows;
 }
 
 type VisualSceneLike = {
@@ -1385,6 +1447,8 @@ export function KitViralDashboard() {
   } | null>(null);
   const [generatingFinalVideo, setGeneratingFinalVideo] = useState(false);
   const [audioBlobUrl, setAudioBlobUrl] = useState<string | null>(null);
+  /** Duração real do ficheiro de narração (metadata); o guia não é escalado a isto — só aviso se divergir. */
+  const [narrationProbeDurationSec, setNarrationProbeDurationSec] = useState<number | null>(null);
   const narrationAudioRef = useRef<HTMLAudioElement | null>(null);
   const [narrationUiPlaying, setNarrationUiPlaying] = useState(false);
   const [audioConfigs, setAudioConfigs] = useState<AudioConfig[]>([]);
@@ -2073,6 +2137,31 @@ export function KitViralDashboard() {
   ]);
 
   const narrationPlayerIsLegacy = Boolean(hasLegacyNarration && !currentNarrationUrl);
+
+  useEffect(() => {
+    const src = narrationPlayerSrc;
+    if (!src) {
+      setNarrationProbeDurationSec(null);
+      return;
+    }
+    const audio = new Audio();
+    audio.preload = 'metadata';
+    const onLoaded = () => {
+      const d = audio.duration;
+      if (Number.isFinite(d) && d > 0) setNarrationProbeDurationSec(d);
+      else setNarrationProbeDurationSec(null);
+    };
+    const onErr = () => setNarrationProbeDurationSec(null);
+    audio.addEventListener('loadedmetadata', onLoaded);
+    audio.addEventListener('error', onErr);
+    audio.src = src;
+    return () => {
+      audio.removeEventListener('loadedmetadata', onLoaded);
+      audio.removeEventListener('error', onErr);
+      audio.removeAttribute('src');
+      audio.load();
+    };
+  }, [narrationPlayerSrc]);
 
   const ttsDecorWaveHeights = useMemo(() => {
     const seed = `${selectedAudioConfigId}-${narrationPlayerSrc ?? ''}`;
@@ -3308,24 +3397,57 @@ export function KitViralDashboard() {
   );
   /** Prompt completo a copiar: o que foi enviado à IA quando gerou (com overlay), senão o montado com todas as instruções. */
   const thumbPromptToCopy = kit?.generated_prompt_used ?? thumbPrompt;
-  /** Guia Viral de Produção: como na main — sync por N cenas (palavras do roteiro + prompts da API) ou fallback por frase. */
+  /**
+   * Guia Viral: batidas PicoClaw primeiro; depois Motor F. **O timeline do guia é a referência de produto** —
+   * a narração (TTS) deve adaptar-se a ele; não escalamos o guia à duração do MP3.
+   */
   const viralProductionGuide = useMemo(() => {
-    const vs = kit?.visual_scenes;
-    if (vs?.length) {
+    const rawScript = (kit?.script || kit?.formatted_script || '').trim();
+    const retentionBeats = parseRetentionInlineBeats(rawScript);
+    let rows: ViralProductionGuideRow[] = [];
+
+    if (retentionBeats.length >= 2) {
+      const merged = buildGuideFromRetentionBeats(retentionBeats, kit?.visual_scenes);
+      if (merged.length > 0) rows = merged;
+    }
+
+    if (rows.length === 0 && kit?.visual_scenes?.length) {
+      const vs = kit.visual_scenes;
       const motorAligned = vs.every(
         (s) =>
           (s.audio_segment || '').trim().length > 0 && (s.scene_prompt_en || '').trim().length > 0
       );
       if (motorAligned) {
         const aligned = buildGuideFromAlignedVisualScenes(vs);
-        if (aligned.length > 0) {
-          return rebaseGuideTimeLabelsToStartAtZero(aligned);
-        }
+        if (aligned.length > 0) rows = aligned;
       }
-      return rebaseGuideTimeLabelsToStartAtZero(calculateSyncGuide(guideNarrationText, vs, WPM));
+      if (rows.length === 0) {
+        rows = calculateSyncGuide(guideNarrationText, vs, WPM);
+      }
     }
-    return rebaseGuideTimeLabelsToStartAtZero(getEditingGuideFallback(guideNarrationText, WPM));
-  }, [guideNarrationText, kit?.visual_scenes]);
+
+    if (rows.length === 0) {
+      rows = getEditingGuideFallback(guideNarrationText, WPM);
+    }
+
+    return rebaseGuideTimeLabelsToStartAtZero(rows);
+  }, [guideNarrationText, kit?.visual_scenes, kit?.script, kit?.formatted_script]);
+
+  const guideTimelineEndSec = useMemo(() => {
+    const rows = viralProductionGuide;
+    if (!rows.length) return null;
+    return parseEndSecondsFromTimeLabel(rows[rows.length - 1]!.timeLabel) ?? null;
+  }, [viralProductionGuide]);
+
+  /** Áudio ≠ fim do guia: informativo — o utilizador deve regerar/ajustar narração; guia mantém-se. */
+  const narrationVersusGuideMismatch = useMemo(() => {
+    if (narrationStaleForSelected) return null;
+    const ad = narrationProbeDurationSec;
+    const gd = guideTimelineEndSec;
+    if (ad == null || gd == null || ad <= 0 || gd <= 0) return null;
+    if (Math.abs(ad - gd) < GUIDE_AUDIO_MISMATCH_THRESHOLD_SEC) return null;
+    return { audioSec: ad, guideSec: gd };
+  }, [narrationProbeDurationSec, guideTimelineEndSec, narrationStaleForSelected]);
 
   const seoEstimatedDurationSeconds = useMemo(() => {
     const rows = viralProductionGuide;
@@ -3620,23 +3742,26 @@ export function KitViralDashboard() {
     }
   }, [kit, planContext, t]);
 
-  /** Cenas no formato da API: visual_scenes do kit ou montadas a partir do guia (fallback). */
+  /** Cenas para PDF/API: sempre espelham as linhas do guia na UI (evita desvio para `visual_scenes` cru). */
   const scenesForExport = useMemo((): VisualSceneItem[] => {
-    if (kit?.visual_scenes?.length) return kit.visual_scenes;
     return viralProductionGuide.map((row) => ({
       timestamp_estimated: formatTimeLabelCompact(row.timeLabel),
       audio_segment: row.narrationText,
       scene_description_pt: row.sceneDescriptionPt || '',
-      scene_prompt_en: row.suggestedVisual || '—',
+      scene_prompt_en: row.suggestedVisual?.trim() || '—',
       stock_video_query: row.stockVideoQuery || '',
       video_prompt_en: row.videoPromptEn || '',
     }));
-  }, [kit?.visual_scenes, viralProductionGuide]);
+  }, [viralProductionGuide]);
 
   /** Paleta do nicho para identidade visual (legendas / borda da thumb). */
 
   const handleExportPdf = async () => {
-    if (!guideNarrationText?.trim()) {
+    const scriptForPdf =
+      viralProductionGuide.length > 0
+        ? viralProductionGuide.map((r) => r.narrationText).join('\n\n').trim()
+        : guideNarrationText.trim();
+    if (!scriptForPdf) {
       toast.error(t('kitViral.exportPdfErrorNoData', 'Roteiro vazio. Gere o roteiro primeiro.'));
       return;
     }
@@ -3648,7 +3773,7 @@ export function KitViralDashboard() {
         thumbPrompt.trim() ||
         '';
       const blob = await exportProductionGuide({
-        script: guideNarrationText,
+        script: scriptForPdf,
         scenes: scenesForExport,
         thumbnail_concept: thumbnailConceptForPdf,
         thumbnail_text: currentOverlayText ?? kit?.thumbnail_text ?? '',
@@ -5418,9 +5543,31 @@ export function KitViralDashboard() {
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 {t(
                   'kitViral.viralProductionGuideDesc',
-                  'A narração segue o texto da voz (prioridade: roteiro pronto para narração / idioma do espelho). Prompt B-Roll em inglês para Midjourney/DALL·E. Se o guia estiver desatualizado após gerar o roteiro em outro idioma, use "Gerar guia visual de cenas" de novo.'
+                  'Os tempos do guia (batidas PicoClaw / cenas) são a referência: a narração deve acompanhar essa linha. Prompt B-Roll em inglês. Se mudares o roteiro ou idioma, gere o guia visual outra vez.'
                 )}
               </p>
+              {narrationVersusGuideMismatch ? (
+                <Alert className="mt-3 border-amber-500/35 bg-amber-500/10 text-foreground dark:border-amber-400/40 dark:bg-amber-400/10">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
+                  <AlertTitle className="text-sm font-medium text-amber-950 dark:text-amber-100">
+                    {t('kitViral.guideAudioMismatchTitle', 'Duração da narração diferente do guia')}
+                  </AlertTitle>
+                  <AlertDescription className="text-xs text-amber-950/90 dark:text-amber-50/95">
+                    {t(
+                      'kitViral.guideAudioMismatchBody',
+                      'O guia termina em {{guide}}, mas o áudio atual tem {{audio}}. O guia é a referência — regenere ou edite a narração para seguir as batidas.'
+                    )
+                      .replace(
+                        '{{guide}}',
+                        formatMMSS(Math.round(narrationVersusGuideMismatch.guideSec))
+                      )
+                      .replace(
+                        '{{audio}}',
+                        formatMMSS(Math.round(narrationVersusGuideMismatch.audioSec))
+                      )}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
             </div>
 
             <div className="flex flex-col gap-4 border-t border-border/70 pt-4">

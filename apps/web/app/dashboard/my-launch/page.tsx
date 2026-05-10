@@ -19,6 +19,7 @@ import {
   updatePlanDay,
   generatePlanDayIdeas,
   generatePlanDayScripts,
+  RetentionValidationError,
   getScriptEngineOptions,
   resetLaunchState,
   setActiveLaunch,
@@ -223,6 +224,7 @@ import {
 } from '@/lib/hook-templates';
 import { UpgradeModal } from '@/components/dashboard/upgrade-modal';
 import { translateNicheName, t } from '@/lib/i18n/translate';
+import { splitPicoclawInlineSegments } from '@/lib/parse-picoclaw-script-segments';
 import { useLocale } from '@/lib/contexts/locale-context';
 import { listChannels, type Channel } from '@/lib/api/channels';
 import {
@@ -245,6 +247,7 @@ import {
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/utils/toast';
 import { Badge } from '@/components/ui/badge';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog } from '@/components/ui/dialog';
@@ -324,6 +327,135 @@ function sanitizeDisplayText(text: string | undefined): string {
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/\*([^*]+)\*/g, '$1')
     .trim();
+}
+
+/** Banner + batidas com realce após HTTP 422 `RetentionValidationError` (strict_retention). */
+function RetentionValidationUx({
+  slotKey,
+  rawScript,
+  error,
+  onDismiss,
+  onIgnoreContinue,
+  busy,
+}: {
+  slotKey: string;
+  rawScript: string;
+  error: RetentionValidationError;
+  onDismiss: () => void;
+  onIgnoreContinue: () => void;
+  busy: boolean;
+}) {
+  const mismatch =
+    error.details.error_codes?.includes('ERR_BEAT_COUNT_MISMATCH') ?? false;
+  const failed = new Set(error.details.failed_beat_indices ?? []);
+  const segs = splitPicoclawInlineSegments(rawScript);
+  const failedJoined = (error.details.failed_beat_indices ?? []).join(',');
+
+  useEffect(() => {
+    if (mismatch || !failedJoined) return;
+    const indices = failedJoined.split(',').map((x) => parseInt(x, 10)).filter((n) => !Number.isNaN(n));
+    if (indices.length === 0) return;
+    const first = Math.min(...indices);
+    const id = `picoclaw-seg-${slotKey}-${first}`;
+    const timer = window.setTimeout(() => {
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [slotKey, mismatch, failedJoined, error]);
+
+  const codes = error.details.error_codes?.length
+    ? error.details.error_codes.join(', ')
+    : '';
+
+  return (
+    <div className="space-y-3">
+      <Alert
+        variant="destructive"
+        className="border-red-500/45 bg-red-50/90 dark:bg-red-950/40 dark:border-red-500/50"
+      >
+        <AlertTitle className="text-sm font-semibold">
+          {t(
+            'dashboard.myLaunch.retentionAlertTitle',
+            'Roteiro não passou na validação de retenção'
+          )}
+        </AlertTitle>
+        <AlertDescription className="space-y-2 text-sm text-foreground/90">
+          <p className="whitespace-pre-wrap">
+            {error.details.error_report?.trim() || error.message}
+          </p>
+          {codes ? (
+            <p className="text-xs font-mono text-muted-foreground">{codes}</p>
+          ) : null}
+        </AlertDescription>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="font-medium"
+            disabled={busy}
+            onClick={onIgnoreContinue}
+          >
+            {t(
+              'dashboard.myLaunch.retentionIgnoreContinue',
+              'Ignorar e continuar'
+            )}
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={onDismiss}>
+            {t('dashboard.myLaunch.retentionDismissAlert', 'Fechar aviso')}
+          </Button>
+        </div>
+      </Alert>
+
+      {mismatch ? (
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {t(
+            'dashboard.myLaunch.retentionMismatchHint',
+            'O número de batidas não combina com o vídeo de referência; o realce por trecho está desativado. Você pode ignorar e seguir ou ajustar o vídeo no editor.'
+          )}
+        </p>
+      ) : null}
+
+      {!mismatch && segs.length > 0 ? (
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-muted-foreground">
+            {t(
+              'dashboard.myLaunch.retentionBeatStripLabel',
+              'Trechos com tempo (PicoClaw)'
+            )}
+          </p>
+          {segs.map((seg, idx) => {
+            const isFail = failed.has(idx);
+            const meta = error.details.segments?.[idx];
+            const tw = meta?.target_words;
+            const aw = meta?.actual_words;
+            const tip =
+              tw != null && aw != null
+                ? `${aw} / ${tw} ${t('dashboard.myLaunch.retentionWordsTooltip', 'palavras (alvo)')}`
+                : undefined;
+            return (
+              <div
+                key={`${slotKey}-seg-${idx}`}
+                id={`picoclaw-seg-${slotKey}-${idx}`}
+                title={tip}
+                className={cn(
+                  'rounded-lg border p-2.5 text-xs transition-colors',
+                  isFail
+                    ? 'border-red-500 bg-red-50 dark:bg-red-950/40 dark:border-red-400/55'
+                    : 'border-border/80 bg-muted/15'
+                )}
+              >
+                <span className="font-mono text-[11px] text-muted-foreground">{seg.label}</span>
+                <p className="mt-1 whitespace-pre-wrap text-foreground">
+                  {sanitizeDisplayText(seg.body)}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 const PHASE_TITLE_KEYS: Record<string, string> = {
@@ -603,6 +735,10 @@ function MyLaunchPageContent() {
   >(undefined);
   /** Erro ao carregar opções de IA (não confundir com «sem BYOK»). */
   const [scriptEngineLoadError, setScriptEngineLoadError] = useState<string | null>(null);
+  /** Por slot `day-v{N}`: último erro HTTP 422 de validação de retenção (strict_retention). */
+  const [retentionValidationBySlot, setRetentionValidationBySlot] = useState<
+    Record<string, RetentionValidationError>
+  >({});
   /** Aba ativa no bloco “Dia X de 10” (ideias vs vídeo). Limite + IA de roteiro só nas abas de vídeo. */
   const [recordingDayTab, setRecordingDayTab] = useState<Record<number, string>>({});
   const toggleTaskExpanded = (taskId: string) => {
@@ -1417,18 +1553,32 @@ function MyLaunchPageContent() {
     dayNumber: number,
     remodelHookStyle?: HookStyle,
     videoIndex?: number,
-    persistedRef?: ScriptGenPersistedRef
+    persistedRef?: ScriptGenPersistedRef,
+    opts?: { ignoreStrictRetention?: boolean }
   ) => {
     if (!data?.content_plan_id || generatingScriptsDay !== null) return;
+    const slotKey =
+      videoIndex != null ? `${dayNumber}-v${videoIndex}` : `${dayNumber}-all`;
     setGeneratingScriptsDay(dayNumber);
     try {
       let modeling = _getScriptGenerationContext(dayNumber, persistedRef);
       if (modeling && remodelHookStyle) {
         modeling = { ...modeling, hook_style: remodelHookStyle };
       }
+      if (modeling?.reference_video_id) {
+        modeling = {
+          ...modeling,
+          strict_retention: opts?.ignoreStrictRetention ? false : true,
+        };
+      }
       await generatePlanDayScripts(data.content_plan_id, dayNumber, modeling, videoIndex);
       await refreshPlanDays();
-      const msg = modeling
+      setRetentionValidationBySlot((prev) => {
+        const next = { ...prev };
+        delete next[slotKey];
+        return next;
+      });
+      const msg = modeling?.reference_video_id
         ? t('dashboard.myLaunch.scriptsGeneratedModeled', 'Roteiros modelados gerados!')
         : t('dashboard.myLaunch.scriptsGenerated', 'Roteiros gerados!');
       toast.success(msg, {
@@ -1438,9 +1588,25 @@ function MyLaunchPageContent() {
         ),
       });
     } catch (e) {
-      toast.error(t('myLaunchExt.generateScriptsError', 'Erro ao gerar roteiros'), {
-        description: e instanceof Error ? e.message : undefined,
-      });
+      if (e instanceof RetentionValidationError) {
+        setRetentionValidationBySlot((prev) => ({ ...prev, [slotKey]: e }));
+        toast.error(
+          t(
+            'dashboard.myLaunch.retentionValidationToastTitle',
+            'Validação de retenção'
+          ),
+          {
+            description:
+              e.details.error_report?.slice(0, 280)?.trim() ||
+              e.message ||
+              undefined,
+          }
+        );
+      } else {
+        toast.error(t('myLaunchExt.generateScriptsError', 'Erro ao gerar roteiros'), {
+          description: e instanceof Error ? e.message : undefined,
+        });
+      }
     } finally {
       setGeneratingScriptsDay(null);
     }
@@ -3059,6 +3225,39 @@ function MyLaunchPageContent() {
                                               )}
                                               {v ? (
                                                 <>
+                                                  {(() => {
+                                                    const rk = `${task.day_number}-v${num}`;
+                                                    const rv = retentionValidationBySlot[rk];
+                                                    if (!rv) return null;
+                                                    return (
+                                                      <RetentionValidationUx
+                                                        slotKey={rk}
+                                                        rawScript={rawScriptForBlocks}
+                                                        error={rv}
+                                                        busy={
+                                                          generatingScriptsDay === task.day_number
+                                                        }
+                                                        onDismiss={() =>
+                                                          setRetentionValidationBySlot((p) => {
+                                                            const n = { ...p };
+                                                            delete n[rk];
+                                                            return n;
+                                                          })
+                                                        }
+                                                        onIgnoreContinue={() =>
+                                                          handleGenerateDayScripts(
+                                                            task.day_number,
+                                                            undefined,
+                                                            num,
+                                                            _buildPersistedRefFromSlot(
+                                                              planDay.videos?.[num - 1]
+                                                            ),
+                                                            { ignoreStrictRetention: true }
+                                                          )
+                                                        }
+                                                      />
+                                                    );
+                                                  })()}
                                                   {/* Badge de modelagem */}
                                                   {isModeled && v.reference_video_title && (
                                                     <p className="text-xs text-muted-foreground italic flex items-center gap-1">
