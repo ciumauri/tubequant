@@ -1,13 +1,13 @@
 """Coluna JSON/Text para resultado segmentado da narração assíncrona.
 
-Revision ID: 054_narration_task_result_payload
+Revision ID: 054_narr_task_result_payload
 Revises: 053_script_locale_widen
 """
 
 from alembic import op
 import sqlalchemy as sa
 
-revision = "054_narration_task_result_payload"
+revision = "054_narr_task_result_payload"
 down_revision = "053_script_locale_widen"
 branch_labels = None
 depends_on = None
