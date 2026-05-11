@@ -354,7 +354,8 @@ describe('KitViralDashboard', () => {
         { timeout: 3000 }
       );
       expect(starterApi.generateVisualScript).toHaveBeenCalledWith(
-        minimalKit.script || minimalKit.formatted_script
+        minimalKit.script || minimalKit.formatted_script,
+        undefined
       );
       await openProductionTab();
       await waitFor(() => expect(screen.getByText('Scene 1')).toBeInTheDocument());

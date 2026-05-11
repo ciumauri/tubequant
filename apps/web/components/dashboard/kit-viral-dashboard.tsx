@@ -83,6 +83,7 @@ import {
   type VideoTaskStatusResponse,
   type StitchSubtitleStyle,
 } from '@/lib/api/starter';
+import { rescaleVisualSceneTimestamps } from '@/lib/utils/rescale-visual-scene-timestamps';
 import {
   generateNarrationAsync,
   getNarrationStatus,
@@ -1015,7 +1016,7 @@ export interface ViralProductionGuideRow {
 const WPM = 155;
 /** Referência ~7s por batida no cálculo de N linhas (Motor F / API); durações reais no guia usam jitter. */
 const GUIDE_SECONDS_PER_BEAT = 7;
-/** Diferença mínima (s) entre fim do guia e duração do MP3 para mostrar aviso — guia é referência, áudio adapta. */
+/** Diferença mínima (s) entre fim do guia e duração do MP3 para mostrar aviso — áudio é referência do ritmo; guia deve ser regerado se divergir muito. */
 const GUIDE_AUDIO_MISMATCH_THRESHOLD_SEC = 5;
 
 /** Multiplicador determinístico ~[0.84, 1.20] por linha — evita cadência idêntica cena a cena. */
@@ -2213,6 +2214,15 @@ export function KitViralDashboard() {
     };
   }, [narrationPlayerSrc]);
 
+  /** Enviado ao Motor F para alinhar timestamp_estimated à duração real do MP3 (quando já conhecida). */
+  const visualScriptDurationOpts = useMemo((): { narration_duration_sec: number } | undefined => {
+    const d = narrationProbeDurationSec;
+    if (typeof d === 'number' && Number.isFinite(d) && d > 1) {
+      return { narration_duration_sec: d };
+    }
+    return undefined;
+  }, [narrationProbeDurationSec]);
+
   const ttsDecorWaveHeights = useMemo(() => {
     const seed = `${selectedAudioConfigId}-${narrationPlayerSrc ?? ''}`;
     let h = 0;
@@ -2852,7 +2862,7 @@ export function KitViralDashboard() {
       kit;
     if (!shouldGenerateVisual) return;
     setGeneratingVisualScriptAuto(true);
-    generateVisualScript(scriptForMotor)
+    generateVisualScript(scriptForMotor, visualScriptDurationOpts)
       .then((res) => {
         const scenes = normalizeVisualScenesFromApi(res.scenes);
         const updated: KitViralPayload = {
@@ -2884,7 +2894,27 @@ export function KitViralDashboard() {
     kit?.visual_scenes_from_script_id,
     kit?.visual_scenes_failed_for_script_id,
     generatingVisualScriptAuto,
+    visualScriptDurationOpts,
   ]);
+
+  /** MP3 carregou depois do guia: reescala tempos no cliente (idempotente se já coincidir com a API). */
+  useEffect(() => {
+    const d = narrationProbeDurationSec;
+    if (d == null || !Number.isFinite(d) || d <= 1) return;
+    if (!kit?.visual_scenes?.length) return;
+    const rescaled = rescaleVisualSceneTimestamps(kit.visual_scenes, d);
+    const unchanged = kit.visual_scenes.every(
+      (s, i) => s.timestamp_estimated === rescaled[i]?.timestamp_estimated
+    );
+    if (unchanged) return;
+    const updated: KitViralPayload = {
+      ...kit,
+      visual_scenes: rescaled,
+      updated_at: new Date().toISOString(),
+    };
+    setKit(updated);
+    void persistKitToPlan(updated, planContext, contentPlanIdRef);
+  }, [narrationProbeDurationSec, kit, planContext]);
 
   const copyToClipboard = async (text: string, key: 'script' | 'narration' | 'thumb') => {
     await navigator.clipboard.writeText(text);
@@ -3388,7 +3418,7 @@ export function KitViralDashboard() {
     if (!scriptToUse || scriptToUse.length < 50) return;
     setGeneratingVisualScript(true);
     try {
-      const res = await generateVisualScript(scriptToUse);
+      const res = await generateVisualScript(scriptToUse, visualScriptDurationOpts);
       const scriptIdVs = getVisualScriptFingerprint(scriptToUse);
       const scenes = normalizeVisualScenesFromApi(res.scenes);
       const updated: KitViralPayload = {
@@ -3448,8 +3478,8 @@ export function KitViralDashboard() {
   /** Prompt completo a copiar: o que foi enviado à IA quando gerou (com overlay), senão o montado com todas as instruções. */
   const thumbPromptToCopy = kit?.generated_prompt_used ?? thumbPrompt;
   /**
-   * Guia Viral: batidas PicoClaw primeiro; depois Motor F. **O timeline do guia é a referência de produto** —
-   * a narração (TTS) deve adaptar-se a ele; não escalamos o guia à duração do MP3.
+   * Guia Viral: batidas PicoClaw primeiro; depois Motor F. **A duração real da narração (MP3) é a referência**
+   * para o vídeo final (stitch usa `totalNarrationDurationSec`); a tabela é estimativa para edição — regenere o guia se desalinhar.
    */
   const viralProductionGuide = useMemo(() => {
     const rawScript = (kit?.script || kit?.formatted_script || '').trim();
@@ -3489,7 +3519,7 @@ export function KitViralDashboard() {
     return parseEndSecondsFromTimeLabel(rows[rows.length - 1]!.timeLabel) ?? null;
   }, [viralProductionGuide]);
 
-  /** Áudio ≠ fim do guia: informativo — o utilizador deve regerar/ajustar narração; guia mantém-se. */
+  /** Áudio ≠ fim do guia: informativo — o utilizador deve regerar o guia visual para alinhar à narração gravada. */
   const narrationVersusGuideMismatch = useMemo(() => {
     if (narrationStaleForSelected) return null;
     const ad = narrationProbeDurationSec;
@@ -5661,19 +5691,19 @@ export function KitViralDashboard() {
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 {t(
                   'kitViral.viralProductionGuideDesc',
-                  'Os tempos do guia (batidas PicoClaw / cenas) são a referência: a narração deve acompanhar essa linha. Prompt B-Roll em inglês. Se mudares o roteiro ou idioma, gere o guia visual outra vez.'
+                  'A narração gravada define o ritmo do vídeo final. Os tempos da tabela são estimativas (~155 pal./min) para cortar imagens e B-roll; se não baterem com o áudio, regenere o guia visual de cenas. Prompts em inglês.'
                 )}
               </p>
               {narrationVersusGuideMismatch ? (
                 <Alert className="mt-3 border-amber-500/35 bg-amber-500/10 text-foreground dark:border-amber-400/40 dark:bg-amber-400/10">
                   <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
                   <AlertTitle className="text-sm font-medium text-amber-950 dark:text-amber-100">
-                    {t('kitViral.guideAudioMismatchTitle', 'Duração da narração diferente do guia')}
+                    {t('kitViral.guideAudioMismatchTitle', 'Guia visual desalinhado do áudio')}
                   </AlertTitle>
                   <AlertDescription className="text-xs text-amber-950/90 dark:text-amber-50/95">
                     {t(
                       'kitViral.guideAudioMismatchBody',
-                      'O guia termina em {{guide}}, mas o áudio atual tem {{audio}}. O guia é a referência — regenere ou edite a narração para seguir as batidas.'
+                      'A narração atual tem {{audio}} de duração; o guia vai até {{guide}}. O áudio é a referência — regenere o guia visual de cenas para alinhar tempos e prompts.'
                     )
                       .replace(
                         '{{guide}}',

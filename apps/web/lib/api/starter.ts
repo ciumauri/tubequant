@@ -1715,13 +1715,15 @@ export async function analyzeCTR(request: CTRAdvisorRequest): Promise<CTRAdvisor
   return response.json();
 }
 
-/** Corpo extra é ignorado pela API (compat); o guia visual usa só o roteiro. */
+/** Opções enviadas ao Motor F (`generate-visual-script`). */
 export interface VisualScriptOptions {
   max_scenes?: number;
   max_workers?: number;
   parallel?: boolean;
   wpm?: number;
   batch_chunk?: number;
+  /** Duração real da narração (s); a API reescala os timestamps das cenas para cobrir 0→valor. */
+  narration_duration_sec?: number;
 }
 
 /**

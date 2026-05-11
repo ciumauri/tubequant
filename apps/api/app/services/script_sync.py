@@ -218,3 +218,50 @@ def calculate_sync_guide(
         current_time = end_time
 
     return guide
+
+
+def rescale_visual_scenes_timestamps_to_total_duration(
+    scenes: list[dict[str, Any]],
+    target_total_sec: float,
+) -> list[dict[str, Any]]:
+    """
+    Reescala linearmente `timestamp_estimated` para cobrir [0, target_total_sec],
+    preservando proporções entre intervalos (duração real do MP3 vs ~155 wpm do Motor F).
+
+    Devolve novos dicts (cópia superficial por cena); não altera outras chaves.
+    """
+    if target_total_sec <= 1 or not scenes:
+        return [dict(s) for s in scenes]
+
+    bounds: list[tuple[float, float]] = []
+    for row in scenes:
+        ts = (row.get("timestamp_estimated") or row.get("timestamp") or "").strip()
+        a, b = _parse_timestamp_range_to_seconds(ts)
+        bounds.append((a, b))
+
+    min_s = min(a for a, _ in bounds)
+    max_e = max(b for _, b in bounds)
+    span = max_e - min_s
+    n = len(scenes)
+
+    if span <= 0:
+        chunk = target_total_sec / max(1, n)
+        out: list[dict[str, Any]] = []
+        for i, row in enumerate(scenes):
+            r = dict(row)
+            ns = round(i * chunk, 3)
+            ne = round(target_total_sec if i == n - 1 else (i + 1) * chunk, 3)
+            r["timestamp_estimated"] = format_mm_ss_range_from_bounds(ns, ne)
+            out.append(r)
+        return out
+
+    scale = target_total_sec / span
+    out_rows: list[dict[str, Any]] = []
+    for row, (a, b) in zip(scenes, bounds):
+        r = dict(row)
+        ns = (a - min_s) * scale
+        ne = (b - min_s) * scale
+        r["timestamp_estimated"] = format_mm_ss_range_from_bounds(ns, ne)
+        out_rows.append(r)
+
+    return out_rows

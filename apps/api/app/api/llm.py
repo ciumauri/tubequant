@@ -425,6 +425,15 @@ class VisualScriptRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     script: str = Field(..., min_length=50, description="Roteiro completo (áudio) para gerar o guia visual")
+    narration_duration_sec: Optional[float] = Field(
+        None,
+        ge=3,
+        le=7200,
+        description=(
+            "Duração real da narração em segundos (ex.: metadata do MP3). "
+            "Quando enviado, os timestamp_estimated são reescalados linearmente para cobrir 0 até este valor."
+        ),
+    )
 
 
 class VisualScriptResponse(BaseModel):
@@ -2022,7 +2031,11 @@ def generate_visual_script(
     Caso contrário, mantém o modo por contagem de palavras (~155 wpm).
     """
     try:
-        from app.services.script_sync import _parse_timestamp_range_to_seconds, parse_picoclaw_inline_beats
+        from app.services.script_sync import (
+            _parse_timestamp_range_to_seconds,
+            parse_picoclaw_inline_beats,
+            rescale_visual_scenes_timestamps_to_total_duration,
+        )
 
         llm_service = get_llm_service(db)
         script_body = (request_data.script or "")[:_VISUAL_SCRIPT_MAX_INPUT_CHARS].strip()
@@ -2125,6 +2138,12 @@ def generate_visual_script(
                 )
                 scenes.extend(part)
                 base_idx += len(part)
+
+        dur_audio = request_data.narration_duration_sec
+        if dur_audio is not None and float(dur_audio) > 1 and scenes:
+            dumped = [s.model_dump() for s in scenes]
+            resc = rescale_visual_scenes_timestamps_to_total_duration(dumped, float(dur_audio))
+            scenes = [VisualSceneItem(**x) for x in resc]
 
         if _visual_scenes_degenerate(scenes, target_scenes):
             raise HTTPException(
