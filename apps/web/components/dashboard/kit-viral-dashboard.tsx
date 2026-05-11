@@ -2919,7 +2919,7 @@ export function KitViralDashboard() {
     () =>
       t(
         'kitViral.visualGuideWaitHint',
-        'O Motor F pode levar cerca de 10–30 s. Não feche este separador.'
+        'O Motor F pode levar de segundos a vários minutos (roteiro longo, várias cenas ou fila na IA). Não feche este separador.'
       ),
     [t]
   );
@@ -5804,11 +5804,24 @@ export function KitViralDashboard() {
         <Card>
           <CardHeader className="space-y-4 pb-4">
             <div>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Film className="h-4 w-4 shrink-0" />
-                {t('kitViral.viralProductionGuideTitle', 'Guia Viral de Produção')}
+              <CardTitle className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-lg sm:text-xl">
+                <span className="flex items-center gap-2">
+                  <Film className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" />
+                  {t('kitViral.viralProductionGuideTitle', 'Guia Viral de Produção')}
+                </span>
+                <span
+                  className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-sm font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-300"
+                  title={t('kitViral.sceneCountBadgeTitle', 'Cenas neste guia')}
+                >
+                  {viralProductionGuide.length === 1
+                    ? t('kitViral.sceneCountOne', '1 cena')
+                    : t('kitViral.sceneCountMany', '{{count}} cenas').replace(
+                        '{{count}}',
+                        String(viralProductionGuide.length)
+                      )}
+                </span>
               </CardTitle>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
                 {t(
                   'kitViral.viralProductionGuideDesc',
                   'A narração gravada define o ritmo do vídeo final. Os tempos da tabela são estimativas (~155 pal./min) para cortar imagens e B-roll; se não baterem com o áudio, regenere o guia visual de cenas. Prompts em inglês.'
@@ -5848,7 +5861,7 @@ export function KitViralDashboard() {
             </div>
 
             <div className="flex flex-col gap-4 border-t border-border/70 pt-4">
-              {/* Vídeo final: B-roll + CTA principal — coluna no telefone, linha a partir de sm */}
+              {/* B-roll / legendas / BGM (sem CTA de vídeo — o botão está na linha de ações abaixo) */}
               <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end sm:gap-3">
                 {effectiveVideoRenderStrategy &&
                 effectiveVideoRenderStrategy !== 'local_stock' &&
@@ -5916,47 +5929,9 @@ export function KitViralDashboard() {
                     </div>
                   </div>
                 ) : null}
-                <Button
-                  variant="default"
-                  size="md"
-                  className="h-10 w-full gap-2 font-semibold shadow-sm sm:h-9 sm:w-auto sm:min-w-40 sm:shrink-0"
-                  disabled={
-                    generatingFinalVideo || visualGuideMotorBusy || !canEnableFinalVideoButton
-                  }
-                  title={
-                    generatingFinalVideo || canEnableFinalVideoButton
-                      ? undefined
-                      : effectiveVideoRenderStrategy == null
-                        ? t('kitViral.finalVideoStrategyLoading', 'A obter estratégia de vídeo…')
-                        : effectiveVideoRenderStrategy === 'local_stock' ||
-                            effectiveVideoRenderStrategy === 'local_stock_hybrid'
-                          ? undefined
-                          : t(
-                              'kitViral.finalVideoDisabledNeedImages',
-                              'Gere todas as imagens das cenas primeiro.'
-                            )
-                  }
-                  onClick={handleGenerateFinalVideo}
-                >
-                  {generatingFinalVideo ? (
-                    <>
-                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-                      <span className="truncate">
-                        {t('kitViral.generatingFinalVideo', 'Renderizando vídeo...')}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Film className="h-4 w-4 shrink-0" />
-                      <span className="truncate">
-                        {t('kitViral.generateFinalVideo', 'Gerar Vídeo Final')}
-                      </span>
-                    </>
-                  )}
-                </Button>
               </div>
 
-              {/* Ações secundárias: grelha em ecrãs estreitos, fila flex com wrap em md+ */}
+              {/* Ações secundárias + vídeo final (último, ao lado do PDF em desktop) */}
               <div className="grid grid-cols-1 gap-2 min-[480px]:grid-cols-2 md:flex md:flex-wrap md:items-center md:gap-2">
                 <Button
                   variant={kit.visual_scenes?.length ? 'outline' : 'default'}
@@ -6057,7 +6032,7 @@ export function KitViralDashboard() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-10 w-full justify-center gap-2 min-[480px]:col-span-2 md:col-span-1 md:h-9 md:w-auto"
+                  className="h-10 w-full justify-center gap-2 md:h-9 md:w-auto"
                   disabled={exportingPdf}
                   onClick={handleExportPdf}
                 >
@@ -6073,6 +6048,44 @@ export function KitViralDashboard() {
                       <Download className="h-4 w-4 shrink-0" />
                       <span className="text-center leading-tight">
                         {t('kitViral.exportPdf', 'Exportar PDF')}
+                      </span>
+                    </>
+                  )}
+                </Button>
+                <Button
+                  variant="default"
+                  size="sm"
+                  className="h-10 w-full justify-center gap-2 font-semibold shadow-sm md:h-9 md:w-auto md:min-w-44"
+                  disabled={
+                    generatingFinalVideo || visualGuideMotorBusy || !canEnableFinalVideoButton
+                  }
+                  title={
+                    generatingFinalVideo || canEnableFinalVideoButton
+                      ? undefined
+                      : effectiveVideoRenderStrategy == null
+                        ? t('kitViral.finalVideoStrategyLoading', 'A obter estratégia de vídeo…')
+                        : effectiveVideoRenderStrategy === 'local_stock' ||
+                            effectiveVideoRenderStrategy === 'local_stock_hybrid'
+                          ? undefined
+                          : t(
+                              'kitViral.finalVideoDisabledNeedImages',
+                              'Gere todas as imagens das cenas primeiro.'
+                            )
+                  }
+                  onClick={handleGenerateFinalVideo}
+                >
+                  {generatingFinalVideo ? (
+                    <>
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                      <span className="text-center leading-tight">
+                        {t('kitViral.generatingFinalVideo', 'Renderizando vídeo...')}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Film className="h-4 w-4 shrink-0" />
+                      <span className="text-center leading-tight">
+                        {t('kitViral.generateFinalVideo', 'Gerar Vídeo Final')}
                       </span>
                     </>
                   )}
