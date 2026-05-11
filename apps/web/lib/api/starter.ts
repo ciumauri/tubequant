@@ -2198,6 +2198,8 @@ export interface RenderStitchCueInput {
 export interface RenderStitchSegmentInput {
   index: number;
   audio_path: string;
+  /** Início (s) na faixa de narração partilhada (fatiar com FFmpeg ``atrim=start:end``). */
+  audio_start_sec?: number;
   visual_path: string;
   duration_sec: number;
   asset_type?: 'video' | 'image';

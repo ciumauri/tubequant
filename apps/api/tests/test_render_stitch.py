@@ -26,6 +26,7 @@ from app.video.application.services.subtitle_generator import (
     write_beat_srts_for_segments,
     write_dynamic_beat_srt,
 )
+from app.video.application.services.render_asset_fetcher import stage_segments_for_render
 from app.video.domain.styles import resolve_stitch_subtitle_force_style
 
 
@@ -72,9 +73,67 @@ def test_build_ffmpeg_argv_two_segments_structure():
     fc = argv[argv.index("-filter_complex") + 1]
     assert "concat=n=2:v=1:a=1[v_out][a_out]" in fc
     assert "[v0][a0][v1][a1]" in fc
+    assert "atrim=start=" in fc and ":end=" in fc
     assert argv[-1] == "/tmp/out.mp4"
     # inputs: 4 ficheiros alternados (-i a0 -i v0 -i a1 -i v1)
     assert argv.count("-i") == 4
+
+
+def test_build_ffmpeg_argv_audio_start_sec_fatia_narracao():
+    builder = FFmpegRecipeBuilder()
+    recipe = RenderRecipe(job_id="j1", segments=[], resolution="640x480")
+    segs = [
+        RenderSegment(0, "/tmp/a.mp3", "/tmp/v.mp4", 3.0, "video", audio_start_sec=2.5),
+    ]
+    with patch(
+        "app.video.application.services.ffmpeg_recipe_builder.ffprobe_media_duration_sec",
+        return_value=10.0,
+    ):
+        argv = builder.build_ffmpeg_argv(recipe, segs, "/tmp/out.mp4")
+    fc = argv[argv.index("-filter_complex") + 1]
+    assert "atrim=start=2.5:end=5.5" in fc or "atrim=start=2.5:end=5.499" in fc
+
+
+def test_recipe_payload_parses_audio_start_sec():
+    r = recipe_from_request_payload(
+        "jid",
+        {
+            "segments": [
+                {
+                    "index": 0,
+                    "audio_path": "n.mp3",
+                    "visual_path": "v.mp4",
+                    "duration_sec": 2,
+                    "audio_start_sec": 12.25,
+                }
+            ]
+        },
+    )
+    assert abs(r.segments[0].audio_start_sec - 12.25) < 1e-9
+
+
+def test_stage_segments_reuses_single_local_audio(tmp_path):
+    shared = tmp_path / "narr.mp3"
+    shared.write_bytes(b"x" * 200)
+    v1 = tmp_path / "v1.jpg"
+    v2 = tmp_path / "v2.jpg"
+    v1.write_bytes(b"jpeg")
+    v2.write_bytes(b"jpeg")
+    wd = tempfile.mkdtemp()
+    try:
+        segs = [
+            RenderSegment(0, str(shared), str(v1), 1.0, "image", audio_start_sec=0.0),
+            RenderSegment(1, str(shared), str(v2), 1.0, "image", audio_start_sec=4.0),
+        ]
+        out = stage_segments_for_render(segs, wd, user_id="00000000-0000-0000-0000-000000000001")
+        assert out[0].audio_path == out[1].audio_path
+        assert Path(out[0].audio_path).is_file()
+        assert out[0].audio_start_sec == 0.0
+        assert out[1].audio_start_sec == 4.0
+    finally:
+        import shutil
+
+        shutil.rmtree(wd, ignore_errors=True)
 
 
 def test_freeze_pad_seconds():

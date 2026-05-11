@@ -43,6 +43,8 @@ class RenderSegment:
     subtitle_text: Optional[str] = None
     #: Legendas dinâmicas por palavra/frase (várias cues no mesmo .srt do beat). Se preenchido, tem prioridade sobre ``subtitle_text``.
     subtitle_cues: Optional[List[SubtitleCue]] = None
+    #: Offset (s) na faixa de narração partilhada; o FFmpeg usa ``atrim=start:end`` com ``end=start+duration_sec``.
+    audio_start_sec: float = 0.0
 
 
 @dataclass
@@ -99,6 +101,12 @@ def recipe_from_request_payload(
                 )
             subtitle_cues = parsed if parsed else None
 
+        try:
+            a_start = float(s.get("audio_start_sec") or 0.0)
+        except (TypeError, ValueError):
+            a_start = 0.0
+        if a_start < 0:
+            a_start = 0.0
         segments.append(
             RenderSegment(
                 index=int(s["index"]),
@@ -108,6 +116,7 @@ def recipe_from_request_payload(
                 asset_type=at,  # type: ignore[arg-type]
                 subtitle_text=subtitle_text,
                 subtitle_cues=subtitle_cues,
+                audio_start_sec=a_start,
             )
         )
     bgm: Optional[BackgroundMusic] = None

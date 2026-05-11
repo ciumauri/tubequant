@@ -7,6 +7,7 @@ HTTP(S) → download; ``r2://<chave>`` → R2 (qualquer asset sob ``tubequant/``
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import shutil
@@ -143,24 +144,32 @@ def stage_segments_for_render(
     max_workers: int = 8,
 ) -> list[RenderSegment]:
     """
-    Para cada beat (ordem na lista), grava ``beat_XXX_audio.*`` e ``beat_XXX_visual.*`` em ``work_dir``.
-    Paralelismo: uma tarefa por beat (áudio + visual em sequência dentro da tarefa).
+    Para cada beat (ordem na lista), materializa o visual em ``beat_XXX_visual.*``.
+
+    Áudio: todas as fontes distintas em ``audio_path`` são descarregadas **uma vez** para
+    ``shared_audio_<hash>.*`` e reutilizadas (vários beats com a mesma narração longa).
     """
     root = Path(work_dir)
     root.mkdir(parents=True, exist_ok=True)
 
-    def _one(order: int, seg: RenderSegment) -> RenderSegment:
-        a_ext = _suffix_from_path_or_url(seg.audio_path, _DEFAULT_AUDIO_EXT)
-        v_ext = _suffix_from_path_or_url(seg.visual_path, ".jpg" if seg.asset_type == "image" else _DEFAULT_VIDEO_EXT)
-        a_dest = root / f"beat_{order:03d}_audio{a_ext}"
-        v_dest = root / f"beat_{order:03d}_visual{v_ext}"
-
-        materialize_source_to_file(
-            seg.audio_path,
-            a_dest,
+    unique_audio_sources = list(dict.fromkeys(s.audio_path for s in segments))
+    audio_to_local: dict[str, str] = {}
+    for src in unique_audio_sources:
+        a_ext = _suffix_from_path_or_url(src, _DEFAULT_AUDIO_EXT)
+        h = hashlib.sha256(src.encode("utf-8")).hexdigest()[:20]
+        dest = root / f"shared_audio_{h}{a_ext}"
+        audio_to_local[src] = materialize_source_to_file(
+            src,
+            dest,
             user_id=user_id,
             asset_kind="audio",
         )
+
+    def _one(order: int, seg: RenderSegment) -> RenderSegment:
+        v_ext = _suffix_from_path_or_url(seg.visual_path, ".jpg" if seg.asset_type == "image" else _DEFAULT_VIDEO_EXT)
+        v_dest = root / f"beat_{order:03d}_visual{v_ext}"
+
+        a_local = audio_to_local[seg.audio_path]
         materialize_source_to_file(
             seg.visual_path,
             v_dest,
@@ -169,12 +178,13 @@ def stage_segments_for_render(
         )
         return RenderSegment(
             seg.index,
-            str(a_dest.resolve()),
+            a_local,
             str(v_dest.resolve()),
             seg.duration_sec,
             seg.asset_type,
             subtitle_text=seg.subtitle_text,
             subtitle_cues=seg.subtitle_cues,
+            audio_start_sec=float(seg.audio_start_sec or 0.0),
         )
 
     n = len(segments)

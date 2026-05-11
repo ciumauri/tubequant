@@ -71,6 +71,8 @@ class FFmpegRecipeBuilder:
         for s in segments:
             if s.duration_sec <= 0:
                 raise ValueError(f"duration_sec deve ser > 0 (index={s.index}).")
+            if getattr(s, "audio_start_sec", 0.0) < 0:
+                raise ValueError(f"audio_start_sec deve ser >= 0 (index={s.index}).")
 
     def build_ffmpeg_argv(
         self,
@@ -167,8 +169,10 @@ class FFmpegRecipeBuilder:
             else:
                 chains.append(core + f"[v{i}]")
 
+            a0 = max(0.0, float(getattr(seg, "audio_start_sec", 0.0) or 0.0))
+            a1 = a0 + float(seg.duration_sec)
             a_chain = (
-                f"[{a_idx}:a]atrim=duration={dur},asetpts=PTS-STARTPTS,"
+                f"[{a_idx}:a]atrim=start={_fmt_duration(a0)}:end={_fmt_duration(a1)},asetpts=PTS-STARTPTS,"
                 f"aformat=sample_fmts=fltp:channel_layouts=stereo,"
                 f"aresample=48000[a{i}]"
             )

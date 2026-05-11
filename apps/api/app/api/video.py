@@ -69,6 +69,11 @@ class RenderStitchSegmentInput(BaseModel):
         None,
         description="Legendas dinâmicas (várias cues no .srt deste beat); tem prioridade sobre subtitle_text.",
     )
+    audio_start_sec: float = Field(
+        0.0,
+        ge=0,
+        description="Início (s) na faixa de áudio partilhada; fatia [start, start+duration_sec) para este beat.",
+    )
 
 
 class RenderStitchRequest(BaseModel):
