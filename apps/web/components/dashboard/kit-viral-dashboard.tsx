@@ -42,6 +42,7 @@ import { ImageSkeleton } from '@/components/dashboard/skeletons';
 import { Dialog } from '@/components/ui/dialog';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { VisualScriptGenerationStatus } from './visual-script-generation-status';
 import { SeoExtractor } from './llm/seo-extractor';
 import { Link } from '@/components/link';
 import { useSearchParams } from 'next/navigation';
@@ -1423,6 +1424,8 @@ export function KitViralDashboard() {
   const [copiedSceneIndex, setCopiedSceneIndex] = useState<number | null>(null);
   const [copiedVideoPromptIndex, setCopiedVideoPromptIndex] = useState<number | null>(null);
   const [generatingVisualScript, setGeneratingVisualScript] = useState(false);
+  /** Etapas simuladas (0–2) enquanto o Motor F corre; reduz percepção de “travamento”. */
+  const [visualGuideStageIndex, setVisualGuideStageIndex] = useState(0);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [generatingThumbnail, setGeneratingThumbnail] = useState(false);
   const [generatingNarration, setGeneratingNarration] = useState(false);
@@ -2900,6 +2903,40 @@ export function KitViralDashboard() {
     generatingVisualScriptAuto,
     visualScriptDurationOpts,
   ]);
+
+  const visualGuideStepLabels = useMemo(
+    () =>
+      [
+        t('kitViral.visualGuideStep1', 'Analisando ritmo da narração...'),
+        t('kitViral.visualGuideStep2', 'Gerando direção de arte com IA...'),
+        t('kitViral.visualGuideStep3', 'Sincronizando cenas com o áudio gravado...'),
+        t('kitViral.visualGuideStep4', 'Finalizando guia de produção...'),
+      ] as const,
+    [t]
+  );
+
+  const visualGuideStatusHint = useMemo(
+    () =>
+      t(
+        'kitViral.visualGuideWaitHint',
+        'O Motor F pode levar cerca de 10–30 s. Não feche este separador.'
+      ),
+    [t]
+  );
+
+  const visualGuideMotorBusy = generatingVisualScript || generatingVisualScriptAuto;
+
+  useEffect(() => {
+    if (!visualGuideMotorBusy) {
+      setVisualGuideStageIndex(0);
+      return;
+    }
+    setVisualGuideStageIndex(0);
+    const id = window.setInterval(() => {
+      setVisualGuideStageIndex((prev) => (prev < 2 ? prev + 1 : prev));
+    }, 4000);
+    return () => window.clearInterval(id);
+  }, [visualGuideMotorBusy]);
 
   /** MP3 carregou depois do guia: reescala tempos no cliente (idempotente se já coincidir com a API). */
   useEffect(() => {
@@ -5720,6 +5757,14 @@ export function KitViralDashboard() {
                   </AlertDescription>
                 </Alert>
               ) : null}
+              {visualGuideMotorBusy ? (
+                <VisualScriptGenerationStatus
+                  className="mt-3"
+                  stepIndex={visualGuideStageIndex}
+                  stepLabels={visualGuideStepLabels}
+                  hint={visualGuideStatusHint}
+                />
+              ) : null}
             </div>
 
             <div className="flex flex-col gap-4 border-t border-border/70 pt-4">
@@ -5795,7 +5840,9 @@ export function KitViralDashboard() {
                   variant="default"
                   size="md"
                   className="h-10 w-full gap-2 font-semibold shadow-sm sm:h-9 sm:w-auto sm:min-w-40 sm:shrink-0"
-                  disabled={generatingFinalVideo || !canEnableFinalVideoButton}
+                  disabled={
+                    generatingFinalVideo || visualGuideMotorBusy || !canEnableFinalVideoButton
+                  }
                   title={
                     generatingFinalVideo || canEnableFinalVideoButton
                       ? undefined
@@ -5835,10 +5882,10 @@ export function KitViralDashboard() {
                   variant={kit.visual_scenes?.length ? 'outline' : 'default'}
                   size="sm"
                   className="h-10 w-full justify-center gap-2 md:h-9 md:w-auto"
-                  disabled={generatingVisualScript}
+                  disabled={visualGuideMotorBusy}
                   onClick={handleGenerateVisualScript}
                 >
-                  {generatingVisualScript ? (
+                  {visualGuideMotorBusy ? (
                     <>
                       <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                       <span className="text-center leading-tight">
@@ -5864,7 +5911,7 @@ export function KitViralDashboard() {
                     !kit ||
                     sceneImageBatchMissingCount === 0 ||
                     generatingAllSceneImages ||
-                    generatingVisualScript ||
+                    visualGuideMotorBusy ||
                     exportingPdf ||
                     generatingFinalVideo ||
                     generatingSceneImageIndices.size > 0
@@ -5904,7 +5951,7 @@ export function KitViralDashboard() {
                     !hasKitScenePreviewsToClear ||
                     deletingAllSceneAssets ||
                     generatingAllSceneImages ||
-                    generatingVisualScript ||
+                    visualGuideMotorBusy ||
                     exportingPdf ||
                     generatingFinalVideo ||
                     generatingSceneImageIndices.size > 0
@@ -6224,14 +6271,22 @@ export function KitViralDashboard() {
                 </p>
               </CardHeader>
               <CardContent>
+                {visualGuideMotorBusy ? (
+                  <VisualScriptGenerationStatus
+                    className="mb-4"
+                    stepIndex={visualGuideStageIndex}
+                    stepLabels={visualGuideStepLabels}
+                    hint={visualGuideStatusHint}
+                  />
+                ) : null}
                 <Button
                   variant="default"
                   size="sm"
                   className="gap-2"
-                  disabled={generatingVisualScript}
+                  disabled={visualGuideMotorBusy}
                   onClick={handleGenerateVisualScript}
                 >
-                  {generatingVisualScript ? (
+                  {visualGuideMotorBusy ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
                       {t('kitViral.generatingScenes', 'Gerando cenas...')}
