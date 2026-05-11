@@ -1,6 +1,7 @@
 /**
  * Trilhas pré-definidas para stitch (BGM). Chaves R2 alinhadas ao bucket ``tubequant/``.
- * Garantir que os objectos existam no storage antes de usar em produção.
+ * Checklist deploy: ficheiros ``assets/bgm/lofi_relax.mp3`` e ``assets/bgm/upbeat_dance.mp3``
+ * no prefixo do bucket (ou equivalente) para os URLs abaixo resolverem.
  */
 export const BGM_LIBRARY = {
   LOFI_RELAX: 'r2://tubequant/assets/bgm/lofi_relax.mp3',

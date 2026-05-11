@@ -11,6 +11,8 @@ export interface VisualScriptGenerationStatusProps {
   stepLabels: readonly [string, string, string, string];
   /** Texto curto abaixo da barra (ex.: tempo estimado). */
   hint?: string;
+  /** Dicas curtas por etapa (tom “premium”), mudam com ``stepIndex``. */
+  microTips?: readonly [string, string, string, string];
   className?: string;
 }
 
@@ -22,11 +24,14 @@ export function VisualScriptGenerationStatus({
   stepIndex,
   stepLabels,
   hint,
+  microTips,
   className,
 }: VisualScriptGenerationStatusProps) {
   const n = stepLabels.length;
   const safeIndex = Math.min(Math.max(stepIndex, 0), n - 1);
   const pct = ((safeIndex + 1) / n) * 100;
+  const micro =
+    microTips && microTips.length === n ? microTips[safeIndex] : undefined;
 
   return (
     <div
@@ -53,6 +58,11 @@ export function VisualScriptGenerationStatus({
           </div>
           {hint ? (
             <p className="text-[11px] leading-relaxed text-muted-foreground">{hint}</p>
+          ) : null}
+          {micro ? (
+            <p className="border-l-2 border-emerald-500/40 pl-2.5 text-[11px] italic leading-relaxed text-emerald-100/85 dark:text-emerald-200/75">
+              {micro}
+            </p>
           ) : null}
         </div>
       </div>

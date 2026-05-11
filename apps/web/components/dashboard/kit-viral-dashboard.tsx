@@ -2924,6 +2924,29 @@ export function KitViralDashboard() {
     [t]
   );
 
+  const visualGuideMicroTips = useMemo(
+    () =>
+      [
+        t(
+          'kitViral.visualGuideMicroTip1',
+          'Legendas com bom contraste ajudam a segurar atenção nos primeiros segundos.'
+        ),
+        t(
+          'kitViral.visualGuideMicroTip2',
+          'O guia combina o seu texto com prompts visuais prontos para gerar imagens.'
+        ),
+        t(
+          'kitViral.visualGuideMicroTip3',
+          'Quando envia a duração real do áudio, os tempos nascem mais fiéis ao MP3.'
+        ),
+        t(
+          'kitViral.visualGuideMicroTip4',
+          'Depois disto, gere imagens por cena antes de montar o vídeo final.'
+        ),
+      ] as const,
+    [t]
+  );
+
   const visualGuideMotorBusy = generatingVisualScript || generatingVisualScriptAuto;
 
   useEffect(() => {
@@ -4392,18 +4415,51 @@ export function KitViralDashboard() {
 
       <Tabs defaultValue="script" className="space-y-6">
         <TabsList className="flex h-auto w-full justify-start gap-1 overflow-x-auto rounded-xl border border-border/70 bg-muted/30 p-1.5">
-          <TabsTrigger value="script" className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs">
+          <TabsTrigger
+            value="script"
+            disabled={visualGuideMotorBusy}
+            title={
+              visualGuideMotorBusy
+                ? t(
+                    'kitViral.tabLockedMotorFGuide',
+                    'Guia visual em geração. Use o separador «Cenas e vídeo» e aguarde.'
+                  )
+                : undefined
+            }
+            className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs"
+          >
             <FileText className="h-3.5 w-3.5" />
             {t('kitViral.tabScript', 'Roteiro')}
           </TabsTrigger>
           <TabsTrigger
             value="thumbnail"
+            disabled={visualGuideMotorBusy}
+            title={
+              visualGuideMotorBusy
+                ? t(
+                    'kitViral.tabLockedMotorFGuide',
+                    'Guia visual em geração. Use o separador «Cenas e vídeo» e aguarde.'
+                  )
+                : undefined
+            }
             className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs"
           >
             <ImageIcon className="h-3.5 w-3.5" />
             {t('kitViral.tabThumbnail', 'Thumbnail')}
           </TabsTrigger>
-          <TabsTrigger value="audio" className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs">
+          <TabsTrigger
+            value="audio"
+            disabled={visualGuideMotorBusy}
+            title={
+              visualGuideMotorBusy
+                ? t(
+                    'kitViral.tabLockedMotorFGuide',
+                    'Guia visual em geração. Use o separador «Cenas e vídeo» e aguarde.'
+                  )
+                : undefined
+            }
+            className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs"
+          >
             <Mic className="h-3.5 w-3.5" />
             {t('kitViral.tabAudio', 'Áudio')}
           </TabsTrigger>
@@ -4414,12 +4470,33 @@ export function KitViralDashboard() {
             <Film className="h-3.5 w-3.5" />
             {t('kitViral.tabProduction', 'Cenas e vídeo')}
           </TabsTrigger>
-          <TabsTrigger value="seo" className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs">
+          <TabsTrigger
+            value="seo"
+            disabled={visualGuideMotorBusy}
+            title={
+              visualGuideMotorBusy
+                ? t(
+                    'kitViral.tabLockedMotorFGuide',
+                    'Guia visual em geração. Use o separador «Cenas e vídeo» e aguarde.'
+                  )
+                : undefined
+            }
+            className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs"
+          >
             <Lightbulb className="h-3.5 w-3.5" />
             {t('kitViral.tabSeo', 'SEO')}
           </TabsTrigger>
           <TabsTrigger
             value="checklist"
+            disabled={visualGuideMotorBusy}
+            title={
+              visualGuideMotorBusy
+                ? t(
+                    'kitViral.tabLockedMotorFGuide',
+                    'Guia visual em geração. Use o separador «Cenas e vídeo» e aguarde.'
+                  )
+                : undefined
+            }
             className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs"
           >
             <CheckCircle2 className="h-3.5 w-3.5" />
@@ -5561,7 +5638,9 @@ export function KitViralDashboard() {
           <Button
             className="h-12 w-full gap-2 bg-emerald-600 text-white shadow-md shadow-emerald-900/20 hover:bg-emerald-500"
             onClick={handleGenerateNarration}
-            disabled={generatingNarration || !narrationText?.trim()}
+            disabled={
+              generatingNarration || visualGuideMotorBusy || !narrationText?.trim()
+            }
           >
             {generatingNarration ? (
               <>
@@ -5763,6 +5842,7 @@ export function KitViralDashboard() {
                   stepIndex={visualGuideStageIndex}
                   stepLabels={visualGuideStepLabels}
                   hint={visualGuideStatusHint}
+                  microTips={visualGuideMicroTips}
                 />
               ) : null}
             </div>
@@ -6277,6 +6357,7 @@ export function KitViralDashboard() {
                     stepIndex={visualGuideStageIndex}
                     stepLabels={visualGuideStepLabels}
                     hint={visualGuideStatusHint}
+                    microTips={visualGuideMicroTips}
                   />
                 ) : null}
                 <Button
