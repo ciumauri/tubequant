@@ -2185,6 +2185,87 @@ export async function getVideoTaskStatus(taskId: string): Promise<VideoTaskStatu
   return response.json();
 }
 
+/** Preset visual de burn-in no stitch (alinhado a ``app.video.domain.styles``). */
+export type StitchSubtitleStyle = 'subtitle' | 'viral' | 'impact';
+
+export interface RenderStitchCueInput {
+  word?: string;
+  text?: string;
+  start: number;
+  end: number;
+}
+
+export interface RenderStitchSegmentInput {
+  index: number;
+  audio_path: string;
+  visual_path: string;
+  duration_sec: number;
+  asset_type?: 'video' | 'image';
+  subtitle_text?: string | null;
+  cues?: RenderStitchCueInput[];
+}
+
+export interface RenderStitchRequestBody {
+  segments: RenderStitchSegmentInput[];
+  failed_indices?: number[];
+  allow_partial_render?: boolean;
+  burn_subtitles?: boolean;
+  subtitle_style?: StitchSubtitleStyle | string;
+  project_id?: string;
+  output_format?: string;
+  resolution?: string;
+}
+
+export interface RenderStitchEnqueueResponse {
+  task_id: string;
+  status_url: string;
+}
+
+export interface RenderStitchStatusResponse {
+  task_id: string;
+  status: string;
+  progress: number;
+  current_step?: string | null;
+  result_video_path?: string | null;
+  download_url?: string | null;
+  error_message?: string | null;
+}
+
+/**
+ * Enfileira colagem FFmpeg por beat (``POST /api/video/render-stitch``).
+ * ``subtitle_style``: ``subtitle`` (padrão), ``viral`` (centro/amarelo), ``impact`` (inferior/grande).
+ */
+export async function enqueueRenderStitch(
+  body: RenderStitchRequestBody
+): Promise<RenderStitchEnqueueResponse> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(`${getApiBaseUrl()}/api/video/render-stitch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao enfileirar render stitch');
+  }
+  return response.json();
+}
+
+export async function getRenderStitchStatus(taskId: string): Promise<RenderStitchStatusResponse> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Usuário não autenticado');
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/video/render-stitch-status/${encodeURIComponent(taskId)}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error((err as { detail?: string }).detail ?? 'Falha ao consultar status do stitch');
+  }
+  return response.json();
+}
+
 /**
  * Baixa vídeo gerado via API (envia token para evitar "Token de autenticação necessário").
  */
