@@ -25,7 +25,8 @@ picoclaw_data/
 .env.production.local
 
 # IDE
-.vscode/
+.vscode/*
+!.vscode/settings.json
 .idea/
 .cursorignore
 *.swp

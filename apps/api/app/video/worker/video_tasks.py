@@ -492,3 +492,16 @@ def _resolve_narration_path(
         f.write(data)
     return out
 
+
+@celery_app.task(
+    bind=True,
+    name="tubequant.video.render_stitch",
+    time_limit=_VIDEO_HARD,
+    soft_time_limit=_VIDEO_SOFT,
+)
+def render_stitch_task(_self: Any, task_id: str, user_id: str) -> None:
+    """Colagem FFmpeg por beat (stitch); implementação pesada em ``execute_render_stitch_job``."""
+    from app.video.application.use_cases.render_stitch_service import execute_render_stitch_job
+
+    execute_render_stitch_job(task_id, user_id)
+

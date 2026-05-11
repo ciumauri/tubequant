@@ -221,7 +221,8 @@ services:
     mem_limit: ${SNAPSHOTS_JOB_MEM_LIMIT:-128m}
 
   # Worker de renderização de vídeo (MoviePy + FFmpeg na CPU, Celery). Sem GPU/SVD.
-  # --concurrency=1: um processo só — vários workers multiplicam RAM (Whisper + MoviePy) e causam OOM/SIGTERM.
+  # --concurrency=1: um encode FFmpeg/MoviePy por vez — paralelizar jobs num VPS pequeno satura RAM e dispara OOM killer.
+  # --max-tasks-per-child=1: recicla o processo worker após cada tarefa para libertar RSS nativo (libx264/MoviePy).
   # VIDEO_SUBTITLES_USE_WHISPER=1: força transcrição; sem isso, parágrafos do API usam heurística (muito mais rápido).
   video_worker:
     build:

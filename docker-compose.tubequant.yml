@@ -146,7 +146,8 @@ services:
       - tubequant-network
     mem_limit: ${REDIS_MEM_LIMIT:-256m}
 
-  # Renderização: MoviePy + FFmpeg (CPU). --concurrency=1 evita OOM (Whisper + vários renders).
+  # Renderização: MoviePy + FFmpeg (CPU). --concurrency=1: um encode por vez no VPS (evita OOM).
+  # --max-tasks-per-child=1 recicla o processo após cada job (RSS nativo/libx264).
   video_worker:
     build:
       <<: *tubequant_api_build

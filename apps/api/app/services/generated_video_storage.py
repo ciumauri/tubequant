@@ -127,6 +127,31 @@ def save_generated_video_from_path(
     return name if saved else None
 
 
+def get_r2_object_bytes_by_key(key: str) -> Optional[bytes]:
+    """
+    Lê bytes de uma chave R2 sob o prefixo ``tubequant/`` (segurança básica contra path traversal).
+
+    Usado pelo RenderAssetFetcher para URIs ``r2://tubequant/...`` (vídeo, áudio ou outros assets).
+    """
+    k = (key or "").strip().lstrip("/")
+    if not k or ".." in k.split("/"):
+        return None
+    if not k.startswith(f"{STORAGE_PREFIX}/"):
+        return None
+    if not _r2_configured():
+        return None
+    try:
+        client = _get_r2_client()
+        bucket = (settings.r2_bucket_name or "").strip()
+        obj = client.get_object(Bucket=bucket, Key=k)
+        body = obj.get("Body")
+        if body:
+            return body.read()
+    except Exception as e:  # noqa: BLE001
+        logger.debug("get_r2_object_bytes_by_key falhou key=%s: %s", k, e)
+    return None
+
+
 def get_generated_video_content(video_id: str, user_id: Union[int, str]) -> Optional[tuple[bytes, str]]:
     """
     Retorna (bytes, media_type) do vídeo (MP4), de R2 ou filesystem.

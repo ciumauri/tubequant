@@ -20,6 +20,7 @@ from app.models.audio_config import UserAudioConfig
 from app.models.narration_task import NarrationTask
 from app.models.image_generation_task import ImageGenerationTask
 from app.models.video_generation_task import VideoGenerationTask
+from app.models.video_render_stitch_task import VideoRenderStitchTask
 from app.models.seo_result import SeoResult
 from app.models.scraped_asset import ScrapedAsset
 
@@ -30,5 +31,6 @@ __all__ = [
     "ScraperSettings", "ScraperRun", "ScrapedYouTubeVideo", "YouTubeCategory",
     "LLMProvider", "UserLLMConfig", "LLMUsageLog", "HybridConfig",
     "CPMConfig", "CountryInfo", "ThumbnailHistory", "MusicKit", "SidebarModuleVisibility",
-    "UserAudioConfig", "NarrationTask", "ImageGenerationTask",     "VideoGenerationTask", "SeoResult", "ScrapedAsset",
+    "UserAudioConfig", "NarrationTask", "ImageGenerationTask", "VideoGenerationTask",
+    "VideoRenderStitchTask", "SeoResult", "ScrapedAsset",
 ]

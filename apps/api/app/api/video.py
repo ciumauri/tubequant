@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
 from app.core.database import get_db
 from app.models.user import User
 from app.models.video_generation_task import VideoGenerationTask
+from app.models.video_render_stitch_task import VideoRenderStitchTask
 from app.services.generated_video_storage import get_generated_video_content
 from app.services.platform_settings_service import (
     get_effective_video_embed_subtitles,
@@ -22,9 +23,76 @@ from app.services.platform_settings_service import (
 from app.video.application.use_cases.generate_video_from_json_use_case import (
     enqueue_video_generation_from_json,
 )
+from app.video.application.use_cases.render_stitch_service import enqueue_render_stitch_from_api
 from app.video.infrastructure.runpod_client import RunPodClientError
 
 router = APIRouter(prefix="/api/video", tags=["video"])
+
+
+class SubtitleCueInput(BaseModel):
+    """Timestamps relativos ao início do beat (segundos). ``text`` é alias de ``word``."""
+
+    word: Optional[str] = Field(None, description="Fragmento mostrado na cue")
+    text: Optional[str] = Field(None, description="Alias de word")
+    start: float = Field(..., ge=0)
+    end: float = Field(..., ge=0)
+
+    @model_validator(mode="after")
+    def end_after_start(self) -> SubtitleCueInput:
+        if self.end < self.start:
+            raise ValueError("end deve ser >= start em cada cue.")
+        return self
+
+
+class RenderStitchSegmentInput(BaseModel):
+    index: int = Field(..., ge=0)
+    audio_path: str = Field(..., min_length=1, description="Path local ou relativo ao storage após download")
+    visual_path: str = Field(..., min_length=1)
+    duration_sec: float = Field(..., gt=0)
+    asset_type: Literal["video", "image"] = "video"
+    subtitle_text: Optional[str] = Field(
+        None,
+        description="Fallback: uma cue estática [0, duration_sec]. Ignorado se ``cues`` tiver entradas válidas.",
+    )
+    cues: Optional[List[SubtitleCueInput]] = Field(
+        None,
+        description="Legendas dinâmicas (várias cues no .srt deste beat); tem prioridade sobre subtitle_text.",
+    )
+
+
+class RenderStitchRequest(BaseModel):
+    segments: List[RenderStitchSegmentInput] = Field(..., min_length=1)
+    failed_indices: List[int] = Field(default_factory=list)
+    allow_partial_render: bool = Field(
+        False,
+        description="Se true, omite beats em failed_indices no FFmpeg; senão o servidor recusa o job.",
+    )
+    burn_subtitles: bool = Field(
+        True,
+        description="Se true e houver subtitle_text ou cues por beat, gera .srt e burn-in no FFmpeg.",
+    )
+    subtitle_style: str = Field(
+        "subtitle",
+        description="Preset de legenda: subtitle (base), viral (centro/amarelo), impact (inferior/grande).",
+    )
+    project_id: Optional[str] = Field(None)
+    output_format: str = Field("mp4")
+    resolution: str = Field("1080x1920", description='Alvo final, ex.: "1080x1920"')
+
+
+class RenderStitchEnqueueResponse(BaseModel):
+    task_id: str
+    status_url: str
+
+
+class RenderStitchStatusResponse(BaseModel):
+    task_id: str
+    status: str
+    progress: int = 0
+    current_step: Optional[str] = None
+    result_video_path: Optional[str] = None
+    download_url: Optional[str] = None
+    error_message: Optional[str] = None
 
 
 class VideoGenerateFromJsonRequest(BaseModel):
@@ -119,6 +187,60 @@ def get_generation_status(
         progress=int(task.progress or 0),
         current_step=task.current_step,
         output_files=task.output_files,
+        error_message=task.error_message,
+    )
+
+
+@router.post("/render-stitch", response_model=RenderStitchEnqueueResponse, status_code=status.HTTP_202_ACCEPTED)
+def post_render_stitch(
+    req: RenderStitchRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Enfileira colagem FFmpeg por beat (áudio medido + visual).
+    Integridade: ``failed_indices`` não vazio exige ``allow_partial_render=true``.
+    """
+    try:
+        body = req.model_dump()
+        result = enqueue_render_stitch_from_api(db, user_id=str(current_user.id), body=body)
+        return RenderStitchEnqueueResponse(task_id=result.task_id, status_url=result.status_url)
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+
+@router.get("/render-stitch-status/{task_id}", response_model=RenderStitchStatusResponse)
+def get_render_stitch_status(
+    task_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Polling do job de stitch (mesmo modelo mental que narração / generate-from-json)."""
+    try:
+        task_uuid = uuid.UUID(task_id)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="task_id inválido.")
+
+    task = (
+        db.query(VideoRenderStitchTask)
+        .filter(VideoRenderStitchTask.id == task_uuid, VideoRenderStitchTask.user_id == current_user.id)
+        .first()
+    )
+    if not task:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tarefa não encontrada.")
+
+    download_url = None
+    if task.status == "completed" and task.result_video_path:
+        vid = task.result_video_path.replace("\\", "/").split("/")[-1]
+        download_url = f"/api/video/generated-video/{vid}"
+
+    return RenderStitchStatusResponse(
+        task_id=str(task.id),
+        status=task.status,
+        progress=int(task.progress or 0),
+        current_step=task.current_step,
+        result_video_path=task.result_video_path,
+        download_url=download_url,
         error_message=task.error_message,
     )
 

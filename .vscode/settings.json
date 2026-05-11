@@ -1,0 +1,10 @@
+{
+  "yaml.schemas": {
+    "schemas/compose-spec.json": [
+      "docker-compose*.yml",
+      "docker-compose*.yaml",
+      "**/docker-compose*.yml",
+      "**/docker-compose*.yaml"
+    ]
+  }
+}
