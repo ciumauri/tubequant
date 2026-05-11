@@ -99,7 +99,7 @@ import {
 } from '@/lib/api/audio';
 import { getApiBaseUrl } from '@/lib/api/config';
 import { guideRowsToKitStitchBeats, type GuideRowForStitch } from '@/lib/api/mappers';
-import { useRenderStitchStatus } from '@/lib/hooks/use-render-stitch-status';
+import { useRenderStitchTaskPolling } from '@/lib/hooks/use-render-stitch-status';
 import type { StitchBgmChoice } from '@/lib/api/constants';
 import { parseTimeLabelToStartEndSeconds } from '@/lib/stitch-time-label';
 import { getStoredToken } from '@/lib/api/auth';
@@ -1439,6 +1439,8 @@ export function KitViralDashboard() {
     current_step?: string;
   } | null>(null);
   const [generatingFinalVideo, setGeneratingFinalVideo] = useState(false);
+  /** Task Celery ``render-stitch`` — o hook faz poll até ``completed`` / ``failed``. */
+  const [renderStitchTaskId, setRenderStitchTaskId] = useState<string | null>(null);
   /** Stitch: trilha e estilo de legenda (só usado fora de local_stock / híbrido). */
   const [stitchBgmKey, setStitchBgmKey] = useState<StitchBgmChoice>('NONE');
   const [stitchSubtitleStyle, setStitchSubtitleStyle] = useState<StitchSubtitleStyle>('subtitle');
@@ -1656,7 +1658,7 @@ export function KitViralDashboard() {
       ? { type: 'draft', draftId: draftContext.draftId }
       : null;
 
-  const renderStitchPoll = useRenderStitchStatus({
+  const renderStitchPoll = useRenderStitchTaskPolling(renderStitchTaskId, {
     pollIntervalMs: 2500,
     onSuccess: async (r) => {
       const newUrls = r.download_url ? [r.download_url] : [];
@@ -1672,6 +1674,7 @@ export function KitViralDashboard() {
       }
       toast.success(t('kitViral.finalVideoReady', 'Vídeo final renderizado!'));
       setGeneratingFinalVideo(false);
+      setRenderStitchTaskId(null);
       setFinalVideoProgress({
         progress: 100,
         current_step: t('kitViral.finalVideoStepDone', 'Concluído'),
@@ -1680,6 +1683,7 @@ export function KitViralDashboard() {
     onError: (msg) => {
       toast.error(msg);
       setGeneratingFinalVideo(false);
+      setRenderStitchTaskId(null);
       setFinalVideoProgress(null);
     },
   });
@@ -4064,7 +4068,7 @@ export function KitViralDashboard() {
           resolution: '1080x1920',
         });
         usedStitchPipeline = true;
-        renderStitchPoll.startPolling(start.task_id);
+        setRenderStitchTaskId(start.task_id);
         return;
       }
 

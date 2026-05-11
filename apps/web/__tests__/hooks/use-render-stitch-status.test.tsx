@@ -8,7 +8,10 @@ jest.mock('@/lib/api/starter', () => ({
   getRenderStitchStatus: (...args: unknown[]) => mockGetRenderStitchStatus(...args),
 }));
 
-import { useRenderStitchStatus } from '@/lib/hooks/use-render-stitch-status';
+import {
+  useRenderStitchStatus,
+  useRenderStitchTaskPolling,
+} from '@/lib/hooks/use-render-stitch-status';
 
 const wrapper = ({ children }: { children: ReactNode }) => <>{children}</>;
 
@@ -130,5 +133,37 @@ describe('useRenderStitchStatus', () => {
 
     expect(mockGetRenderStitchStatus.mock.calls.length).toBe(callsAfterStop);
     jest.useRealTimers();
+  });
+});
+
+describe('useRenderStitchTaskPolling', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('dispara polling quando taskId deixa de ser null', async () => {
+    mockGetRenderStitchStatus.mockResolvedValue({
+      task_id: 'job-1',
+      status: 'completed',
+      progress: 100,
+      download_url: '/api/video/out.mp4',
+    });
+
+    const onSuccess = jest.fn();
+    const { result, rerender } = renderHook(
+      ({ tid }: { tid: string | null }) => useRenderStitchTaskPolling(tid, { onSuccess }),
+      { wrapper, initialProps: { tid: null as string | null } }
+    );
+
+    expect(result.current.status).toBe('idle');
+
+    rerender({ tid: 'job-1' });
+
+    await waitFor(() => {
+      expect(mockGetRenderStitchStatus).toHaveBeenCalledWith('job-1');
+      expect(onSuccess).toHaveBeenCalledTimes(1);
+      expect(result.current.outputUrl).toBe('/api/video/out.mp4');
+      expect(result.current.progress).toBe(100);
+    });
   });
 });
