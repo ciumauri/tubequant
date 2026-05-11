@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from app.schemas.render import (
+    BackgroundMusic,
     RenderRecipe,
     RenderSegment,
     SubtitleCue,
@@ -242,6 +243,76 @@ def test_recipe_payload_parses_subtitle_style():
         },
     )
     assert r.subtitle_style == "viral"
+
+
+def test_recipe_payload_parses_background_music():
+    r = recipe_from_request_payload(
+        "jid",
+        {
+            "segments": [
+                {
+                    "index": 0,
+                    "audio_path": "a.mp3",
+                    "visual_path": "v.mp4",
+                    "duration_sec": 2,
+                }
+            ],
+            "background_music": {
+                "source": "https://example.com/bgm.mp3",
+                "volume": 0.4,
+                "ducking": False,
+            },
+        },
+    )
+    assert r.background_music is not None
+    assert r.background_music.source == "https://example.com/bgm.mp3"
+    assert abs(r.background_music.volume - 0.4) < 1e-9
+    assert r.background_music.ducking is False
+
+
+def test_build_ffmpeg_argv_two_segments_with_bgm_ducking(tmp_path):
+    bgm = tmp_path / "bed.mp3"
+    bgm.write_bytes(b"\x00" * 64)
+    builder = FFmpegRecipeBuilder()
+    recipe = RenderRecipe(
+        job_id="j1",
+        segments=[],
+        resolution="1080x1920",
+        background_music=BackgroundMusic(source="x", volume=0.3, ducking=True),
+    )
+    segs = [
+        RenderSegment(0, "/tmp/a0.mp3", "/tmp/v0.mp4", 2.5, "video"),
+        RenderSegment(1, "/tmp/a1.mp3", "/tmp/v1.mp4", 3.0, "video"),
+    ]
+    argv = builder.build_ffmpeg_argv(recipe, segs, "/tmp/out.mp4", bgm_path=str(bgm))
+    assert argv.count("-i") == 5
+    si = argv.index("-stream_loop")
+    assert argv[si + 1] == "-1"
+    assert argv[si + 2] == "-i" and argv[si + 3] == str(bgm)
+    fc = argv[argv.index("-filter_complex") + 1]
+    assert "concat=n=2:v=1:a=0[v_out]" in fc
+    assert "concat=n=2:v=0:a=1[voice_raw]" in fc
+    assert "[4:a]" in fc
+    assert "sidechaincompress=threshold=0.1:ratio=20:attack=20:release=200" in fc
+    assert "amix=inputs=2:duration=first:dropout_transition=0" in fc
+    assert "volume=0.3" in fc
+
+
+def test_build_ffmpeg_argv_bgm_without_ducking(tmp_path):
+    bgm = tmp_path / "bed.mp3"
+    bgm.write_bytes(b"\x00" * 64)
+    builder = FFmpegRecipeBuilder()
+    recipe = RenderRecipe(
+        job_id="j1",
+        segments=[],
+        resolution="1080x1920",
+        background_music=BackgroundMusic(source="x", volume=0.5, ducking=False),
+    )
+    segs = [RenderSegment(0, "/tmp/a.mp3", "/tmp/v.mp4", 2.0, "video")]
+    argv = builder.build_ffmpeg_argv(recipe, segs, "/tmp/out.mp4", bgm_path=str(bgm))
+    fc = argv[argv.index("-filter_complex") + 1]
+    assert "sidechaincompress" not in fc
+    assert "[voice_raw][bgm_trim]amix=inputs=2:duration=first:dropout_transition=0" in fc
 
 
 def test_write_beat_srts_for_segments_respects_burn_flag():

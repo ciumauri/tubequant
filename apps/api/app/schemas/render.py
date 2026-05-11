@@ -19,6 +19,17 @@ class SubtitleCue:
     end: float
 
 
+@dataclass(frozen=True)
+class BackgroundMusic:
+    """Trilha de fundo opcional no stitch (HTTP(S), ``r2://``, path local ou narração em storage)."""
+
+    source: str
+    #: Ganho linear aplicado ao BGM antes do ducking / mix (1.0 = unidade).
+    volume: float = 0.25
+    #: Se True, ``sidechaincompress`` atenua o BGM quando há voz (padrão redes sociais).
+    ducking: bool = True
+
+
 @dataclass
 class RenderSegment:
     """Um beat na timeline: áudio medido + visual a cortar/esticar."""
@@ -47,6 +58,8 @@ class RenderRecipe:
     burn_subtitles: bool = True
     #: Preset visual burn-in: ``subtitle`` | ``viral`` | ``impact`` (ver ``app.video.domain.styles``).
     subtitle_style: str = "subtitle"
+    #: Trilha de fundo + mix com narração (staging resolve ``source`` para path local no worker).
+    background_music: Optional[BackgroundMusic] = None
 
     def sorted_segments(self) -> List[RenderSegment]:
         return sorted(self.segments, key=lambda s: s.index)
@@ -97,6 +110,21 @@ def recipe_from_request_payload(
                 subtitle_cues=subtitle_cues,
             )
         )
+    bgm: Optional[BackgroundMusic] = None
+    bgm_raw = payload.get("background_music")
+    if isinstance(bgm_raw, dict):
+        src = str(bgm_raw.get("source") or "").strip()
+        if src:
+            vol = float(bgm_raw.get("volume") if bgm_raw.get("volume") is not None else 0.25)
+            if vol < 0.0:
+                vol = 0.0
+            if vol > 2.0:
+                vol = 2.0
+            bgm = BackgroundMusic(
+                source=src,
+                volume=vol,
+                ducking=bool(bgm_raw.get("ducking", True)),
+            )
     return RenderRecipe(
         job_id=job_id,
         segments=segments,
@@ -105,6 +133,7 @@ def recipe_from_request_payload(
         allow_partial_render=bool(payload.get("allow_partial_render")),
         burn_subtitles=bool(payload.get("burn_subtitles", True)),
         subtitle_style=str(payload.get("subtitle_style") or "subtitle").strip().lower() or "subtitle",
+        background_music=bgm,
     )
 
 

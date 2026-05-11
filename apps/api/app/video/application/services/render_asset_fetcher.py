@@ -189,3 +189,21 @@ def stage_segments_for_render(
             i = futs[fut]
             out[i] = fut.result()
     return [s for s in out if s is not None]
+
+
+def fetch_bgm(source: str, work_dir: str, *, user_id: str) -> str:
+    """
+    Descarrega / copia a trilha para ``work_dir`` antes do FFmpeg (HTTP(S), ``r2://``, disco, narração R2).
+
+    O ficheiro fica com prefixo ``bgm_track`` para não colidir com ``beat_*`` dos segmentos.
+    """
+    root = Path(work_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    ext = _suffix_from_path_or_url(source, _DEFAULT_AUDIO_EXT)
+    dest = root / f"bgm_track{ext}"
+    return materialize_source_to_file(
+        source.strip(),
+        dest,
+        user_id=user_id,
+        asset_kind="audio",
+    )

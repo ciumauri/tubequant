@@ -44,6 +44,17 @@ class SubtitleCueInput(BaseModel):
         return self
 
 
+class BackgroundMusicInput(BaseModel):
+    """Trilha de fundo no stitch: ``sidechaincompress`` + ``amix`` (duration=first) no worker."""
+
+    source: str = Field(..., min_length=1, description="https://, r2://…, path local ou relativo de narração.")
+    volume: float = Field(0.25, ge=0.0, le=2.0, description="Ganho linear do BGM antes do ducking.")
+    ducking: bool = Field(
+        True,
+        description="Se true, atenua o BGM quando há voz (threshold/ratio/release fixos no builder).",
+    )
+
+
 class RenderStitchSegmentInput(BaseModel):
     index: int = Field(..., ge=0)
     audio_path: str = Field(..., min_length=1, description="Path local ou relativo ao storage após download")
@@ -74,6 +85,10 @@ class RenderStitchRequest(BaseModel):
     subtitle_style: str = Field(
         "subtitle",
         description="Preset de legenda: subtitle (base), viral (centro/amarelo), impact (inferior/grande).",
+    )
+    background_music: Optional[BackgroundMusicInput] = Field(
+        None,
+        description="Trilha de fundo com ducking opcional (mix final no FFmpeg).",
     )
     project_id: Optional[str] = Field(None)
     output_format: str = Field("mp4")

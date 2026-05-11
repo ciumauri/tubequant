@@ -22,7 +22,7 @@ from app.models.video_render_stitch_task import VideoRenderStitchTask
 from app.schemas.render import recipe_from_request_payload, effective_segments_for_stitch
 from app.services.generated_video_storage import save_generated_video_from_path, storage_available
 from app.video.application.services.ffmpeg_recipe_builder import FFmpegRecipeBuilder
-from app.video.application.services.render_asset_fetcher import stage_segments_for_render
+from app.video.application.services.render_asset_fetcher import fetch_bgm, stage_segments_for_render
 from app.video.application.services.subtitle_generator import write_beat_srts_for_segments
 
 logger = logging.getLogger(__name__)
@@ -156,6 +156,22 @@ def execute_render_stitch_job(task_id: str, user_id: str) -> None:
                 db.commit()
                 return
 
+            bgm_local: Optional[str] = None
+            if recipe.background_music and recipe.background_music.source.strip():
+                try:
+                    bgm_local = fetch_bgm(
+                        recipe.background_music.source.strip(),
+                        work_root,
+                        user_id=user_id,
+                    )
+                except ValueError as ve:
+                    task.status = "failed"
+                    task.progress = 100
+                    task.current_step = "Falhou"
+                    task.error_message = f"BGM: {str(ve)[:1900]}"
+                    db.commit()
+                    return
+
             task.progress = 28
             task.current_step = "Rendering"
             db.commit()
@@ -167,7 +183,13 @@ def execute_render_stitch_job(task_id: str, user_id: str) -> None:
             )
 
             try:
-                argv = builder.build_ffmpeg_argv(recipe, staged, out_tmp, subtitle_paths=subtitle_paths)
+                argv = builder.build_ffmpeg_argv(
+                    recipe,
+                    staged,
+                    out_tmp,
+                    subtitle_paths=subtitle_paths,
+                    bgm_path=bgm_local,
+                )
             except ValueError as ve:
                 task.status = "failed"
                 task.progress = 100

@@ -2205,12 +2205,19 @@ export interface RenderStitchSegmentInput {
   cues?: RenderStitchCueInput[];
 }
 
+export interface RenderStitchBackgroundMusicInput {
+  source: string;
+  volume?: number;
+  ducking?: boolean;
+}
+
 export interface RenderStitchRequestBody {
   segments: RenderStitchSegmentInput[];
   failed_indices?: number[];
   allow_partial_render?: boolean;
   burn_subtitles?: boolean;
   subtitle_style?: StitchSubtitleStyle | string;
+  background_music?: RenderStitchBackgroundMusicInput;
   project_id?: string;
   output_format?: string;
   resolution?: string;
