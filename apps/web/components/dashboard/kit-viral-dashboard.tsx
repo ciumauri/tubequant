@@ -65,6 +65,7 @@ import {
   listLaunches,
   thumbnailPivotAsync,
   generateFinalVideoFromJson,
+  enqueueRenderStitch,
   getEffectiveVideoRenderStrategy,
   getVideoTaskStatus,
   downloadGeneratedVideo,
@@ -80,6 +81,7 @@ import {
   type ThumbnailVariationItem,
   type ThumbnailAudit,
   type VideoTaskStatusResponse,
+  type StitchSubtitleStyle,
 } from '@/lib/api/starter';
 import {
   generateNarrationAsync,
@@ -95,6 +97,9 @@ import {
   type AudioProviderVoice,
 } from '@/lib/api/audio';
 import { getApiBaseUrl } from '@/lib/api/config';
+import { guideRowsToKitStitchBeats, type GuideRowForStitch } from '@/lib/api/mappers';
+import { useRenderStitchStatus } from '@/lib/hooks/use-render-stitch-status';
+import type { StitchBgmChoice } from '@/lib/api/constants';
 import { parseTimeLabelToStartEndSeconds } from '@/lib/stitch-time-label';
 import { getStoredToken } from '@/lib/api/auth';
 import type { SeoExtractionResponse } from '@/lib/api/seo-extractor';
@@ -1433,6 +1438,9 @@ export function KitViralDashboard() {
     current_step?: string;
   } | null>(null);
   const [generatingFinalVideo, setGeneratingFinalVideo] = useState(false);
+  /** Stitch: trilha e estilo de legenda (só usado fora de local_stock / híbrido). */
+  const [stitchBgmKey, setStitchBgmKey] = useState<StitchBgmChoice>('NONE');
+  const [stitchSubtitleStyle, setStitchSubtitleStyle] = useState<StitchSubtitleStyle>('subtitle');
   const [audioBlobUrl, setAudioBlobUrl] = useState<string | null>(null);
   /** Duração real do ficheiro de narração (metadata); o guia não é escalado a isto — só aviso se divergir. */
   const [narrationProbeDurationSec, setNarrationProbeDurationSec] = useState<number | null>(null);
@@ -1646,6 +1654,61 @@ export function KitViralDashboard() {
     : draftContext
       ? { type: 'draft', draftId: draftContext.draftId }
       : null;
+
+  const renderStitchPoll = useRenderStitchStatus({
+    pollIntervalMs: 2500,
+    onSuccess: async (r) => {
+      const newUrls = r.download_url ? [r.download_url] : [];
+      const updatedAt = new Date().toISOString();
+      let mergedForPlan: KitViralPayload | null = null;
+      setKit((prev) => {
+        if (!prev) return prev;
+        mergedForPlan = { ...prev, final_video_urls: newUrls, updated_at: updatedAt };
+        return mergedForPlan;
+      });
+      if (mergedForPlan && planContext) {
+        await persistKitToPlan(mergedForPlan, planContext, contentPlanIdRef);
+      }
+      toast.success(t('kitViral.finalVideoReady', 'Vídeo final renderizado!'));
+      setGeneratingFinalVideo(false);
+      setFinalVideoProgress({
+        progress: 100,
+        current_step: t('kitViral.finalVideoStepDone', 'Concluído'),
+      });
+    },
+    onError: (msg) => {
+      toast.error(msg);
+      setGeneratingFinalVideo(false);
+      setFinalVideoProgress(null);
+    },
+  });
+
+  useEffect(() => {
+    if (!generatingFinalVideo) return;
+    if (
+      !renderStitchPoll.isRendering &&
+      renderStitchPoll.progress === 0 &&
+      !renderStitchPoll.error
+    ) {
+      return;
+    }
+    setFinalVideoProgress({
+      progress: renderStitchPoll.progress,
+      current_step:
+        renderStitchPoll.currentStep ??
+        t(
+          'kitViral.finalVideoQueue',
+          'Seu vídeo de até 20 minutos está sendo processado na nossa fazenda de renderização. Você receberá um e-mail assim que estiver pronto.'
+        ),
+    });
+  }, [
+    generatingFinalVideo,
+    renderStitchPoll.isRendering,
+    renderStitchPoll.progress,
+    renderStitchPoll.currentStep,
+    renderStitchPoll.error,
+    t,
+  ]);
 
   /** B-roll com clipes Meta por cena foi descontinuado na UI: normaliza kits antigos. */
   useEffect(() => {
@@ -3884,7 +3947,12 @@ export function KitViralDashboard() {
         'Seu vídeo de até 20 minutos está sendo processado na nossa fazenda de renderização. Você receberá um e-mail assim que estiver pronto.'
       ),
     });
+    let usedStitchPipeline = false;
     try {
+      const downloadUrl = currentNarrationUrl ?? kit.audio_download_url;
+      const narration_path =
+        downloadUrl?.replace(/^.*\/api\/audio\/download\//, '').trim() || undefined;
+
       // local_stock: worker usa só clipes stock. local_stock_hybrid: cenas ímpares stock, pares imagem do kit.
       // local / outros: uma imagem ou vídeo por linha do guia (índice alinhado a scene_previews).
       const metaUrlsAligned =
@@ -3905,6 +3973,71 @@ export function KitViralDashboard() {
               )
             )
           : [];
+
+      if (!isStockStyle) {
+        if (!narration_path) {
+          toast.error(
+            t(
+              'kitViral.finalVideoNeedNarrationFile',
+              'Gere e guarde a narração antes de renderizar o vídeo final.'
+            )
+          );
+          return;
+        }
+        const stitchRows: GuideRowForStitch[] = guide.map((row, i) => {
+          const visualUrl =
+            brollMode === 'meta_scene_videos'
+              ? (metaUrlsAligned[i] ?? '').trim()
+              : (imageUrlsAligned[i] ?? '').trim();
+          return {
+            timeLabel: row.timeLabel,
+            visualUrl,
+            narrationText: row.narrationText,
+          };
+        });
+
+        let payload;
+        try {
+          payload = guideRowsToKitStitchBeats(stitchRows, {
+            narrationUrl: narration_path,
+            style: stitchSubtitleStyle,
+            bgmKey: stitchBgmKey,
+            totalNarrationDurationSec: narrationProbeDurationSec ?? undefined,
+          });
+        } catch (mapErr) {
+          toast.error(
+            mapErr instanceof Error
+              ? mapErr.message
+              : t('kitViral.stitchPayloadError', 'Erro ao montar o pedido de renderização.')
+          );
+          return;
+        }
+
+        if (!payload) {
+          toast.error(
+            t(
+              'kitViral.finalVideoNoGuide',
+              'Guia de produção vazio. Gere o roteiro e as cenas primeiro.'
+            )
+          );
+          return;
+        }
+
+        const projectIdStitch =
+          planContext?.type === 'launch'
+            ? `launch_${planContext.launchId}_d${planContext.dayNumber}_v${planContext.videoIndex}`
+            : undefined;
+
+        const start = await enqueueRenderStitch({
+          ...payload,
+          project_id: projectIdStitch,
+          resolution: '1080x1920',
+        });
+        usedStitchPipeline = true;
+        renderStitchPoll.startPolling(start.task_id);
+        return;
+      }
+
       const scenes = isPureLocalStock
         ? guide.map((row) => {
             const q = row.stockVideoQuery?.trim() || row.suggestedVisual?.trim() || '';
@@ -3990,10 +4123,6 @@ export function KitViralDashboard() {
         planContext?.type === 'launch'
           ? `launch_${planContext.launchId}_d${planContext.dayNumber}_v${planContext.videoIndex}`
           : undefined;
-      // Path relativo da narração já salva no backend (ex.: narration_async_abc.mp3). Worker lê do storage/audio.
-      const downloadUrl = currentNarrationUrl ?? kit.audio_download_url;
-      const narration_path =
-        downloadUrl?.replace(/^.*\/api\/audio\/download\//, '').trim() || undefined;
 
       const subtitles_paragraphs = getSubtitlesParagraphs(pickSubtitlesScriptForVideo(kit));
 
@@ -4057,7 +4186,9 @@ export function KitViralDashboard() {
           : t('kitViral.finalVideoFailed', 'Falha ao renderizar vídeo.')
       );
     } finally {
-      setGeneratingFinalVideo(false);
+      if (!usedStitchPipeline) {
+        setGeneratingFinalVideo(false);
+      }
     }
   };
 
@@ -5571,6 +5702,59 @@ export function KitViralDashboard() {
                     <p className="rounded-md border border-border bg-muted/20 px-3 py-2 text-left text-xs text-muted-foreground">
                       {t('kitViral.finalBrollFromImages', 'Imagens das cenas')}
                     </p>
+                  </div>
+                ) : null}
+                {effectiveVideoRenderStrategy &&
+                effectiveVideoRenderStrategy !== 'local_stock' &&
+                effectiveVideoRenderStrategy !== 'local_stock_hybrid' &&
+                viralProductionGuide.length > 0 ? (
+                  <div className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
+                    <div className="flex min-w-[140px] flex-col gap-1 sm:max-w-[200px]">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {t('kitViral.stitchSubtitleStyle', 'Estilo da legenda')}
+                      </span>
+                      <Select
+                        value={stitchSubtitleStyle}
+                        disabled={generatingFinalVideo}
+                        onValueChange={(v) => setStitchSubtitleStyle(v as StitchSubtitleStyle)}
+                      >
+                        <SelectTrigger className="h-9">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="subtitle">
+                            {t('kitViral.styleSubtitle', 'Legível (base)')}
+                          </SelectItem>
+                          <SelectItem value="viral">
+                            {t('kitViral.styleViral', 'Viral (centro)')}
+                          </SelectItem>
+                          <SelectItem value="impact">
+                            {t('kitViral.styleImpact', 'Impacto')}
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="flex min-w-[140px] flex-col gap-1 sm:max-w-[200px]">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {t('kitViral.stitchBgm', 'Trilha (BGM)')}
+                      </span>
+                      <Select
+                        value={stitchBgmKey}
+                        disabled={generatingFinalVideo}
+                        onValueChange={(v) => setStitchBgmKey(v as StitchBgmChoice)}
+                      >
+                        <SelectTrigger className="h-9">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="NONE">
+                            {t('kitViral.bgmNone', 'Sem trilha')}
+                          </SelectItem>
+                          <SelectItem value="LOFI_RELAX">Lo-fi relax</SelectItem>
+                          <SelectItem value="UPBEAT_DANCE">Upbeat dance</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
                 ) : null}
                 <Button
