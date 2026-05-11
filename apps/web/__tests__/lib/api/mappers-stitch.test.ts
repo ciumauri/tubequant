@@ -1,4 +1,51 @@
-import { buildKitStitchPayload } from '@/lib/api/mappers';
+import { buildKitStitchPayload, guideRowsToKitStitchBeats } from '@/lib/api/mappers';
+
+describe('guideRowsToKitStitchBeats', () => {
+  it('normaliza timeline 0-based pelo primeiro timeLabel', () => {
+    const body = guideRowsToKitStitchBeats(
+      [
+        { timeLabel: '00:10-00:14', visualUrl: 'https://x/a.mp4', narrationText: 'A' },
+        { timeLabel: '00:14-00:20', visualUrl: 'https://x/b.mp4', narrationText: 'B' },
+      ],
+      {
+        narrationUrl: 'n.mp3',
+        style: 'subtitle',
+        bgmKey: 'NONE',
+        totalNarrationDurationSec: 120,
+      }
+    );
+    expect(body).not.toBeNull();
+    expect(body!.segments[0].audio_start_sec).toBe(0);
+    expect(body!.segments[0].duration_sec).toBe(4);
+    expect(body!.segments[1].audio_start_sec).toBe(4);
+    expect(body!.segments[1].duration_sec).toBe(6);
+  });
+
+  it('faz clamp ao total da narração no último beat', () => {
+    const body = guideRowsToKitStitchBeats(
+      [
+        { timeLabel: '00:00-00:05', visualUrl: 'v.mp4' },
+        { timeLabel: '00:05-00:20', visualUrl: 'v.mp4' },
+      ],
+      {
+        narrationUrl: 'n.mp3',
+        style: 'subtitle',
+        bgmKey: 'NONE',
+        totalNarrationDurationSec: 10,
+      }
+    );
+    expect(body!.segments[1].duration_sec).toBe(5);
+  });
+
+  it('rejeita visual vazio', () => {
+    expect(() =>
+      guideRowsToKitStitchBeats(
+        [{ timeLabel: '00:00-00:02', visualUrl: '  ' }],
+        { narrationUrl: 'n.mp3', style: 'impact', bgmKey: 'NONE' }
+      )
+    ).toThrow(/visualUrl vazio/);
+  });
+});
 
 describe('buildKitStitchPayload', () => {
   it('monta segmentos com audio_start_sec e narração partilhada', () => {

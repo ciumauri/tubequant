@@ -95,6 +95,7 @@ import {
   type AudioProviderVoice,
 } from '@/lib/api/audio';
 import { getApiBaseUrl } from '@/lib/api/config';
+import { parseTimeLabelToStartEndSeconds } from '@/lib/stitch-time-label';
 import { getStoredToken } from '@/lib/api/auth';
 import type { SeoExtractionResponse } from '@/lib/api/seo-extractor';
 import { getOrFetchImageBlobUrl, invalidateImageCache } from '@/lib/image-cache';
@@ -1046,20 +1047,6 @@ function formatMMSS(totalSeconds: number): string {
   const m = Math.floor(t / 60);
   const s = t % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
-/**
- * Lê início e fim em segundos totais; aceita segundos com decimais (ex. 0:17.5) e arredonda.
- */
-function parseTimeLabelToStartEndSeconds(timeLabel: string): { start: number; end: number } | null {
-  const s0 = (timeLabel || '').trim().replace(/[–—]/g, '-');
-  const m = s0.match(/(\d{1,2}):(\d{1,2}(?:\.\d+)?)\s*-\s*(\d{1,2}):(\d{1,2}(?:\.\d+)?)/);
-  if (!m) return null;
-  const start = parseInt(m[1]!, 10) * 60 + Math.round(parseFloat(m[2]!));
-  const end = parseInt(m[3]!, 10) * 60 + Math.round(parseFloat(m[4]!));
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
-  if (end <= start) return { start, end: start + 1 };
-  return { start, end };
 }
 
 /** Primeira batida em 0:00 na UI/PDF (Motor F às vezes desloca o início). */
