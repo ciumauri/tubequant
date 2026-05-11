@@ -14,10 +14,23 @@ const mockExtractSeoElements = extractSeoElements as jest.MockedFunction<typeof 
 const mockCheckSeoExtractorHealth = checkSeoExtractorHealth as jest.MockedFunction<typeof checkSeoExtractorHealth>;
 const mockGetSeoResults = getSeoResults as jest.MockedFunction<typeof getSeoResults>;
 
+let clipboardWriteTextMock: jest.Mock;
+function mockNavigatorClipboardWriteText() {
+  clipboardWriteTextMock = jest.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    writable: true,
+    value: {
+      writeText: clipboardWriteTextMock,
+    },
+  });
+}
+
 describe('SeoExtractor', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    
+    mockNavigatorClipboardWriteText();
+
     // Mock default health check
     mockCheckSeoExtractorHealth.mockResolvedValue({
       status: 'healthy',
@@ -155,13 +168,6 @@ describe('SeoExtractor', () => {
 
     mockExtractSeoElements.mockResolvedValue(mockSeoResponse);
 
-    // Mock clipboard API
-    Object.assign(navigator, {
-      clipboard: {
-        writeText: jest.fn().mockResolvedValue(undefined),
-      },
-    });
-
     render(<SeoExtractor />);
     
     const textarea = screen.getByPlaceholderText('Cole aqui o roteiro completo ou transcrição do vídeo...');
@@ -181,7 +187,7 @@ describe('SeoExtractor', () => {
     fireEvent.click(screen.getByLabelText('Copiar título 1'));
 
     await waitFor(() => {
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith('Test Title');
+      expect(clipboardWriteTextMock).toHaveBeenCalledWith('Test Title');
     });
   });
 

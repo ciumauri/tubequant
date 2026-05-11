@@ -112,7 +112,8 @@ describe('exibição de roteiro em blocos', () => {
   })
 
   it('conteúdo de cada bloco é extraído sem o marcador', () => {
-    const script = '[GANCHO]\nTexto do gancho\n[FECHAMENTO]\nTexto do fechamento'
+    const script =
+      '[GANCHO]\nTexto do gancho\n[DESENVOLVIMENTO]\n\n[CONTEÚDO PRINCIPAL]\n\n[FECHAMENTO]\nTexto do fechamento'
     const blocks = parseScriptBlocks(script)
     expect(blocks['[GANCHO]']).not.toContain('[GANCHO]')
     expect(blocks['[FECHAMENTO]']).not.toContain('[FECHAMENTO]')

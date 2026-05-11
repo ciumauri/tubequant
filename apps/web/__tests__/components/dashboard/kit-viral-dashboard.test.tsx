@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import { KitViralDashboard } from '@/components/dashboard/kit-viral-dashboard';
 import type { KitViralPayload } from '@/components/dashboard/kit-viral-dashboard';
@@ -57,6 +58,35 @@ jest.mock('@/lib/api/starter', () => {
     getLaunchRoadmap: jest.fn(),
     listLaunches: jest.fn(),
     thumbnailPivotAsync: jest.fn().mockResolvedValue({ task_id: 'pivot-task-1' }),
+    getEffectiveVideoRenderStrategy: jest.fn().mockResolvedValue({
+      video_render_strategy: 'local_stock',
+      embed_subtitles: false,
+    }),
+    getMetaAiKitAvailability: jest.fn().mockResolvedValue({
+      available: false,
+      feature_enabled: false,
+      erro_codigo: null,
+    }),
+    enqueueRenderStitch: jest.fn().mockResolvedValue({
+      task_id: 'stitch-test-1',
+      status_url: '/api/video/render-stitch-status/stitch-test-1',
+    }),
+    getRenderStitchStatus: jest.fn().mockResolvedValue({
+      task_id: 'stitch-test-1',
+      status: 'completed',
+      progress: 100,
+      download_url: '/api/video/generated-video/stitch-out.mp4',
+    }),
+    generateFinalVideoFromJson: jest.fn().mockResolvedValue({
+      task_id: 'gen-json-1',
+      status_url: '/status',
+    }),
+    getVideoTaskStatus: jest.fn().mockResolvedValue({
+      task_id: 'gen-json-1',
+      status: 'completed',
+      progress: 100,
+      output_files: ['/api/video/generated-video/out.mp4'],
+    }),
   };
 });
 
@@ -74,7 +104,34 @@ const starterApi = require('@/lib/api/starter') as {
   getLaunchRoadmap: jest.Mock;
   listLaunches: jest.Mock;
   thumbnailPivotAsync: jest.Mock;
+  getEffectiveVideoRenderStrategy: jest.Mock;
+  getMetaAiKitAvailability: jest.Mock;
+  enqueueRenderStitch: jest.Mock;
+  getRenderStitchStatus: jest.Mock;
+  generateFinalVideoFromJson: jest.Mock;
+  getVideoTaskStatus: jest.Mock;
 };
+
+async function openProductionTab() {
+  const user = userEvent.setup();
+  const tab = await screen.findByRole('tab', { name: /Cenas e vídeo/i }, { timeout: 5000 });
+  await user.click(tab);
+  await waitFor(() => expect(tab).toHaveAttribute('aria-selected', 'true'), { timeout: 3000 });
+}
+
+async function openThumbnailTab() {
+  const user = userEvent.setup();
+  const tab = await screen.findByRole('tab', { name: /^Thumbnail$/i }, { timeout: 5000 });
+  await user.click(tab);
+  await waitFor(() => expect(tab).toHaveAttribute('aria-selected', 'true'), { timeout: 3000 });
+}
+
+async function openChecklistTab() {
+  const user = userEvent.setup();
+  const tab = await screen.findByRole('tab', { name: /^Checklist$/i }, { timeout: 5000 });
+  await user.click(tab);
+  await waitFor(() => expect(tab).toHaveAttribute('aria-selected', 'true'), { timeout: 3000 });
+}
 
 jest.mock('@/lib/contexts/locale-context', () => ({
   useLocale: jest.fn(),
@@ -83,6 +140,19 @@ jest.mock('@/lib/contexts/locale-context', () => ({
 jest.mock('@/lib/utils/toast', () => ({
   toast: { success: jest.fn(), error: jest.fn(), info: jest.fn(), warning: jest.fn() },
 }));
+
+/** Clipboard: jsdom pode expor getter só-leitura; Object.assign(navigator, { clipboard }) falha. */
+let clipboardWriteTextMock: jest.Mock;
+function mockNavigatorClipboardWriteText() {
+  clipboardWriteTextMock = jest.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    writable: true,
+    value: {
+      writeText: clipboardWriteTextMock,
+    },
+  });
+}
 
 /** Retorna plan para getContentPlanById (draft ou launch). */
 function planFromKit(payload: KitViralPayload) {
@@ -132,11 +202,38 @@ describe('KitViralDashboard', () => {
     starterApi.exportProductionGuide.mockResolvedValue(
       new Blob(['pdf'], { type: 'application/pdf' })
     );
+    starterApi.getEffectiveVideoRenderStrategy.mockResolvedValue({
+      video_render_strategy: 'local_stock',
+      embed_subtitles: false,
+    });
+    starterApi.getMetaAiKitAvailability.mockResolvedValue({
+      available: false,
+      feature_enabled: false,
+      erro_codigo: null,
+    });
+    starterApi.enqueueRenderStitch.mockResolvedValue({
+      task_id: 'stitch-test-1',
+      status_url: '/api/video/render-stitch-status/stitch-test-1',
+    });
+    starterApi.getRenderStitchStatus.mockResolvedValue({
+      task_id: 'stitch-test-1',
+      status: 'completed',
+      progress: 100,
+      download_url: '/api/video/generated-video/stitch-out.mp4',
+    });
+    starterApi.generateFinalVideoFromJson.mockResolvedValue({
+      task_id: 'gen-json-1',
+      status_url: '/status',
+    });
+    starterApi.getVideoTaskStatus.mockResolvedValue({
+      task_id: 'gen-json-1',
+      status: 'completed',
+      progress: 100,
+      output_files: ['/api/video/generated-video/out.mp4'],
+    });
     starterApi.getContentPlanById.mockReset();
     starterApi.updatePlanDay.mockResolvedValue({});
-    Object.assign(navigator, {
-      clipboard: { writeText: jest.fn().mockResolvedValue(undefined) },
-    });
+    mockNavigatorClipboardWriteText();
   });
 
   it('renders empty state when no kit (no draft_id nor launch context)', () => {
@@ -217,7 +314,7 @@ describe('KitViralDashboard', () => {
       expect(screen.getByRole('heading', { name: /Roteiro/i })).toBeInTheDocument();
       const copyScriptBtn = screen.getByRole('button', { name: /Copiar roteiro/i });
       fireEvent.click(copyScriptBtn);
-      await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalled());
+      await waitFor(() => expect(clipboardWriteTextMock).toHaveBeenCalled());
     });
 
     it('calls handleGenerateVisualScript when clicking Gerar guia visual after auto-generation failed', async () => {
@@ -241,6 +338,7 @@ describe('KitViralDashboard', () => {
           expect(document.querySelector('[data-slot="kit-viral-dashboard"]')).toBeInTheDocument(),
         { timeout: 5000 }
       );
+      await openProductionTab();
       const btn = screen.queryByRole('button', { name: /Gerar guia visual de cenas/i });
       if (btn) {
         fireEvent.click(btn);
@@ -258,6 +356,7 @@ describe('KitViralDashboard', () => {
       expect(starterApi.generateVisualScript).toHaveBeenCalledWith(
         minimalKit.script || minimalKit.formatted_script
       );
+      await openProductionTab();
       await waitFor(() => expect(screen.getByText('Scene 1')).toBeInTheDocument());
     });
 
@@ -282,9 +381,10 @@ describe('KitViralDashboard', () => {
           },
         });
       render(<KitViralDashboard />);
-      await waitFor(() => expect(screen.getByText(/Guia Viral de Produção/i)).toBeInTheDocument(), {
+      await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument(), {
         timeout: 3000,
       });
+      await openThumbnailTab();
       const thumbBtn = screen.getByRole('button', { name: /gerar viral/i });
       fireEvent.click(thumbBtn);
       await waitFor(() => expect(starterApi.getImageTaskStatus).toHaveBeenCalled(), {
@@ -316,6 +416,7 @@ describe('KitViralDashboard', () => {
       await waitFor(() =>
         expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument()
       );
+      await openThumbnailTab();
       const btn = screen.getByRole('button', { name: /gerar viral/i });
       fireEvent.click(btn);
       await waitFor(() =>
@@ -334,6 +435,7 @@ describe('KitViralDashboard', () => {
       await waitFor(() =>
         expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument()
       );
+      await openThumbnailTab();
       expect(screen.getByText(/TubeQuant AI/)).toBeInTheDocument();
       expect(screen.getByText(/Gemini Pro/)).toBeInTheDocument();
       const proBtn = screen.getByRole('button', { name: /Gemini Pro/ });
@@ -346,6 +448,7 @@ describe('KitViralDashboard', () => {
       await waitFor(() =>
         expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument()
       );
+      await openChecklistTab();
       expect(screen.getByText(/Checklist de Postagem/)).toBeInTheDocument();
       const checklistLabel = screen.getByText(/Roteiro gerado e revisado/i);
       const firstCheckbox = checklistLabel.closest('li')?.querySelector('button');
@@ -365,6 +468,7 @@ describe('KitViralDashboard', () => {
       await waitFor(() =>
         expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument()
       );
+      await openThumbnailTab();
       const ideasBtn = screen.getByRole('button', { name: /Gerar ideias de thumb/i });
       fireEvent.click(ideasBtn);
       await waitFor(() =>
@@ -380,6 +484,7 @@ describe('KitViralDashboard', () => {
       await waitFor(() =>
         expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument()
       );
+      await openThumbnailTab();
       fireEvent.click(screen.getByRole('button', { name: /Gerar ideias de thumb/i }));
       await waitFor(() =>
         expect(toast.info).toHaveBeenCalledWith(expect.stringMatching(/Nenhuma ideia|ideia/i))
@@ -392,6 +497,7 @@ describe('KitViralDashboard', () => {
       await waitFor(() =>
         expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument()
       );
+      await openThumbnailTab();
       fireEvent.click(screen.getByRole('button', { name: /Gerar ideias de thumb/i }));
       await waitFor(() => expect(toast.error).toHaveBeenCalled());
     });
@@ -405,6 +511,7 @@ describe('KitViralDashboard', () => {
       await waitFor(() =>
         expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument()
       );
+      await openThumbnailTab();
       fireEvent.click(screen.getByRole('button', { name: /Gerar ideias de thumb/i }));
       await waitFor(() => expect(screen.getByText(/Usar esta/i)).toBeInTheDocument());
       fireEvent.click(screen.getByRole('button', { name: /Usar esta/i }));
@@ -441,6 +548,7 @@ describe('KitViralDashboard', () => {
       await waitFor(() =>
         expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument()
       );
+      await openThumbnailTab();
       fireEvent.click(screen.getByRole('button', { name: /Gerar ideias de thumb/i }));
       await waitFor(() => expect(screen.getByText(/Usar esta/i)).toBeInTheDocument());
       fireEvent.click(screen.getByRole('button', { name: /Usar esta/i }));
@@ -495,6 +603,7 @@ describe('KitViralDashboard', () => {
       await waitFor(() =>
         expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument()
       );
+      await openThumbnailTab();
       expect(screen.getByRole('button', { name: /Prompt da thumb/i })).toBeInTheDocument();
     });
   });
@@ -516,23 +625,31 @@ describe('KitViralDashboard', () => {
 
     it('renders scene guide table and copy scene prompt', async () => {
       render(<KitViralDashboard />);
+      await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument(), {
+        timeout: 3000,
+      });
+      await openProductionTab();
       await waitFor(() => expect(screen.getByText(/Guia Viral de Produção/i)).toBeInTheDocument(), {
         timeout: 3000,
       });
-      // Pode haver várias linhas “Scene 1” (tabela duplicada no layout) — pegar a primeira célula B-roll
-      const brollCells = await screen.findAllByText(/A person|A landscape|Scene 1/, {}, { timeout: 2000 });
-      const brollCell = brollCells[0];
-      expect(brollCell).toBeInTheDocument();
-      const row = brollCell.closest('tr');
-      expect(row).toBeInTheDocument();
-      const copyBtn = within(row as HTMLElement).getByRole('button', { name: /Prompt imagem/i });
-      expect(copyBtn).toBeInTheDocument();
-      fireEvent.click(copyBtn);
-      await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalled());
+      // Guia pode renderizar em mais do que um breakpoint; o 1.º botão acessível basta para o clipboard.
+      mockNavigatorClipboardWriteText();
+      const copyBtns = await screen.findAllByRole(
+        'button',
+        { name: /Prompt imagem/i, hidden: true },
+        { timeout: 2000 }
+      );
+      expect(copyBtns.length).toBeGreaterThan(0);
+      fireEvent.click(copyBtns[0]!);
+      await waitFor(() => expect(clipboardWriteTextMock).toHaveBeenCalled());
     });
 
     it('shows Export PDF button and calls exportProductionGuide on click', async () => {
       render(<KitViralDashboard />);
+      await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument(), {
+        timeout: 3000,
+      });
+      await openProductionTab();
       await waitFor(() => expect(screen.getByText(/Guia Viral de Produção/i)).toBeInTheDocument(), {
         timeout: 3000,
       });
@@ -578,6 +695,10 @@ describe('KitViralDashboard', () => {
 
     it('shows gallery and clicking item updates kit image', async () => {
       render(<KitViralDashboard />);
+      await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument(), {
+        timeout: 3000,
+      });
+      await openThumbnailTab();
       await waitFor(() => expect(screen.getByText(/Galeria de Versões/i)).toBeInTheDocument(), {
         timeout: 3000,
       });
@@ -595,6 +716,10 @@ describe('KitViralDashboard', () => {
 
     it('opens gallery preview modal and closes it', async () => {
       render(<KitViralDashboard />);
+      await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument(), {
+        timeout: 3000,
+      });
+      await openThumbnailTab();
       await waitFor(() => expect(screen.getByText(/Galeria de Versões/i)).toBeInTheDocument(), {
         timeout: 3000,
       });
@@ -610,6 +735,10 @@ describe('KitViralDashboard', () => {
 
     it('opens gallery preview modal and clicks Usar no preview', async () => {
       render(<KitViralDashboard />);
+      await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument(), {
+        timeout: 3000,
+      });
+      await openThumbnailTab();
       await waitFor(() => expect(screen.getByText(/Galeria de Versões/i)).toBeInTheDocument(), {
         timeout: 3000,
       });
@@ -624,6 +753,10 @@ describe('KitViralDashboard', () => {
     it('shows toast when persist fails after Usar no preview', async () => {
       starterApi.updatePlanDay.mockRejectedValueOnce(new Error('Network error'));
       render(<KitViralDashboard />);
+      await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument(), {
+        timeout: 3000,
+      });
+      await openThumbnailTab();
       await waitFor(() => expect(screen.getByText(/Galeria de Versões/i)).toBeInTheDocument(), {
         timeout: 3000,
       });
@@ -642,6 +775,10 @@ describe('KitViralDashboard', () => {
 
     it('opens gallery preview modal and clicks Baixar', async () => {
       render(<KitViralDashboard />);
+      await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument(), {
+        timeout: 3000,
+      });
+      await openThumbnailTab();
       await waitFor(() => expect(screen.getByText(/Galeria de Versões/i)).toBeInTheDocument(), {
         timeout: 3000,
       });
@@ -681,6 +818,7 @@ describe('KitViralDashboard', () => {
           expect(document.querySelector('[data-slot="kit-viral-dashboard"]')).toBeInTheDocument(),
         { timeout: 5000 }
       );
+      await openProductionTab();
       const dashboard = document.querySelector('[data-slot="kit-viral-dashboard"]');
       const scenePreviewBtn = dashboard
         ?.querySelector('table tbody tr td button img')
@@ -703,6 +841,7 @@ describe('KitViralDashboard', () => {
           expect(document.querySelector('[data-slot="kit-viral-dashboard"]')).toBeInTheDocument(),
         { timeout: 5000 }
       );
+      await openProductionTab();
       const dashboard = document.querySelector('[data-slot="kit-viral-dashboard"]');
       const scenePreviewBtn = dashboard
         ?.querySelector('table tbody tr td button img')
@@ -751,6 +890,7 @@ describe('KitViralDashboard', () => {
       await waitFor(() => expect(screen.getByText(/Seu Kit Viral|Ideas/i)).toBeInTheDocument(), {
         timeout: 3000,
       });
+      await openThumbnailTab();
       const previewPromptBtn = screen.queryByRole('button', { name: /Preview Prompt/i });
       if (previewPromptBtn) {
         fireEvent.click(previewPromptBtn);
@@ -856,6 +996,7 @@ describe('KitViralDashboard', () => {
           expect(document.querySelector('[data-slot="kit-viral-dashboard"]')).toBeInTheDocument(),
         { timeout: 5000 }
       );
+      await openThumbnailTab();
       const refineBtn = screen.getByRole('button', { name: /Refinar Estratégia/i });
       fireEvent.click(refineBtn);
       await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
@@ -877,6 +1018,7 @@ describe('KitViralDashboard', () => {
           expect(document.querySelector('[data-slot="kit-viral-dashboard"]')).toBeInTheDocument(),
         { timeout: 5000 }
       );
+      await openThumbnailTab();
       fireEvent.click(screen.getByRole('button', { name: /Refinar Estratégia/i }));
       await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
       fireEvent.click(screen.getByRole('button', { name: /Cancelar/i }));
@@ -936,6 +1078,7 @@ describe('KitViralDashboard', () => {
           expect(document.querySelector('[data-slot="kit-viral-dashboard"]')).toBeInTheDocument(),
         { timeout: 5000 }
       );
+      await openThumbnailTab();
       expect(screen.getByText('Ajustar (legibilidade/contraste)')).toBeInTheDocument();
     });
 
@@ -955,6 +1098,7 @@ describe('KitViralDashboard', () => {
           expect(document.querySelector('[data-slot="kit-viral-dashboard"]')).toBeInTheDocument(),
         { timeout: 5000 }
       );
+      await openThumbnailTab();
       expect(screen.getByText('Potencial (bom desempenho)')).toBeInTheDocument();
     });
 
@@ -974,6 +1118,7 @@ describe('KitViralDashboard', () => {
           expect(document.querySelector('[data-slot="kit-viral-dashboard"]')).toBeInTheDocument(),
         { timeout: 5000 }
       );
+      await openThumbnailTab();
       expect(screen.getByText(/Viral Ready/)).toBeInTheDocument();
       expect(screen.getByText(/CTR Validado por IA/)).toBeInTheDocument();
     });

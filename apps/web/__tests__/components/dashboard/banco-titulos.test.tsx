@@ -40,6 +40,18 @@ const mockChannels = [
   { id: 'UC1', title: 'Canal Tech', thumbnail_url: null, custom_url: null, category: null, sub_count: 1000, view_count: 50000, video_count: 100, user_id: 'u1', avg_views_baseline: 500, views_gained_7d: 100, subscribers_gained_7d: 10, estimated_earnings_min_usd: null, estimated_earnings_max_usd: null, last_updated: '' },
 ];
 
+let clipboardWriteTextMock: jest.Mock;
+function mockNavigatorClipboardWriteText() {
+  clipboardWriteTextMock = jest.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    writable: true,
+    value: {
+      writeText: clipboardWriteTextMock,
+    },
+  });
+}
+
 describe('BancoTitulos', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -47,9 +59,7 @@ describe('BancoTitulos', () => {
     mockListChannels.mockResolvedValue(mockChannels);
     mockToast.error = jest.fn();
     mockToast.success = jest.fn();
-    Object.assign(navigator, {
-      clipboard: { writeText: jest.fn().mockResolvedValue(undefined) },
-    });
+    mockNavigatorClipboardWriteText();
   });
 
   it('renders header and filter panel', async () => {
@@ -141,7 +151,7 @@ describe('BancoTitulos', () => {
     fireEvent.click(copyButtons[0]);
 
     await waitFor(() => {
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith('Como viralizar no YouTube em 2024');
+      expect(clipboardWriteTextMock).toHaveBeenCalledWith('Como viralizar no YouTube em 2024');
       expect(mockToast.success).toHaveBeenCalledWith('Título copiado!');
     });
   });
