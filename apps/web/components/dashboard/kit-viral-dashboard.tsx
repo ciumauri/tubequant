@@ -1429,6 +1429,7 @@ export function KitViralDashboard() {
   const [exportingPdf, setExportingPdf] = useState(false);
   const [generatingThumbnail, setGeneratingThumbnail] = useState(false);
   const [generatingNarration, setGeneratingNarration] = useState(false);
+  const [seoExtracting, setSeoExtracting] = useState(false);
   const [narrationProgress, setNarrationProgress] = useState<{
     progress: number;
     current_step?: string;
@@ -2961,6 +2962,62 @@ export function KitViralDashboard() {
     return () => window.clearInterval(id);
   }, [visualGuideMotorBusy]);
 
+  type KitTabLockKind = 'motor_f' | 'audio' | 'thumbnail' | 'seo';
+
+  const kitTabLock = useMemo((): KitTabLockKind | null => {
+    if (visualGuideMotorBusy) return 'motor_f';
+    if (generatingNarration) return 'audio';
+    if (generatingThumbnail || loadingThumbnailIdeas || pivotLoading) return 'thumbnail';
+    if (seoExtracting) return 'seo';
+    return null;
+  }, [
+    visualGuideMotorBusy,
+    generatingNarration,
+    generatingThumbnail,
+    loadingThumbnailIdeas,
+    pivotLoading,
+    seoExtracting,
+  ]);
+
+  const kitLockedTabTitle = useMemo(() => {
+    if (!kitTabLock) return undefined;
+    switch (kitTabLock) {
+      case 'motor_f':
+        return t(
+          'kitViral.tabLockedMotorFGuide',
+          'Guia visual em geração. Use o separador «Cenas e vídeo» e aguarde.'
+        );
+      case 'audio':
+        return t(
+          'kitViral.tabLockedGeneratingAudio',
+          'Narração em geração. Permaneça no separador «Áudio» e aguarde.'
+        );
+      case 'thumbnail':
+        return t(
+          'kitViral.tabLockedGeneratingThumbnail',
+          'Thumbnail ou ideias em geração. Permaneça no separador «Thumbnail» e aguarde.'
+        );
+      case 'seo':
+        return t(
+          'kitViral.tabLockedGeneratingSeo',
+          'Extração SEO em curso. Permaneça no separador «SEO» e aguarde.'
+        );
+      default:
+        return undefined;
+    }
+  }, [kitTabLock, t]);
+
+  const kitTabDisabled = (
+    tab: 'script' | 'thumbnail' | 'audio' | 'production' | 'seo' | 'checklist'
+  ): boolean => {
+    if (!kitTabLock) return false;
+    if (kitTabLock === 'motor_f') return tab !== 'production';
+    if (kitTabLock === 'audio') return tab !== 'audio';
+    if (kitTabLock === 'thumbnail') return tab !== 'thumbnail';
+    if (kitTabLock === 'seo') return tab !== 'seo';
+    return false;
+  };
+
   /** MP3 carregou depois do guia: reescala tempos no cliente (idempotente se já coincidir com a API). */
   useEffect(() => {
     const d = narrationProbeDurationSec;
@@ -4417,15 +4474,8 @@ export function KitViralDashboard() {
         <TabsList className="flex h-auto w-full justify-start gap-1 overflow-x-auto rounded-xl border border-border/70 bg-muted/30 p-1.5">
           <TabsTrigger
             value="script"
-            disabled={visualGuideMotorBusy}
-            title={
-              visualGuideMotorBusy
-                ? t(
-                    'kitViral.tabLockedMotorFGuide',
-                    'Guia visual em geração. Use o separador «Cenas e vídeo» e aguarde.'
-                  )
-                : undefined
-            }
+            disabled={kitTabDisabled('script')}
+            title={kitTabDisabled('script') ? kitLockedTabTitle : undefined}
             className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs"
           >
             <FileText className="h-3.5 w-3.5" />
@@ -4433,15 +4483,8 @@ export function KitViralDashboard() {
           </TabsTrigger>
           <TabsTrigger
             value="thumbnail"
-            disabled={visualGuideMotorBusy}
-            title={
-              visualGuideMotorBusy
-                ? t(
-                    'kitViral.tabLockedMotorFGuide',
-                    'Guia visual em geração. Use o separador «Cenas e vídeo» e aguarde.'
-                  )
-                : undefined
-            }
+            disabled={kitTabDisabled('thumbnail')}
+            title={kitTabDisabled('thumbnail') ? kitLockedTabTitle : undefined}
             className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs"
           >
             <ImageIcon className="h-3.5 w-3.5" />
@@ -4449,15 +4492,8 @@ export function KitViralDashboard() {
           </TabsTrigger>
           <TabsTrigger
             value="audio"
-            disabled={visualGuideMotorBusy}
-            title={
-              visualGuideMotorBusy
-                ? t(
-                    'kitViral.tabLockedMotorFGuide',
-                    'Guia visual em geração. Use o separador «Cenas e vídeo» e aguarde.'
-                  )
-                : undefined
-            }
+            disabled={kitTabDisabled('audio')}
+            title={kitTabDisabled('audio') ? kitLockedTabTitle : undefined}
             className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs"
           >
             <Mic className="h-3.5 w-3.5" />
@@ -4465,6 +4501,8 @@ export function KitViralDashboard() {
           </TabsTrigger>
           <TabsTrigger
             value="production"
+            disabled={kitTabDisabled('production')}
+            title={kitTabDisabled('production') ? kitLockedTabTitle : undefined}
             className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs"
           >
             <Film className="h-3.5 w-3.5" />
@@ -4472,15 +4510,8 @@ export function KitViralDashboard() {
           </TabsTrigger>
           <TabsTrigger
             value="seo"
-            disabled={visualGuideMotorBusy}
-            title={
-              visualGuideMotorBusy
-                ? t(
-                    'kitViral.tabLockedMotorFGuide',
-                    'Guia visual em geração. Use o separador «Cenas e vídeo» e aguarde.'
-                  )
-                : undefined
-            }
+            disabled={kitTabDisabled('seo')}
+            title={kitTabDisabled('seo') ? kitLockedTabTitle : undefined}
             className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs"
           >
             <Lightbulb className="h-3.5 w-3.5" />
@@ -4488,15 +4519,8 @@ export function KitViralDashboard() {
           </TabsTrigger>
           <TabsTrigger
             value="checklist"
-            disabled={visualGuideMotorBusy}
-            title={
-              visualGuideMotorBusy
-                ? t(
-                    'kitViral.tabLockedMotorFGuide',
-                    'Guia visual em geração. Use o separador «Cenas e vídeo» e aguarde.'
-                  )
-                : undefined
-            }
+            disabled={kitTabDisabled('checklist')}
+            title={kitTabDisabled('checklist') ? kitLockedTabTitle : undefined}
             className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs"
           >
             <CheckCircle2 className="h-3.5 w-3.5" />
@@ -5107,49 +5131,51 @@ export function KitViralDashboard() {
         </TabsContent>
 
         <TabsContent value="audio" className="mt-0">
-          {/* Áudio (TTS): painel alinhado à referência premium (Kit Viral) */}
-          <div className="shrink-0 space-y-4 rounded-2xl border border-emerald-500/20 bg-linear-to-b from-zinc-900/90 to-zinc-950 p-4 shadow-lg ring-1 ring-white/5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0 space-y-0.5">
-            <h4 className="flex items-center gap-2 text-base font-semibold tracking-tight text-foreground">
-              <Mic className="h-5 w-5 shrink-0 text-emerald-400" aria-hidden />
-              {t('kitViral.audioSection', 'Áudio (TTS)')}
-            </h4>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              {t(
-                'kitViral.audioSectionSubtitle',
-                'Gere narrações realistas com inteligência artificial.'
-              )}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-9 gap-1.5 border-emerald-500/25 bg-zinc-950/50 text-xs"
-              onClick={handleListenSample}
-            >
-              <Play className="h-3.5 w-3.5" aria-hidden />
-              {t('kitViral.listenSample', 'Ouvir amostra')}
-            </Button>
-            <Link
-              href="/dashboard/settings?tab=audio"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-emerald-500/25 bg-zinc-950/50 text-foreground transition-colors hover:bg-zinc-900/80"
-              aria-label={t('kitViral.audioSettingsAria', 'Configurações de áudio')}
-            >
-              <Settings className="h-4 w-4" aria-hidden />
-            </Link>
-          </div>
-        </div>
-
+          <div className="flex min-h-[520px] min-w-0 flex-col">
+            <Card className="flex min-h-0 flex-1 flex-col overflow-hidden h-full">
+              <CardHeader className="shrink-0 pb-2">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0 space-y-0.5">
+                    <CardTitle className="flex items-center gap-2 text-base font-semibold tracking-tight">
+                      <Mic className="h-5 w-5 shrink-0 text-brand" aria-hidden />
+                      {t('kitViral.audioSection', 'Áudio (TTS)')}
+                    </CardTitle>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {t(
+                        'kitViral.audioSectionSubtitle',
+                        'Gere narrações realistas com inteligência artificial.'
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-9 gap-1.5 text-xs"
+                      onClick={handleListenSample}
+                    >
+                      <Play className="h-3.5 w-3.5" aria-hidden />
+                      {t('kitViral.listenSample', 'Ouvir amostra')}
+                    </Button>
+                    <Link
+                      href="/dashboard/settings?tab=audio"
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-muted/40 text-foreground transition-colors hover:bg-muted"
+                      aria-label={t('kitViral.audioSettingsAria', 'Configurações de áudio')}
+                    >
+                      <Settings className="h-4 w-4" aria-hidden />
+                    </Link>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden space-y-4">
         {audioConfigs.length >= 1 && (
           <div className="flex flex-col gap-1.5">
             <span className="text-[11px] font-medium text-muted-foreground">
               {t('kitViral.audioConfigAccount', 'Conta / motor')}
             </span>
             <Select value={selectedAudioConfigId} onValueChange={setSelectedAudioConfigId}>
-              <SelectTrigger className="h-10 w-full border-emerald-500/25 bg-zinc-950/70 text-sm sm:max-w-md">
+              <SelectTrigger className="h-10 w-full border-border bg-muted/50 text-sm sm:max-w-md">
                 <SelectValue placeholder={t('kitViral.selectAudioConfig', 'Config de áudio')} />
               </SelectTrigger>
               <SelectContent>
@@ -5165,7 +5191,7 @@ export function KitViralDashboard() {
         )}
 
         {selectedProvider && selectedAudioConfigId && (
-          <div className="grid grid-cols-1 gap-3 rounded-xl border border-white/10 bg-black/25 p-4 text-xs sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-muted/40 p-4 text-xs sm:grid-cols-2">
             {selectedProvider.id === 'elevenlabs' && (
               <>
                 <div className="flex flex-col gap-1">
@@ -5175,7 +5201,7 @@ export function KitViralDashboard() {
                   <select
                     value={String(selectedOverrides?.voice_id || '')}
                     onChange={(e) => updateSelectedOverrides({ voice_id: e.target.value })}
-                    className="h-9 rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                    className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-foreground"
                   >
                     {(selectedProvider.voices || []).map((v) => (
                       <option key={v.id} value={v.id}>
@@ -5191,7 +5217,7 @@ export function KitViralDashboard() {
                   <select
                     value={String(selectedOverrides?.model_id || '')}
                     onChange={(e) => updateSelectedOverrides({ model_id: e.target.value })}
-                    className="h-9 rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                    className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-foreground"
                   >
                     {(selectedProvider.models || []).map((m) => (
                       <option key={m.id} value={m.id}>
@@ -5256,7 +5282,7 @@ export function KitViralDashboard() {
                         disabled={
                           noizVoicesLoading[selectedAudioConfigId] && !noizVoicesForConfig.length
                         }
-                        className="h-9 w-full rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                        className="h-9 w-full rounded-lg border border-border bg-muted/50 px-2 text-foreground"
                       >
                         <option value="">
                           {t('kitViral.noizLanguageAll', 'Todos os idiomas')}
@@ -5292,7 +5318,7 @@ export function KitViralDashboard() {
                         (noizVoicesLoading[selectedAudioConfigId] && !noizVoicesForConfig.length) ||
                         !noizVoicesFiltered.length
                       }
-                      className="h-9 w-full rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                      className="h-9 w-full rounded-lg border border-border bg-muted/50 px-2 text-foreground"
                     >
                       {!noizVoicesFiltered.length ? (
                         <option value="">
@@ -5371,7 +5397,7 @@ export function KitViralDashboard() {
                         disabled={
                           pollyVoicesLoading[selectedAudioConfigId] && !pollyVoicesForConfig.length
                         }
-                        className="h-9 w-full rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                        className="h-9 w-full rounded-lg border border-border bg-muted/50 px-2 text-foreground"
                       >
                         <option value="">
                           {t('kitViral.pollyLanguageAll', 'Todos os idiomas')}
@@ -5407,7 +5433,7 @@ export function KitViralDashboard() {
                           !pollyVoicesForConfig.length) ||
                         !pollyVoicesFiltered.length
                       }
-                      className="h-9 w-full rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                      className="h-9 w-full rounded-lg border border-border bg-muted/50 px-2 text-foreground"
                     >
                       {!pollyVoicesFiltered.length ? (
                         <option value="">
@@ -5441,7 +5467,7 @@ export function KitViralDashboard() {
                       updateSelectedOverrides({ voice_settings: { engine: e.target.value } })
                     }
                     disabled={!pollyEngineSelectOptions.length}
-                    className="h-9 rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground sm:max-w-md"
+                    className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-foreground sm:max-w-md"
                   >
                     {pollyEngineSelectOptions.map((eng) => (
                       <option key={eng.id} value={eng.id}>
@@ -5487,7 +5513,7 @@ export function KitViralDashboard() {
                         '';
                       updateSelectedOverrides({ voice_id: v, voice_settings: { lang_code: lang } });
                     }}
-                    className="h-9 rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                    className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-foreground"
                   >
                     {(selectedProvider.languages || []).map((o) => (
                       <option key={o.id} value={o.id}>
@@ -5503,7 +5529,7 @@ export function KitViralDashboard() {
                   <select
                     value={String(selectedOverrides?.voice_id || '')}
                     onChange={(e) => updateSelectedOverrides({ voice_id: e.target.value })}
-                    className="h-9 rounded-lg border border-white/10 bg-zinc-950/70 px-2 text-foreground"
+                    className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-foreground"
                   >
                     {(selectedProvider.voices || [])
                       .filter((v) => {
@@ -5543,7 +5569,7 @@ export function KitViralDashboard() {
                             type="button"
                             variant="outline"
                             size="icon"
-                            className="h-9 w-9 shrink-0 border-white/15 bg-zinc-950/60"
+                            className="h-9 w-9 shrink-0 border-border bg-muted/60"
                             onClick={() =>
                               setSpeed(Math.round(Math.max(0.5, speed - 0.1) * 10) / 10)
                             }
@@ -5563,7 +5589,7 @@ export function KitViralDashboard() {
                             type="button"
                             variant="outline"
                             size="icon"
-                            className="h-9 w-9 shrink-0 border-white/15 bg-zinc-950/60"
+                            className="h-9 w-9 shrink-0 border-border bg-muted/60"
                             onClick={() => setSpeed(Math.round(Math.min(2, speed + 0.1) * 10) / 10)}
                           >
                             <Plus className="h-3.5 w-3.5" aria-hidden />
@@ -5595,7 +5621,7 @@ export function KitViralDashboard() {
           </div>
         )}
         {narrationPlayerSrc ? (
-          <div className="space-y-3 rounded-xl border border-white/10 bg-black/35 p-4">
+          <div className="space-y-3 rounded-xl border border-border bg-muted/40 p-4">
             <div className="flex gap-3">
               <div className="min-w-0 flex-1 space-y-2">
                 <p className="text-sm font-medium text-foreground">
@@ -5619,7 +5645,7 @@ export function KitViralDashboard() {
           </div>
         ) : (currentNarrationUrl && !currentAudioLoadFailed) ||
           (hasLegacyNarration && !legacyAudioLoadFailed) ? (
-          <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-6 text-center">
+          <div className="rounded-xl border border-border bg-muted/30 px-4 py-6 text-center">
             <p className="text-xs text-muted-foreground">
               {t('kitViral.loadingAudio', 'Carregando áudio…')}
             </p>
@@ -5669,7 +5695,7 @@ export function KitViralDashboard() {
             {narrationPlayerSrc ? (
               <Button
                 variant="outline"
-                className="h-auto flex-col items-stretch gap-1 border-emerald-500/25 bg-zinc-950/40 py-3"
+                className="h-auto flex-col items-stretch gap-1 border-border bg-muted/45 py-3"
                 asChild
               >
                 <a
@@ -5691,7 +5717,7 @@ export function KitViralDashboard() {
               <Button
                 variant="outline"
                 disabled
-                className="h-auto flex-col gap-1 border-emerald-500/25 bg-zinc-950/40 py-3 opacity-60"
+                className="h-auto flex-col gap-1 border-border bg-muted/45 py-3 opacity-60"
               >
                 <span className="flex items-center justify-center gap-2 text-sm font-medium">
                   <Download className="h-4 w-4" aria-hidden />
@@ -5704,7 +5730,7 @@ export function KitViralDashboard() {
             )}
             <Button
               variant="outline"
-              className="h-auto flex-col gap-1 border-emerald-500/25 bg-zinc-950/40 py-3"
+              className="h-auto flex-col gap-1 border-border bg-muted/45 py-3"
               onClick={() => copyToClipboard(narrationText, 'narration')}
             >
               <span className="flex items-center justify-center gap-2 text-sm font-medium">
@@ -5720,11 +5746,11 @@ export function KitViralDashboard() {
           </div>
         </div>
         {savedNarrationSummaries.length > 0 && (
-          <div className="rounded-xl border border-white/10 bg-black/25 p-4">
+          <div className="rounded-xl border border-border bg-muted/40 p-4">
             <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h5 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                  <Clock className="h-4 w-4 text-emerald-400" aria-hidden />
+                  <Clock className="h-4 w-4 text-brand" aria-hidden />
                   {t('kitViral.audioVersionsTitle', 'Versões de áudio')}
                 </h5>
                 <p className="mt-0.5 text-[11px] text-muted-foreground">
@@ -5756,7 +5782,7 @@ export function KitViralDashboard() {
                       className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors ${
                         s.id === selectedAudioConfigId
                           ? 'border-emerald-500/40 bg-emerald-500/10'
-                          : 'border-white/10 bg-zinc-950/40 hover:bg-zinc-900/60'
+                          : 'border-border bg-muted/40 hover:bg-muted/70'
                       }`}
                     >
                       <div className="min-w-0 flex-1">
@@ -5795,6 +5821,8 @@ export function KitViralDashboard() {
             {t('kitViral.audioHintSuffix', ': adicione chaves ElevenLabs, AWS Polly ou Noiz.ai.')}
           </p>
         ) : null}
+              </CardContent>
+            </Card>
           </div>
         </TabsContent>
 
@@ -6421,6 +6449,7 @@ export function KitViralDashboard() {
               kitBound={!!planContext}
               persistedSeo={kit?.seo_extraction ?? null}
               videoDurationSeconds={seoEstimatedDurationSeconds}
+              onExtractingChange={setSeoExtracting}
               onSeoExtracted={(seoData) => {
                 if (seoData.success && planContext) {
                   setKit((prev) => {

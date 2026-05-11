@@ -83,6 +83,8 @@ interface SeoExtractorProps {
   persistedSeo?: SeoExtractionResponse | null;
   /** Duração estimada em segundos (ex.: fim do último trecho do guia viral). */
   videoDurationSeconds?: number;
+  /** Notifica o pai quando a extração SEO está em curso (ex.: bloquear outros separadores no Kit). */
+  onExtractingChange?: (extracting: boolean) => void;
 }
 
 export function SeoExtractor({
@@ -92,6 +94,7 @@ export function SeoExtractor({
   kitBound = false,
   persistedSeo = null,
   videoDurationSeconds,
+  onExtractingChange,
 }: SeoExtractorProps) {
   const [videoText, setVideoText] = useState(initialContent);
   const [seoData, setSeoData] = useState<SeoExtractionResponse | null>(null);
@@ -186,6 +189,10 @@ export function SeoExtractor({
       setHealthStatus(null);
     }
   };
+
+  useEffect(() => {
+    onExtractingChange?.(isLoading);
+  }, [isLoading, onExtractingChange]);
 
   useEffect(() => {
     setVideoText(initialContent);
