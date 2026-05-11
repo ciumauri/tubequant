@@ -1892,7 +1892,7 @@
     "visualGuideStep2": "Gerando direção de arte com IA...",
     "visualGuideStep3": "Sincronizando cenas com o áudio gravado...",
     "visualGuideStep4": "Finalizando guia de produção...",
-    "visualGuideWaitHint": "O Motor F pode levar de segundos a vários minutos (roteiro longo, várias cenas ou fila na IA). Não feche este separador.",
+    "visualGuideWaitHint": "O Motor F pode levar de segundos a vários minutos — quanto mais cenas, mais tempo (dezenas de cenas costumam passar de alguns minutos). Não feche este separador.",
     "visualGuideMicroTip1": "Legendas com bom contraste ajudam a segurar atenção nos primeiros segundos.",
     "visualGuideMicroTip2": "O guia combina o seu texto com prompts visuais prontos para gerar imagens.",
     "visualGuideMicroTip3": "Quando envia a duração real do áudio, os tempos nascem mais fiéis ao MP3.",

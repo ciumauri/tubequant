@@ -1884,7 +1884,7 @@
     "visualGuideStep2": "Generating visual direction with AI...",
     "visualGuideStep3": "Syncing scenes with recorded audio...",
     "visualGuideStep4": "Finalizing production guide...",
-    "visualGuideWaitHint": "This step can take from seconds to several minutes depending on script length, scene count, and AI queue. Keep this tab open.",
+    "visualGuideWaitHint": "This step can take from seconds to several minutes — more scenes usually means a longer run (dozens of scenes often take multiple minutes). Keep this tab open.",
     "visualGuideMicroTip1": "High-contrast captions tend to hold attention in the first seconds.",
     "visualGuideMicroTip2": "The guide merges your script with ready-to-use image prompts.",
     "visualGuideMicroTip3": "Sending real narration duration makes timestamps line up with your MP3.",

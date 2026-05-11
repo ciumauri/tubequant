@@ -2919,7 +2919,7 @@ export function KitViralDashboard() {
     () =>
       t(
         'kitViral.visualGuideWaitHint',
-        'O Motor F pode levar de segundos a vários minutos (roteiro longo, várias cenas ou fila na IA). Não feche este separador.'
+        'O Motor F pode levar de segundos a vários minutos — quanto mais cenas, mais tempo (dezenas de cenas costumam passar de alguns minutos). Não feche este separador.'
       ),
     [t]
   );
