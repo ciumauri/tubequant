@@ -128,7 +128,7 @@ class ExtractSeoUseCase:
             metadata={
                 "word_count": len(seo_kit.youtube_description.split()),
                 "target_words": 1000,
-                "generation_method": "ai_fallback",
+                "generation_method": seo_kit.extraction_source,
                 "validation": {
                     "word_count_ok": True,
                     "outlier_position_ok": True,
@@ -162,7 +162,7 @@ class ExtractSeoUseCase:
                     tags=seo_kit.tags,
                     chapters=seo_kit.chapters,
                     hashtags=seo_kit.hashtags,
-                    generation_method="ai",
+                    generation_method=seo_kit.extraction_source,
                     success=True,
                     error_message=None
                 )

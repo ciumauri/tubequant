@@ -11,6 +11,7 @@ from app.services.seo_chapters_normalize import (
     estimate_duration_seconds_from_script,
     normalize_chapters_for_video_duration,
 )
+from app.services.seo_script_fallback import build_script_fallback_seo_kit
 
 logger = logging.getLogger(__name__)
 
@@ -40,17 +41,25 @@ class SeoExpertService:
             text, video_duration_seconds=video_duration_seconds
         )
 
-        result = await self.ai_service.generate_json(
-            prompt=prompt,
-            temperature=0.3,
-            max_tokens=1200,
-        )
+        try:
+            result = await self.ai_service.generate_json(
+                prompt=prompt,
+                temperature=0.3,
+                max_tokens=1200,
+            )
+        except Exception as e:
+            logger.warning("SEO LLM generate_json failed; using script fallback: %s", e)
+            return build_script_fallback_seo_kit(text, video_duration_seconds)
 
-        return self._create_seo_kit_from_result(
-            result,
-            script_text=text,
-            video_duration_seconds=video_duration_seconds,
-        )
+        try:
+            return self._create_seo_kit_from_result(
+                result,
+                script_text=text,
+                video_duration_seconds=video_duration_seconds,
+            )
+        except Exception as e:
+            logger.warning("SEO kit from LLM invalid; using script fallback: %s", e)
+            return build_script_fallback_seo_kit(text, video_duration_seconds)
 
     def _create_seo_kit_from_result(
         self,
@@ -94,6 +103,7 @@ class SeoExpertService:
                 tags=tags,
                 chapters=chapters,
                 hashtags=hashtags,
+                extraction_source="ai",
             )
 
         except Exception as e:

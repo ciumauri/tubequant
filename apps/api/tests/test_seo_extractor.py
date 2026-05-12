@@ -127,6 +127,7 @@ class TestSeoExpertService:
         assert result.tags
         assert result.chapters
         assert len(result.hashtags) > 0
+        assert result.extraction_source == "ai"
     
     @pytest.mark.asyncio
     async def test_analyze_video_content_with_short_description(self, seo_service):
@@ -150,13 +151,46 @@ class TestSeoExpertService:
     
     @pytest.mark.asyncio
     async def test_analyze_video_content_ai_failure(self, seo_service):
-        """Test handling of AI service failure"""
-        # Make AI service raise exception
+        """LLM falha → fallback silencioso (sem exceção)."""
+        long_text = (
+            "Digital marketing strategies for online business growth and social media. "
+            "Content creation and search engine optimization techniques. "
+        ) * 12
+
         seo_service.ai_service.generate_json = AsyncMock(side_effect=Exception("AI Error"))
-        
-        with pytest.raises(Exception, match="AI Error"):
-            await seo_service.analyze_video_content("Test content")
-    
+
+        result = await seo_service.analyze_video_content(long_text)
+
+        assert isinstance(result, SeoKit)
+        assert result.extraction_source == "script_fallback"
+        assert result.primary_keyword
+        assert len(result.viral_titles) == 3
+        assert result.tags
+        assert result.chapters
+
+    @pytest.mark.asyncio
+    async def test_analyze_video_content_invalid_llm_payload_uses_fallback(self, seo_service):
+        """JSON parseável mas inválido para SeoKit → fallback script."""
+        long_text = (
+            "Search engine optimization and content marketing strategies for growth. "
+            "Social media engagement and digital advertising best practices. "
+        ) * 10
+        seo_service.ai_service.mock_response = {
+            "primary_keyword": "",
+            "viral_titles": [],
+            "youtube_description": "",
+            "tags": "",
+            "chapters": "",
+            "hashtags": [],
+        }
+
+        result = await seo_service.analyze_video_content(long_text)
+
+        assert result.extraction_source == "script_fallback"
+        assert result.primary_keyword
+        assert result.tags
+        assert result.chapters
+
     def test_apply_wealth_building_template(self, seo_service):
         """Test Wealth-Building template application"""
         description = "Simple description"

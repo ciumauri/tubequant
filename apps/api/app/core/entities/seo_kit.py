@@ -10,6 +10,8 @@ class SeoKit:
     tags: str
     chapters: str
     hashtags: List[str]
+    # ai = LLM normal; script_fallback = determinístico (falha LLM / JSON inválido)
+    extraction_source: str = "ai"
     
     def __post_init__(self):
         """Validate SEO kit data"""
