@@ -13,6 +13,14 @@ export interface SeoExtractionRequest {
   video_duration_seconds?: number;
 }
 
+/** Origem da extração (eco típico de `metadata.generation_method` na API). */
+export type SeoExtractionSource = 'ai' | 'script_fallback';
+
+/** Respostas sintetizadas no cliente quando o fetch falha (não vêm da API de extração). */
+export type SeoClientFallbackSource = 'error' | 'fallback';
+
+export type SeoSourceBadgeVariant = SeoExtractionSource | SeoClientFallbackSource;
+
 export interface SeoExtractionResponse {
   success: boolean;
   topic: string;
@@ -33,6 +41,20 @@ export interface SeoExtractionResponse {
     };
   };
   error?: string;
+}
+
+/**
+ * Deriva o chip de origem a partir de `metadata.generation_method`.
+ * Valores antigos ou desconhecidos tratam-se como IA.
+ */
+export function getSeoSourceBadgeVariant(
+  metadata?: SeoExtractionResponse['metadata'] | null
+): SeoSourceBadgeVariant {
+  const raw = (metadata?.generation_method ?? '').toString().trim().toLowerCase();
+  if (raw === 'script_fallback') return 'script_fallback';
+  if (raw === 'error') return 'error';
+  if (raw === 'fallback') return 'fallback';
+  return 'ai';
 }
 
 export interface SeoHealthResponse {

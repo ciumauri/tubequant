@@ -20,9 +20,11 @@ import {
   extractSeoElements,
   checkSeoExtractorHealth,
   getSeoResults,
+  getSeoSourceBadgeVariant,
   type SeoExtractionResponse,
   type SeoHealthResponse,
 } from '@/lib/api/seo-extractor';
+import { SeoSourceBadge } from '@/components/seo/seo-source-badge';
 
 function formatTagsLocal(tags: string): string[] {
   return (tags ?? '')
@@ -323,9 +325,12 @@ export function SeoExtractor({
 
           {seoData?.success && (
             <div className="space-y-4 rounded-lg border border-border bg-muted/20 p-4">
-              <div className="flex items-center gap-2 text-sm text-foreground">
-                <CheckCircle className="size-4 shrink-0 text-muted-foreground" />
-                <span>{t('pages.seoExtractor.compactSuccess', 'SEO extraído com sucesso.')}</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-foreground">
+                <div className="flex min-w-0 items-center gap-2">
+                  <CheckCircle className="size-4 shrink-0 text-muted-foreground" />
+                  <span>{t('pages.seoExtractor.compactSuccess', 'SEO extraído com sucesso.')}</span>
+                </div>
+                <SeoSourceBadge variant={getSeoSourceBadgeVariant(seoData.metadata)} className="shrink-0" />
               </div>
 
               <div className="space-y-3 text-sm">
@@ -452,12 +457,6 @@ export function SeoExtractor({
                 <div className="border-t border-border pt-3 text-[11px] text-muted-foreground">
                   <span className="text-foreground/80">{seoData.metadata?.word_count ?? 0}</span>{' '}
                   {t('pages.seoExtractor.wordsLabel', 'palavras')}
-                  {seoData.metadata?.generation_method ? (
-                    <>
-                      {' · '}
-                      {seoData.metadata.generation_method}
-                    </>
-                  ) : null}
                 </div>
               </div>
             </div>
@@ -538,26 +537,32 @@ export function SeoExtractor({
       {seoData && (
         <div className="card-neon rounded-xl border bg-surface-raised p-4 sm:p-6">
           {seoData.success ? (
-            <div className="mb-6">
-              <h3 className="mb-2 text-lg font-semibold flex items-center gap-2 text-green-600 dark:text-green-400">
-                <CheckCircle className="size-5" />
-                {t('pages.seoExtractor.successTitle', 'SEO Extraído com Sucesso')}
-              </h3>
-              <p className="text-sm text-foreground-subtle">
-                {t('pages.seoExtractor.successSubtitle', 'Elementos SEO virais gerados para:')}{' '}
-                {seoData.primary_keyword}
-              </p>
+            <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <h3 className="mb-2 flex items-center gap-2 text-lg font-semibold text-green-600 dark:text-green-400">
+                  <CheckCircle className="size-5 shrink-0" />
+                  {t('pages.seoExtractor.successTitle', 'SEO Extraído com Sucesso')}
+                </h3>
+                <p className="text-sm text-foreground-subtle">
+                  {t('pages.seoExtractor.successSubtitle', 'Elementos SEO virais gerados para:')}{' '}
+                  {seoData.primary_keyword}
+                </p>
+              </div>
+              <SeoSourceBadge variant={getSeoSourceBadgeVariant(seoData.metadata)} className="shrink-0 self-start sm:self-center" />
             </div>
           ) : (
-            <div className="mb-6">
-              <h3 className="mb-2 text-lg font-semibold flex items-center gap-2 text-orange-600 dark:text-orange-400">
-                <XCircle className="size-5" />
-                {t('pages.seoExtractor.errorTitle', 'SEO Extraído com Erro')}
-              </h3>
-              <p className="text-sm text-foreground-subtle">
-                {seoData.error ||
-                  t('pages.seoExtractor.errorGeneric', 'Ocorreu um erro durante a extração SEO')}
-              </p>
+            <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <h3 className="mb-2 flex items-center gap-2 text-lg font-semibold text-orange-600 dark:text-orange-400">
+                  <XCircle className="size-5 shrink-0" />
+                  {t('pages.seoExtractor.errorTitle', 'SEO Extraído com Erro')}
+                </h3>
+                <p className="text-sm text-foreground-subtle">
+                  {seoData.error ||
+                    t('pages.seoExtractor.errorGeneric', 'Ocorreu um erro durante a extração SEO')}
+                </p>
+              </div>
+              <SeoSourceBadge variant={getSeoSourceBadgeVariant(seoData.metadata)} className="shrink-0 self-start sm:self-center" />
             </div>
           )}
 

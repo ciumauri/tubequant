@@ -1414,12 +1414,6 @@ export function KitViralDashboard() {
   useLocale();
   const [kit, setKit] = useState<KitViralPayload | null>(null);
   const [loadingFromPlan, setLoadingFromPlan] = useState(false);
-  const [checklist, setChecklist] = useState({
-    script: false,
-    audio: false,
-    thumb: false,
-    ready: false,
-  });
   const [copied, setCopied] = useState<'script' | 'narration' | 'thumb' | null>(null);
   const [copiedSceneIndex, setCopiedSceneIndex] = useState<number | null>(null);
   const [copiedVideoPromptIndex, setCopiedVideoPromptIndex] = useState<number | null>(null);
@@ -2962,16 +2956,25 @@ export function KitViralDashboard() {
     return () => window.clearInterval(id);
   }, [visualGuideMotorBusy]);
 
-  type KitTabLockKind = 'motor_f' | 'audio' | 'thumbnail' | 'seo';
+  type KitTabLockKind = 'motor_f' | 'production_busy' | 'audio' | 'thumbnail' | 'seo';
+
+  const productionGuideActionsBusy =
+    generatingAllSceneImages ||
+    generatingSceneImageIndices.size > 0 ||
+    exportingPdf ||
+    generatingFinalVideo ||
+    deletingAllSceneAssets;
 
   const kitTabLock = useMemo((): KitTabLockKind | null => {
     if (visualGuideMotorBusy) return 'motor_f';
+    if (productionGuideActionsBusy) return 'production_busy';
     if (generatingNarration) return 'audio';
     if (generatingThumbnail || loadingThumbnailIdeas || pivotLoading) return 'thumbnail';
     if (seoExtracting) return 'seo';
     return null;
   }, [
     visualGuideMotorBusy,
+    productionGuideActionsBusy,
     generatingNarration,
     generatingThumbnail,
     loadingThumbnailIdeas,
@@ -2986,6 +2989,11 @@ export function KitViralDashboard() {
         return t(
           'kitViral.tabLockedMotorFGuide',
           'Guia visual em geração. Use o separador «Cenas e vídeo» e aguarde.'
+        );
+      case 'production_busy':
+        return t(
+          'kitViral.tabLockedProductionBusy',
+          'Operação em curso no guia de cenas. Permaneça em «Cenas e vídeo» até terminar.'
         );
       case 'audio':
         return t(
@@ -3012,6 +3020,7 @@ export function KitViralDashboard() {
   ): boolean => {
     if (!kitTabLock) return false;
     if (kitTabLock === 'motor_f') return tab !== 'production';
+    if (kitTabLock === 'production_busy') return tab !== 'production';
     if (kitTabLock === 'audio') return tab !== 'audio';
     if (kitTabLock === 'thumbnail') return tab !== 'thumbnail';
     if (kitTabLock === 'seo') return tab !== 'seo';
@@ -3672,6 +3681,58 @@ export function KitViralDashboard() {
     }
     return n;
   }, [viralProductionGuide, kit?.scene_previews]);
+
+  /** Checklist de postagem: etapas do kit preenchidas automaticamente. */
+  const postingChecklist = useMemo(() => {
+    const scriptOk = Boolean((kit?.script || kit?.formatted_script || '').trim());
+    const hasAnyNarrationByConfig = Boolean(
+      kit?.narration_by_config &&
+        Object.values(kit.narration_by_config).some(
+          (e) => typeof e?.download_url === 'string' && e.download_url.trim().length > 0
+        )
+    );
+    const audioOk = Boolean(
+      hasAnyNarrationByConfig ||
+        (hasLegacyNarration && Boolean(legacyNarrationUrl) && !legacyAudioLoadFailed) ||
+        Boolean(typeof kit?.audio_url === 'string' && kit.audio_url.trim())
+    );
+    const thumbOk = Boolean(
+      (typeof kit?.generated_image_url === 'string' && kit.generated_image_url.trim()) ||
+        (typeof kit?.generated_image_download_url === 'string' && kit.generated_image_download_url.trim())
+    );
+    const guideOk = Boolean(kit?.visual_scenes?.length);
+    const scenesOk =
+      guideOk &&
+      (sceneImageBatchTaskCount === 0 || sceneImageBatchMissingCount === 0);
+    const seoOk = kit?.seo_extraction?.success === true;
+    const finalVideoOk = Boolean(
+      kit?.final_video_urls?.some((u) => typeof u === 'string' && u.trim().length > 0)
+    );
+    return {
+      script: scriptOk,
+      audio: audioOk,
+      thumb: thumbOk,
+      guide: guideOk,
+      scenes: scenesOk,
+      seo: seoOk,
+      finalVideo: finalVideoOk,
+    };
+  }, [
+    kit?.script,
+    kit?.formatted_script,
+    kit?.audio_url,
+    kit?.generated_image_url,
+    kit?.generated_image_download_url,
+    kit?.visual_scenes?.length,
+    kit?.seo_extraction,
+    kit?.final_video_urls,
+    kit?.narration_by_config,
+    hasLegacyNarration,
+    legacyNarrationUrl,
+    legacyAudioLoadFailed,
+    sceneImageBatchTaskCount,
+    sceneImageBatchMissingCount,
+  ]);
 
   /** Há células de preview preenchidas (paths API, data URL ou vídeo) — permite limpar kit e storage onde aplicável. */
   const hasKitScenePreviewsToClear = useMemo(() => {
@@ -4412,6 +4473,134 @@ export function KitViralDashboard() {
     (!hasVisualScenes || visualScriptChanged) &&
     !visualFailedForScript;
 
+  /** TubeQuant / Gemini / Meta + modelo específico e proporção — partilhado entre Thumbnail e Cenas e vídeo. */
+  const sceneImageProviderPanel = (
+    <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
+      <p className="text-xs font-medium text-muted-foreground">
+        {t('kitViral.thumbModelLabel', 'Modelo de geração')}
+      </p>
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+        {imageProviders?.cloudflare?.enabled !== false && (
+          <button
+            type="button"
+            onClick={() => setThumbnailModelTier('cloudflare')}
+            className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+              thumbnailModelTier === 'cloudflare'
+                ? 'border-sky-500 bg-sky-500/10 text-foreground'
+                : 'border-border bg-surface hover:bg-muted/50'
+            }`}
+          >
+            <span className="font-medium">{t('kitViral.tubequantAI', 'TubeQuant AI')}</span>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t('kitViral.cloudflareStorageDownload', 'Storage + download')}
+            </p>
+          </button>
+        )}
+        {imageProviders?.pro?.enabled !== false && (
+          <button
+            type="button"
+            onClick={() => setThumbnailModelTier('pro')}
+            disabled={!thumbnailQuota?.pro?.available}
+            className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+              thumbnailModelTier === 'pro'
+                ? 'border-amber-500 bg-amber-500/10 text-foreground'
+                : thumbnailQuota?.pro?.available
+                  ? 'border-border bg-surface hover:bg-muted/50'
+                  : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
+            }`}
+          >
+            <span className="font-medium">{t('kitViral.geminiPro', 'Gemini Pro')}</span>
+            {thumbnailQuota && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {thumbnailQuota.pro.remaining}/{thumbnailQuota.pro.limit}{' '}
+                {t('kitViral.quotaToday', 'hoje')}
+              </p>
+            )}
+            {!thumbnailQuota?.pro?.available && (
+              <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                {t('kitViral.proRequiresPlan', 'Requer plano + API key Gemini')}
+              </p>
+            )}
+          </button>
+        )}
+        {metaAiKitFeatureEnabled && (
+          <button
+            type="button"
+            onClick={() => setThumbnailModelTier('meta_ai')}
+            disabled={!metaAiKitAvailable}
+            className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+              thumbnailModelTier === 'meta_ai'
+                ? 'border-violet-500 bg-violet-500/10 text-foreground'
+                : metaAiKitAvailable
+                  ? 'border-border bg-surface hover:bg-muted/50'
+                  : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
+            }`}
+          >
+            <span className="font-medium">{t('kitViral.metaAiThumb', 'Meta AI')}</span>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t('kitViral.metaAiThumbHint', 'Thumbnail na fila Playwright + texto (PIL)')}
+            </p>
+            {!metaAiKitAvailable && (
+              <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                {t(
+                  'kitViral.metaAiThumbRequiresWorker',
+                  'Requer worker meta_ai e sessão (Admin / make meta-ai-login)'
+                )}
+              </p>
+            )}
+          </button>
+        )}
+      </div>
+      <div className="mt-2 flex flex-col gap-4 border-t border-border pt-2 sm:flex-row sm:flex-wrap">
+        {thumbnailModelTier !== 'meta_ai' ? (
+          <div className="flex min-w-0 flex-col gap-1">
+            <span className="text-xs text-muted-foreground">
+              {t('kitViral.sceneImageModel', 'Modelo (thumb + cenas):')}
+            </span>
+            <Select value={effectiveSceneModel} onValueChange={setSceneImageModel}>
+              <SelectTrigger className="h-8 w-full min-w-0 rounded-md border-border bg-surface text-xs sm:w-[220px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {sceneModelsByTier.map((m) => (
+                  <SelectItem key={m.id} value={m.id} className="text-xs">
+                    {m.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-xs text-muted-foreground">
+            {t('kitViral.aspectRatio', 'Proporção:')}
+          </span>
+          <Select
+            value={sceneImageAspectRatio}
+            onValueChange={(v) => setSceneImageAspectRatio(v as '16:9' | '9:16' | '1:1')}
+          >
+            <SelectTrigger className="h-8 w-full min-w-0 rounded-md border-border bg-surface text-xs sm:w-[140px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ASPECT_RATIO_IDS.map((id) => (
+                <SelectItem key={id} value={id} className="text-xs">
+                  {id === '16:9'
+                    ? thumbnailModelTier === 'meta_ai'
+                      ? t('kitViral.aspectRatio169Image', '16:9 (horizontal)')
+                      : t('kitViral.aspectRatio169', '16:9 (vídeo)')
+                    : id === '9:16'
+                      ? t('kitViral.aspectRatio916', '9:16 (Shorts)')
+                      : t('kitViral.aspectRatio11', '1:1 (quadrado)')}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div data-slot="kit-viral-dashboard" className="space-y-6">
       {/* Header de Sucesso */}
@@ -4531,16 +4720,24 @@ export function KitViralDashboard() {
         <TabsContent value="script" className="mt-0">
           <div className="flex min-h-[520px] min-w-0 flex-col">
             <Card className="flex min-h-0 flex-1 flex-col overflow-hidden h-full">
-              <CardHeader className="shrink-0 pb-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <FileText className="h-4 w-4" />
-                    {t('kitViral.scriptSection', 'Roteiro')}
-                  </CardTitle>
+              <CardHeader className="shrink-0 border-b border-border pb-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0 space-y-0.5">
+                    <CardTitle className="flex items-center gap-2 text-base font-semibold tracking-tight">
+                      <FileText className="h-5 w-5 shrink-0 text-brand" aria-hidden />
+                      {t('kitViral.scriptSection', 'Roteiro')}
+                    </CardTitle>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {t(
+                        'kitViral.scriptSectionSubtitle',
+                        'Consulte e copie o roteiro deste vídeo para as etapas de produção.'
+                      )}
+                    </p>
+                  </div>
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-8 gap-1 text-xs"
+                    className="h-8 shrink-0 gap-1 text-xs sm:self-start"
                     onClick={() => copyToClipboard(scriptDisplay, 'script')}
                   >
                     <Copy className="h-3 w-3" />
@@ -4550,29 +4747,7 @@ export function KitViralDashboard() {
                   </Button>
                 </div>
               </CardHeader>
-              <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden space-y-4">
-                {/* Explica o fluxo: roteiro já veio do Lançamento/Gerador; Kit = produção (áudio, thumb, etc.) */}
-                <div className="shrink-0 rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-3 text-xs leading-relaxed">
-                  <p className="font-semibold text-foreground">
-                    {t('kitViral.roleIntroTitle', 'O que você faz nesta tela')}
-                  </p>
-                  <p className="mt-1.5 text-muted-foreground">
-                    {kitContext
-                      ? t(
-                          'kitViral.roleIntroFromLaunch',
-                          'O roteiro abaixo é o que você já gerou no Meu Lançamento. Aqui o passo é produção: narração (TTS), thumbnail, guia de cenas e exportações. Você não precisa gerar roteiro de novo.'
-                        )
-                      : draftContext
-                        ? t(
-                            'kitViral.roleIntroFromGenerator',
-                            'O roteiro abaixo veio do Gerador de Conteúdo. Use esta central para narração, thumbnail e exportações.'
-                          )
-                        : t(
-                            'kitViral.roleIntroGeneric',
-                            'Use esta central para narração, thumbnail e materiais com o roteiro que você já tem.'
-                          )}
-                  </p>
-                </div>
+              <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden space-y-4 pt-4">
                 {/* Roteiro: altura fixa para scroll; scroll sempre visível quando há overflow */}
                 <pre
                   className="min-h-0 flex-1 shrink overflow-x-auto overflow-y-scroll whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs text-foreground"
@@ -4588,143 +4763,23 @@ export function KitViralDashboard() {
         <TabsContent value="thumbnail" className="mt-0">
           <div className="flex min-w-0 flex-col gap-4">
           <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <ImageIcon className="h-4 w-4" />
-                {t('kitViral.thumbSection', 'Estratégia de Thumbnail')}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {/* Motor de geração: TubeQuant / Gemini / Meta; cenas seguem o mesmo motor (Meta = fila Celery). */}
-              <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
-                <p className="text-xs font-medium text-muted-foreground">
-                  {t('kitViral.thumbModelLabel', 'Modelo de geração')}
+            <CardHeader className="border-b border-border pb-4">
+              <div className="min-w-0 space-y-0.5">
+                <CardTitle className="flex items-center gap-2 text-base font-semibold tracking-tight">
+                  <ImageIcon className="h-5 w-5 shrink-0 text-brand" aria-hidden />
+                  {t('kitViral.thumbSection', 'Estratégia de Thumbnail')}
+                </CardTitle>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {t(
+                    'kitViral.thumbSectionSubtitle',
+                    'Defina o motor de imagem, gere a capa e variações com inteligência artificial.'
+                  )}
                 </p>
-                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                  {imageProviders?.cloudflare?.enabled !== false && (
-                    <button
-                      type="button"
-                      onClick={() => setThumbnailModelTier('cloudflare')}
-                      className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                        thumbnailModelTier === 'cloudflare'
-                          ? 'border-sky-500 bg-sky-500/10 text-foreground'
-                          : 'border-border bg-surface hover:bg-muted/50'
-                      }`}
-                    >
-                      <span className="font-medium">
-                        {t('kitViral.tubequantAI', 'TubeQuant AI')}
-                      </span>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {t('kitViral.cloudflareStorageDownload', 'Storage + download')}
-                      </p>
-                    </button>
-                  )}
-                  {imageProviders?.pro?.enabled !== false && (
-                    <button
-                      type="button"
-                      onClick={() => setThumbnailModelTier('pro')}
-                      disabled={!thumbnailQuota?.pro?.available}
-                      className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                        thumbnailModelTier === 'pro'
-                          ? 'border-amber-500 bg-amber-500/10 text-foreground'
-                          : thumbnailQuota?.pro?.available
-                            ? 'border-border bg-surface hover:bg-muted/50'
-                            : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
-                      }`}
-                    >
-                      <span className="font-medium">{t('kitViral.geminiPro', 'Gemini Pro')}</span>
-                      {thumbnailQuota && (
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {thumbnailQuota.pro.remaining}/{thumbnailQuota.pro.limit}{' '}
-                          {t('kitViral.quotaToday', 'hoje')}
-                        </p>
-                      )}
-                      {!thumbnailQuota?.pro?.available && (
-                        <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
-                          {t('kitViral.proRequiresPlan', 'Requer plano + API key Gemini')}
-                        </p>
-                      )}
-                    </button>
-                  )}
-                  {metaAiKitFeatureEnabled && (
-                    <button
-                      type="button"
-                      onClick={() => setThumbnailModelTier('meta_ai')}
-                      disabled={!metaAiKitAvailable}
-                      className={`min-w-[140px] flex-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                        thumbnailModelTier === 'meta_ai'
-                          ? 'border-violet-500 bg-violet-500/10 text-foreground'
-                          : metaAiKitAvailable
-                            ? 'border-border bg-surface hover:bg-muted/50'
-                            : 'cursor-not-allowed border-border bg-muted/50 opacity-60'
-                      }`}
-                    >
-                      <span className="font-medium">{t('kitViral.metaAiThumb', 'Meta AI')}</span>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {t(
-                          'kitViral.metaAiThumbHint',
-                          'Thumbnail na fila Playwright + texto (PIL)'
-                        )}
-                      </p>
-                      {!metaAiKitAvailable && (
-                        <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
-                          {t(
-                            'kitViral.metaAiThumbRequiresWorker',
-                            'Requer worker meta_ai e sessão (Admin / make meta-ai-login)'
-                          )}
-                        </p>
-                      )}
-                    </button>
-                  )}
-                </div>
-                <div className="mt-2 flex flex-col gap-4 border-t border-border pt-2 sm:flex-row sm:flex-wrap">
-                  {thumbnailModelTier !== 'meta_ai' ? (
-                    <div className="flex min-w-0 flex-col gap-1">
-                      <span className="text-xs text-muted-foreground">
-                        {t('kitViral.sceneImageModel', 'Modelo (thumb + cenas):')}
-                      </span>
-                      <Select value={effectiveSceneModel} onValueChange={setSceneImageModel}>
-                        <SelectTrigger className="h-8 w-full min-w-0 rounded-md border-border bg-surface text-xs sm:w-[220px]">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {sceneModelsByTier.map((m) => (
-                            <SelectItem key={m.id} value={m.id} className="text-xs">
-                              {m.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  ) : null}
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <span className="text-xs text-muted-foreground">
-                      {t('kitViral.aspectRatio', 'Proporção:')}
-                    </span>
-                    <Select
-                      value={sceneImageAspectRatio}
-                      onValueChange={(v) => setSceneImageAspectRatio(v as '16:9' | '9:16' | '1:1')}
-                    >
-                      <SelectTrigger className="h-8 w-full min-w-0 rounded-md border-border bg-surface text-xs sm:w-[140px]">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {ASPECT_RATIO_IDS.map((id) => (
-                          <SelectItem key={id} value={id} className="text-xs">
-                            {id === '16:9'
-                              ? thumbnailModelTier === 'meta_ai'
-                                ? t('kitViral.aspectRatio169Image', '16:9 (horizontal)')
-                                : t('kitViral.aspectRatio169', '16:9 (vídeo)')
-                              : id === '9:16'
-                                ? t('kitViral.aspectRatio916', '9:16 (Shorts)')
-                                : t('kitViral.aspectRatio11', '1:1 (quadrado)')}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
               </div>
+            </CardHeader>
+            <CardContent className="space-y-4 pt-4">
+              {/* Motor de geração: TubeQuant / Gemini / Meta; cenas e thumbnail partilham estado (ver também Cenas e vídeo). */}
+              {sceneImageProviderPanel}
               {/* Ideias de thumbnail (Thumbnail Prompt Engine): gera N variações para o usuário escolher. */}
               <div className="space-y-2 rounded-lg border border-border bg-muted/10 p-3">
                 <p className="text-xs font-medium text-muted-foreground">
@@ -4979,7 +5034,7 @@ export function KitViralDashboard() {
           {thumbnailHistory.length > 0 && (
             <div className="w-full max-w-full">
               <Card>
-                <CardHeader className="pb-2">
+                <CardHeader className="border-b border-border pb-4">
                   <CardTitle className="text-base">
                     {t('kitViral.galleryTitle', 'Galeria de Versões')}
                   </CardTitle>
@@ -4990,7 +5045,7 @@ export function KitViralDashboard() {
                     )}
                   </p>
                 </CardHeader>
-                <CardContent className="overflow-hidden">
+                <CardContent className="overflow-hidden pt-4">
                   <div className="grid min-w-0 grid-cols-4 gap-1.5 sm:gap-2">
                     {thumbnailHistory.map((item) => {
                       const src = item.image_url?.startsWith('data:')
@@ -5133,7 +5188,7 @@ export function KitViralDashboard() {
         <TabsContent value="audio" className="mt-0">
           <div className="flex min-h-[520px] min-w-0 flex-col">
             <Card className="flex min-h-0 flex-1 flex-col overflow-hidden h-full">
-              <CardHeader className="shrink-0 pb-2">
+              <CardHeader className="shrink-0 border-b border-border pb-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0 space-y-0.5">
                     <CardTitle className="flex items-center gap-2 text-base font-semibold tracking-tight">
@@ -5168,27 +5223,27 @@ export function KitViralDashboard() {
                   </div>
                 </div>
               </CardHeader>
-              <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden space-y-4">
-        {audioConfigs.length >= 1 && (
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {t('kitViral.audioConfigAccount', 'Conta / motor')}
-            </span>
-            <Select value={selectedAudioConfigId} onValueChange={setSelectedAudioConfigId}>
-              <SelectTrigger className="h-10 w-full border-border bg-muted/50 text-sm sm:max-w-md">
-                <SelectValue placeholder={t('kitViral.selectAudioConfig', 'Config de áudio')} />
-              </SelectTrigger>
-              <SelectContent>
-                {audioConfigs.map((cfg) => (
-                  <SelectItem key={cfg.id} value={cfg.id}>
-                    {cfg.display_name || cfg.provider_id}
-                    {cfg.is_primary && ` (${t('kitViral.default', 'padrão')})`}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
+              <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden space-y-4 pt-4">
+                {audioConfigs.length >= 1 && (
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[11px] font-medium text-muted-foreground">
+                      {t('kitViral.audioConfigAccount', 'Conta / motor')}
+                    </span>
+                    <Select value={selectedAudioConfigId} onValueChange={setSelectedAudioConfigId}>
+                      <SelectTrigger className="h-10 w-full border-border bg-muted/50 text-sm sm:max-w-md">
+                        <SelectValue placeholder={t('kitViral.selectAudioConfig', 'Config de áudio')} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {audioConfigs.map((cfg) => (
+                          <SelectItem key={cfg.id} value={cfg.id}>
+                            {cfg.display_name || cfg.provider_id}
+                            {cfg.is_primary && ` (${t('kitViral.default', 'padrão')})`}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
 
         {selectedProvider && selectedAudioConfigId && (
           <div className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-muted/40 p-4 text-xs sm:grid-cols-2">
@@ -5830,31 +5885,32 @@ export function KitViralDashboard() {
           {/* Guia Viral de Produção: tabela Tempo | Narração | B-Roll | Preview | Ação */}
           {viralProductionGuide.length > 0 ? (
         <Card>
-          <CardHeader className="space-y-4 pb-4">
-            <div>
-              <CardTitle className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-lg sm:text-xl">
-                <span className="flex items-center gap-2">
-                  <Film className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" />
-                  {t('kitViral.viralProductionGuideTitle', 'Guia Viral de Produção')}
-                </span>
-                <span
-                  className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-sm font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-300"
-                  title={t('kitViral.sceneCountBadgeTitle', 'Cenas neste guia')}
-                >
-                  {viralProductionGuide.length === 1
-                    ? t('kitViral.sceneCountOne', '1 cena')
-                    : t('kitViral.sceneCountMany', '{{count}} cenas').replace(
-                        '{{count}}',
-                        String(viralProductionGuide.length)
-                      )}
-                </span>
-              </CardTitle>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
-                {t(
-                  'kitViral.viralProductionGuideDesc',
-                  'A narração gravada define o ritmo do vídeo final. Os tempos da tabela são estimativas (~155 pal./min) para cortar imagens e B-roll; se não baterem com o áudio, regenere o guia visual de cenas. Prompts em inglês.'
-                )}
-              </p>
+          <CardHeader className="space-y-3 border-b border-border pb-4">
+            <div className="min-w-0 space-y-0.5">
+                <CardTitle className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-base font-semibold tracking-tight">
+                  <span className="flex items-center gap-2">
+                    <Film className="h-5 w-5 shrink-0 text-brand" aria-hidden />
+                    {t('kitViral.viralProductionGuideTitle', 'Guia Viral de Produção')}
+                  </span>
+                  <span
+                    className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-300"
+                    title={t('kitViral.sceneCountBadgeTitle', 'Cenas neste guia')}
+                  >
+                    {viralProductionGuide.length === 1
+                      ? t('kitViral.sceneCountOne', '1 cena')
+                      : t('kitViral.sceneCountMany', '{{count}} cenas').replace(
+                          '{{count}}',
+                          String(viralProductionGuide.length)
+                        )}
+                  </span>
+                </CardTitle>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {t(
+                    'kitViral.productionSectionSubtitle',
+                    'Gere guia de cenas, imagens e o vídeo final com inteligência artificial.'
+                  )}
+                </p>
+              </div>
               {narrationVersusGuideMismatch ? (
                 <Alert className="mt-3 border-amber-500/35 bg-amber-500/10 text-foreground dark:border-amber-400/40 dark:bg-amber-400/10">
                   <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
@@ -5886,9 +5942,10 @@ export function KitViralDashboard() {
                   microTips={visualGuideMicroTips}
                 />
               ) : null}
-            </div>
-
-            <div className="flex flex-col gap-4 border-t border-border/70 pt-4">
+          </CardHeader>
+          <CardContent className="space-y-4 pt-4">
+            <div className="flex flex-col gap-4">
+              {sceneImageProviderPanel}
               {/* B-roll / legendas / BGM (sem CTA de vídeo — o botão está na linha de ações abaixo) */}
               <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end sm:gap-3">
                 {effectiveVideoRenderStrategy &&
@@ -6120,8 +6177,6 @@ export function KitViralDashboard() {
                 </Button>
               </div>
             </div>
-          </CardHeader>
-          <CardContent className="px-4 pb-6 pt-0 sm:px-6 sm:pb-6 lg:px-8">
             {finalVideoProgress ? (
               <div className="mb-3 rounded-lg border border-border bg-muted/30 p-3">
                 <div className="flex items-center justify-between gap-3">
@@ -6158,7 +6213,7 @@ export function KitViralDashboard() {
                 ) : null}
               </div>
             ) : null}
-            <div className="overflow-x-auto rounded-lg border border-border pl-1 pr-2 sm:pl-2 sm:pr-3 md:pr-4">
+            <div className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full min-w-[920px] text-left text-xs sm:min-w-[1000px]">
                 <thead>
                   <tr className="border-b border-border bg-muted/50">
@@ -6379,19 +6434,21 @@ export function KitViralDashboard() {
         </Card>
           ) : (
             <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Film className="h-4 w-4 shrink-0" />
-                  {t('kitViral.viralProductionGuideTitle', 'Guia Viral de Produção')}
-                </CardTitle>
-                <p className="text-xs text-muted-foreground">
-                  {t(
-                    'kitViral.sceneGuideEmptyDesc',
-                    'Gere o guia visual de cenas para criar prompts de imagem, prompts de vídeo e o fluxo do vídeo final.'
-                  )}
-                </p>
+              <CardHeader className="border-b border-border pb-4">
+                <div className="min-w-0 space-y-0.5">
+                  <CardTitle className="flex items-center gap-2 text-base font-semibold tracking-tight">
+                    <Film className="h-5 w-5 shrink-0 text-brand" aria-hidden />
+                    {t('kitViral.viralProductionGuideTitle', 'Guia Viral de Produção')}
+                  </CardTitle>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    {t(
+                      'kitViral.productionSectionSubtitle',
+                      'Gere guia de cenas, imagens e o vídeo final com inteligência artificial.'
+                    )}
+                  </p>
+                </div>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-4 pt-4">
                 {visualGuideMotorBusy ? (
                   <VisualScriptGenerationStatus
                     className="mb-4"
@@ -6429,19 +6486,21 @@ export function KitViralDashboard() {
           {/* SEO Extractor Plus - Extração de elementos virais */}
           {scriptDisplay && (
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Lightbulb className="h-4 w-4" />
-              {t('kitViral.seoExtractorTitle', 'SEO Extractor Plus')}
-            </CardTitle>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                'kitViral.seoExtractorDesc',
-                'Extraia títulos virais, descrição Wealth-Building, tags e hashtags do seu roteiro para maximizar o alcance no YouTube.'
-              )}
-            </p>
+          <CardHeader className="border-b border-border pb-4">
+            <div className="min-w-0 space-y-0.5">
+              <CardTitle className="flex items-center gap-2 text-base font-semibold tracking-tight">
+                <Lightbulb className="h-5 w-5 shrink-0 text-brand" aria-hidden />
+                {t('kitViral.seoExtractorTitle', 'SEO Extractor Plus')}
+              </CardTitle>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {t(
+                  'kitViral.seoExtractorDesc',
+                  'Extraia títulos, descrição, tags e hashtags do roteiro com inteligência artificial.'
+                )}
+              </p>
+            </div>
           </CardHeader>
-          <CardContent>
+          <CardContent className="pt-4">
             <SeoExtractor
               key={seoExtractorEmbedKey}
               compact={true}
@@ -6470,44 +6529,62 @@ export function KitViralDashboard() {
         <TabsContent value="checklist" className="mt-0">
           {/* Checklist de Postagem */}
           <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">
-            {t('kitViral.checklistTitle', 'Checklist de Postagem')}
-          </CardTitle>
+        <CardHeader className="border-b border-border pb-4">
+          <div className="min-w-0 space-y-0.5">
+            <CardTitle className="flex items-center gap-2 text-base font-semibold tracking-tight">
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-brand" aria-hidden />
+              {t('kitViral.checklistTitle', 'Checklist de Postagem')}
+            </CardTitle>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {t('kitViral.checklistSectionSubtitle')}
+            </p>
+          </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className="pt-4">
           <ul className="space-y-3">
-            {[
-              {
-                key: 'script' as const,
-                label: t('kitViral.checkScript', 'Roteiro gerado e revisado'),
-              },
-              {
-                key: 'audio' as const,
-                label: t('kitViral.checkAudio', 'Áudio baixado (ElevenLabs)'),
-              },
-              {
-                key: 'thumb' as const,
-                label: t('kitViral.checkThumb', 'Thumbnail criada seguindo a estratégia'),
-              },
-              {
-                key: 'ready' as const,
-                label: t('kitViral.checkReady', 'Vídeo pronto para dominar o algoritmo'),
-              },
-            ].map(({ key, label }) => (
+            {(
+              [
+                {
+                  key: 'script' as const,
+                  label: t('kitViral.checkScript', 'Roteiro gerado e revisado'),
+                },
+                {
+                  key: 'audio' as const,
+                  label: t('kitViral.checkAudio', 'Narração gerada (TTS disponível)'),
+                },
+                {
+                  key: 'thumb' as const,
+                  label: t('kitViral.checkThumb', 'Thumbnail criada seguindo a estratégia'),
+                },
+                {
+                  key: 'guide' as const,
+                  label: t('kitViral.checkGuide', 'Guia visual de cenas gerado'),
+                },
+                {
+                  key: 'scenes' as const,
+                  label: t('kitViral.checkScenes', 'Imagens das cenas geradas'),
+                },
+                {
+                  key: 'seo' as const,
+                  label: t('kitViral.checkSeo', 'SEO extraído (títulos, tags, descrição)'),
+                },
+                {
+                  key: 'finalVideo' as const,
+                  label: t('kitViral.checkFinalVideo', 'Vídeo final renderizado'),
+                },
+              ] as const
+            ).map(({ key, label }) => (
               <li key={key} className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setChecklist((c) => ({ ...c, [key]: !c[key] }))}
-                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-border bg-surface text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                  aria-pressed={checklist[key]}
+                <span
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-border bg-surface text-muted-foreground"
+                  aria-hidden
                 >
-                  {checklist[key] ? (
+                  {postingChecklist[key] ? (
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
                   ) : (
                     <Square className="h-3 w-3" />
                   )}
-                </button>
+                </span>
                 <span className="text-sm text-foreground">{label}</span>
               </li>
             ))}

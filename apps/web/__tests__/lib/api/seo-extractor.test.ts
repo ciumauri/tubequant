@@ -6,6 +6,7 @@ import {
   formatChapters,
   validateSeoContent,
   prepareSeoContent,
+  getSeoSourceBadgeVariant,
   type SeoExtractionRequest,
   type SeoExtractionResponse,
 } from '@/lib/api/seo-extractor';
@@ -21,6 +22,21 @@ const mockGetStoredToken = getStoredToken as jest.MockedFunction<typeof getStore
 
 // Mock fetch
 global.fetch = jest.fn() as jest.MockedFunction<typeof fetch>;
+
+describe('getSeoSourceBadgeVariant', () => {
+  it('maps script_fallback and client fallbacks', () => {
+    expect(getSeoSourceBadgeVariant({ generation_method: 'script_fallback' } as any)).toBe(
+      'script_fallback'
+    );
+    expect(getSeoSourceBadgeVariant({ generation_method: 'ai' } as any)).toBe('ai');
+    expect(getSeoSourceBadgeVariant({ generation_method: 'fallback' } as any)).toBe('fallback');
+    expect(getSeoSourceBadgeVariant({ generation_method: 'error' } as any)).toBe('error');
+    expect(getSeoSourceBadgeVariant(null)).toBe('ai');
+    expect(getSeoSourceBadgeVariant({ generation_method: 'outlier_expert_system' } as any)).toBe(
+      'ai'
+    );
+  });
+});
 
 describe('SEO Extractor API', () => {
   beforeEach(() => {
