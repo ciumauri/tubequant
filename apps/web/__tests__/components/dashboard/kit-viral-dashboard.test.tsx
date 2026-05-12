@@ -112,9 +112,13 @@ const starterApi = require('@/lib/api/starter') as {
   getVideoTaskStatus: jest.Mock;
 };
 
-async function openProductionTab() {
+async function openScenesTab() {
   const user = userEvent.setup();
-  const tab = await screen.findByRole('tab', { name: /Cenas e vídeo/i }, { timeout: 5000 });
+  const tab = await screen.findByRole(
+    'tab',
+    { name: /^(Cenas|Escenas|Scenes)$/i },
+    { timeout: 5000 }
+  );
   await user.click(tab);
   await waitFor(() => expect(tab).toHaveAttribute('aria-selected', 'true'), { timeout: 3000 });
 }
@@ -338,7 +342,7 @@ describe('KitViralDashboard', () => {
           expect(document.querySelector('[data-slot="kit-viral-dashboard"]')).toBeInTheDocument(),
         { timeout: 5000 }
       );
-      await openProductionTab();
+      await openScenesTab();
       const btn = screen.queryByRole('button', { name: /Gerar guia visual de cenas/i });
       if (btn) {
         fireEvent.click(btn);
@@ -357,7 +361,7 @@ describe('KitViralDashboard', () => {
         minimalKit.script || minimalKit.formatted_script,
         undefined
       );
-      await openProductionTab();
+      await openScenesTab();
       await waitFor(() => expect(screen.getByText('Scene 1')).toBeInTheDocument());
     });
 
@@ -629,7 +633,7 @@ describe('KitViralDashboard', () => {
       await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument(), {
         timeout: 3000,
       });
-      await openProductionTab();
+      await openScenesTab();
       await waitFor(() => expect(screen.getByText(/Guia Viral de Produção/i)).toBeInTheDocument(), {
         timeout: 3000,
       });
@@ -650,7 +654,7 @@ describe('KitViralDashboard', () => {
       await waitFor(() => expect(screen.getByText(/Seu Kit Viral está Pronto/i)).toBeInTheDocument(), {
         timeout: 3000,
       });
-      await openProductionTab();
+      await openScenesTab();
       await waitFor(() => expect(screen.getByText(/Guia Viral de Produção/i)).toBeInTheDocument(), {
         timeout: 3000,
       });
@@ -819,7 +823,7 @@ describe('KitViralDashboard', () => {
           expect(document.querySelector('[data-slot="kit-viral-dashboard"]')).toBeInTheDocument(),
         { timeout: 5000 }
       );
-      await openProductionTab();
+      await openScenesTab();
       const dashboard = document.querySelector('[data-slot="kit-viral-dashboard"]');
       const scenePreviewBtn = dashboard
         ?.querySelector('table tbody tr td button img')
@@ -842,7 +846,7 @@ describe('KitViralDashboard', () => {
           expect(document.querySelector('[data-slot="kit-viral-dashboard"]')).toBeInTheDocument(),
         { timeout: 5000 }
       );
-      await openProductionTab();
+      await openScenesTab();
       const dashboard = document.querySelector('[data-slot="kit-viral-dashboard"]');
       const scenePreviewBtn = dashboard
         ?.querySelector('table tbody tr td button img')
