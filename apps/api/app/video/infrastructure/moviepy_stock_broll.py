@@ -7,6 +7,7 @@ import hashlib
 import logging
 import os
 import re
+import socket
 import tempfile
 import shutil
 import subprocess
@@ -15,6 +16,7 @@ from collections.abc import Awaitable
 from io import BytesIO
 from typing import Callable, Iterable, List, Optional
 
+import aiohttp
 import httpx
 from moviepy.editor import (  # type: ignore
     AudioFileClip,
@@ -73,6 +75,31 @@ def _stock_download_max_retries() -> int:
         return max(1, min(10, int(os.getenv("STOCK_BROLL_DOWNLOAD_MAX_RETRIES") or "3")))
     except ValueError:
         return 3
+
+
+def _stock_download_aio_ipv4_fallback_enabled() -> bool:
+    raw = (os.getenv("STOCK_BROLL_DOWNLOAD_AIO_IPV4_FALLBACK") or "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+async def _download_stock_via_aiohttp_ipv4(url: str, dest: str, timeout: httpx.Timeout) -> None:
+    """
+    Fallback quando httpx falha ao ligar ao destino final (ex.: 302 Vimeo → CDN).
+    Em Docker, ``ConnectError: All connection attempts failed`` costuma ser IPv6/happy-eyeballs;
+    ``aiohttp`` com ``family=AF_INET`` força só IPv4.
+    """
+    aio_t = aiohttp.ClientTimeout(
+        sock_connect=timeout.connect,
+        sock_read=timeout.read,
+        total=None,
+    )
+    connector = aiohttp.TCPConnector(family=socket.AF_INET, ssl=True, force_close=True)
+    async with aiohttp.ClientSession(timeout=aio_t, connector=connector) as session:
+        async with session.get(url, allow_redirects=True) as resp:
+            resp.raise_for_status()
+            with open(dest, "wb") as f:
+                async for chunk in resp.content.iter_chunked(_STOCK_DL_CHUNK):
+                    f.write(chunk)
 
 
 def _stock_preprocess_config() -> tuple[str, int]:
@@ -367,6 +394,7 @@ async def _download_stock_file(
 ) -> None:
     timeout = _stock_download_http_timeout()
     attempts = _stock_download_max_retries()
+    last_exc: BaseException | None = None
     for attempt in range(1, attempts + 1):
         if attempt > 1 and os.path.isfile(dest):
             try:
@@ -381,19 +409,51 @@ async def _download_stock_file(
                 with open(dest, "wb") as f:
                     async for chunk in r.aiter_bytes(chunk_size=_STOCK_DL_CHUNK):
                         f.write(chunk)
+            last_exc = None
             break
-        except (httpx.ReadTimeout, httpx.ConnectTimeout, httpx.WriteTimeout) as exc:
+        except (
+            httpx.ReadTimeout,
+            httpx.ConnectTimeout,
+            httpx.WriteTimeout,
+            httpx.ConnectError,
+        ) as exc:
+            last_exc = exc
             if attempt >= attempts:
-                raise
+                break
             wait = min(60.0, 2.0 ** (attempt - 1))
             logger.warning(
-                "Stock B-roll: rede lenta ou timeout ao descarregar (tentativa %d/%d, nova tentativa em %.0fs): %s",
+                "Stock B-roll: rede lenta, timeout ou falha de ligação ao descarregar "
+                "(tentativa %d/%d, nova tentativa em %.0fs): %s",
                 attempt,
                 attempts,
                 wait,
                 exc,
             )
             await asyncio.sleep(wait)
+
+    if last_exc is not None:
+        use_fallback = _stock_download_aio_ipv4_fallback_enabled() and isinstance(
+            last_exc, (httpx.ConnectError, httpx.ConnectTimeout)
+        )
+        if use_fallback:
+            if os.path.isfile(dest):
+                try:
+                    os.remove(dest)
+                except OSError:
+                    pass
+            logger.warning(
+                "Stock B-roll: httpx não conseguiu ligar ao CDN após %d tentativas (%s); "
+                "a tentar descarga só-IPv4 (aiohttp).",
+                attempts,
+                last_exc,
+            )
+            try:
+                await _download_stock_via_aiohttp_ipv4(url, dest, timeout)
+            except Exception as fallback_exc:
+                raise last_exc from fallback_exc
+        else:
+            raise last_exc
+
     sz = os.path.getsize(dest)
     if sz >= 250 * 1024 * 1024:
         logger.warning(

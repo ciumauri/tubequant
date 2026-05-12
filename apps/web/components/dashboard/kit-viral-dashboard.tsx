@@ -19,7 +19,6 @@ import {
   Gauge,
   AlertTriangle,
   RefreshCw,
-  Trash2,
   X,
   Sparkles,
   Settings,
@@ -71,7 +70,6 @@ import {
   getVideoTaskStatus,
   downloadGeneratedVideo,
   getMetaAiKitAvailability,
-  deleteKitViralSceneAssets,
   startMetaAiKitImage,
   waitImageTaskUntilTerminal,
   type MetaAiKitAvailability,
@@ -139,23 +137,6 @@ function noizLangMenuLabel(code: string, tr: (key: string, fallback: string) => 
   const row = map[c];
   if (row) return tr(row[0], row[1]);
   return c.length <= 12 ? c.toUpperCase() : c;
-}
-
-/** ID no storage (R2/fs) a partir da URL de preview da cena — usado para animar imagem no Meta. */
-function metaAiSourceImageIdFromPreviewUrl(
-  downloadUrl: string | null | undefined
-): string | undefined {
-  const dl = downloadUrl?.trim();
-  if (!dl?.startsWith('/api/llm/generated-image/')) return undefined;
-  const id = dl.replace('/api/llm/generated-image/', '').split('?')[0]?.trim();
-  return id || undefined;
-}
-
-function storageVideoIdFromPreviewUrl(videoUrl: string | null | undefined): string | undefined {
-  const v = videoUrl?.trim();
-  if (!v?.startsWith('/api/video/generated-video/')) return undefined;
-  const id = v.replace('/api/video/generated-video/', '').split('?')[0]?.trim();
-  return id || undefined;
 }
 
 /** Preenche índices sem asset com o vizinho mais próximo (evita cena vazia no JSON). */
@@ -1510,7 +1491,6 @@ export function KitViralDashboard() {
     metaAiKitStatus != null &&
     (metaAiKitStatus.feature_enabled === true ||
       (metaAiKitStatus.feature_enabled == null && metaAiKitStatus.available === true));
-  const [deletingAllSceneAssets, setDeletingAllSceneAssets] = useState(false);
   const sceneModelsByTier =
     thumbnailModelTier === 'pro' ? GEMINI_SCENE_MODELS : CLOUDFLARE_SCENE_MODELS;
   const effectiveSceneModel = sceneModelsByTier.some((m) => m.id === sceneImageModel)
@@ -2974,74 +2954,71 @@ export function KitViralDashboard() {
     return () => window.clearInterval(id);
   }, [visualGuideMotorBusy]);
 
-  type KitTabLockKind = 'motor_f' | 'production_busy' | 'audio' | 'thumbnail' | 'seo';
-
-  const productionGuideActionsBusy =
+  const scenesWorkBusy =
     generatingAllSceneImages ||
     generatingSceneImageIndices.size > 0 ||
-    exportingPdf ||
-    generatingFinalVideo ||
-    deletingAllSceneAssets;
+    exportingPdf;
 
-  const kitTabLock = useMemo((): KitTabLockKind | null => {
-    if (visualGuideMotorBusy) return 'motor_f';
-    if (productionGuideActionsBusy) return 'production_busy';
-    if (generatingNarration) return 'audio';
-    if (generatingThumbnail || loadingThumbnailIdeas || pivotLoading) return 'thumbnail';
-    if (seoExtracting) return 'seo';
-    return null;
+  const kitLockedTabTitle = useMemo(() => {
+    if (visualGuideMotorBusy) {
+      return t(
+        'kitViral.tabLockedMotorFGuide',
+        'Guia visual em geração. Use o separador «Cenas» e aguarde.'
+      );
+    }
+    if (scenesWorkBusy) {
+      return t(
+        'kitViral.tabLockedScenesBusy',
+        'Operação em curso nas cenas. Permaneça em «Cenas» até terminar.'
+      );
+    }
+    if (generatingFinalVideo) {
+      return t(
+        'kitViral.tabLockedFinalVideoBusy',
+        'Renderização do vídeo final em curso. Permaneça em «Vídeo final» até terminar.'
+      );
+    }
+    if (generatingNarration) {
+      return t(
+        'kitViral.tabLockedGeneratingAudio',
+        'Narração em geração. Permaneça no separador «Áudio» e aguarde.'
+      );
+    }
+    if (generatingThumbnail || loadingThumbnailIdeas || pivotLoading) {
+      return t(
+        'kitViral.tabLockedGeneratingThumbnail',
+        'Thumbnail ou ideias em geração. Permaneça no separador «Thumbnail» e aguarde.'
+      );
+    }
+    if (seoExtracting) {
+      return t(
+        'kitViral.tabLockedGeneratingSeo',
+        'Extração SEO em curso. Permaneça no separador «SEO» e aguarde.'
+      );
+    }
+    return undefined;
   }, [
     visualGuideMotorBusy,
-    productionGuideActionsBusy,
+    scenesWorkBusy,
+    generatingFinalVideo,
     generatingNarration,
     generatingThumbnail,
     loadingThumbnailIdeas,
     pivotLoading,
     seoExtracting,
+    t,
   ]);
 
-  const kitLockedTabTitle = useMemo(() => {
-    if (!kitTabLock) return undefined;
-    switch (kitTabLock) {
-      case 'motor_f':
-        return t(
-          'kitViral.tabLockedMotorFGuide',
-          'Guia visual em geração. Use o separador «Cenas e vídeo» e aguarde.'
-        );
-      case 'production_busy':
-        return t(
-          'kitViral.tabLockedProductionBusy',
-          'Operação em curso no guia de cenas. Permaneça em «Cenas e vídeo» até terminar.'
-        );
-      case 'audio':
-        return t(
-          'kitViral.tabLockedGeneratingAudio',
-          'Narração em geração. Permaneça no separador «Áudio» e aguarde.'
-        );
-      case 'thumbnail':
-        return t(
-          'kitViral.tabLockedGeneratingThumbnail',
-          'Thumbnail ou ideias em geração. Permaneça no separador «Thumbnail» e aguarde.'
-        );
-      case 'seo':
-        return t(
-          'kitViral.tabLockedGeneratingSeo',
-          'Extração SEO em curso. Permaneça no separador «SEO» e aguarde.'
-        );
-      default:
-        return undefined;
-    }
-  }, [kitTabLock, t]);
-
   const kitTabDisabled = (
-    tab: 'script' | 'thumbnail' | 'audio' | 'production' | 'seo' | 'checklist'
+    tab: 'script' | 'thumbnail' | 'audio' | 'scenes' | 'final_video' | 'seo' | 'checklist'
   ): boolean => {
-    if (!kitTabLock) return false;
-    if (kitTabLock === 'motor_f') return tab !== 'production';
-    if (kitTabLock === 'production_busy') return tab !== 'production';
-    if (kitTabLock === 'audio') return tab !== 'audio';
-    if (kitTabLock === 'thumbnail') return tab !== 'thumbnail';
-    if (kitTabLock === 'seo') return tab !== 'seo';
+    if (visualGuideMotorBusy && tab !== 'scenes') return true;
+    if (scenesWorkBusy && tab !== 'scenes') return true;
+    if (generatingFinalVideo && tab !== 'final_video') return true;
+    if (generatingNarration && tab !== 'audio') return true;
+    if ((generatingThumbnail || loadingThumbnailIdeas || pivotLoading) && tab !== 'thumbnail')
+      return true;
+    if (seoExtracting && tab !== 'seo') return true;
     return false;
   };
 
@@ -3766,14 +3743,6 @@ export function KitViralDashboard() {
     sceneImageBatchMissingCount,
   ]);
 
-  /** Há células de preview preenchidas (paths API, data URL ou vídeo) — permite limpar kit e storage onde aplicável. */
-  const hasKitScenePreviewsToClear = useMemo(() => {
-    return (kit?.scene_previews ?? []).some(
-      (p) =>
-        p != null && Boolean((p.download_url ?? p.video_download_url ?? p.image_url ?? '').trim())
-    );
-  }, [kit?.scene_previews]);
-
   /** Estratégia efetiva (admin): `local_stock` não exige assets do kit no botão. */
   const [effectiveVideoRenderStrategy, setEffectiveVideoRenderStrategy] = useState<string | null>(
     null
@@ -3918,123 +3887,6 @@ export function KitViralDashboard() {
       setGeneratingAllSceneImages(false);
     }
   }, [kit, viralProductionGuide, runGenerateSceneImage, t, thumbnailModelTier]);
-
-  const handleDeleteAllKitSceneAssets = useCallback(async () => {
-    if (!kit) return;
-    const confirmed = window.confirm(
-      t(
-        'kitViral.deleteAllScenesConfirm',
-        'Apagar todas as pré-visualizações de cena e os ficheiros no servidor (R2/disco), quando existirem? Esta ação não pode ser desfeita.'
-      )
-    );
-    if (!confirmed) return;
-    const previews = kit.scene_previews ?? [];
-    const imageIds = new Set<string>();
-    const videoIds = new Set<string>();
-    const base = getApiBaseUrl();
-    previews.forEach((p, idx) => {
-      if (p?.download_url?.startsWith('/')) {
-        invalidateImageCache(`scene-preview:${idx}:${base}${p.download_url}`);
-        invalidateImageCache(`${base}${p.download_url}`);
-      }
-      if (p?.video_download_url?.startsWith('/')) {
-        invalidateImageCache(`scene-video:${idx}:${base}${p.video_download_url}`);
-      }
-      const iid = metaAiSourceImageIdFromPreviewUrl(p?.download_url);
-      if (iid) imageIds.add(iid);
-      const vid = storageVideoIdFromPreviewUrl(p?.video_download_url);
-      if (vid) videoIds.add(vid);
-    });
-
-    const clearLocalKit = () => {
-      setKit((prev) => {
-        if (!prev) return prev;
-        const updated: KitViralPayload = {
-          ...prev,
-          scene_previews: [],
-          updated_at: new Date().toISOString(),
-        };
-        persistKitToPlan(updated, planContext, contentPlanIdRef);
-        return updated;
-      });
-    };
-
-    if (imageIds.size === 0 && videoIds.size === 0) {
-      Object.values(scenePreviewBlobUrlsRef.current).forEach((u) => {
-        try {
-          if (u?.startsWith('blob:')) URL.revokeObjectURL(u);
-        } catch {
-          /* ignore */
-        }
-      });
-      Object.values(sceneVideoBlobUrlsRef.current).forEach((u) => {
-        try {
-          if (u?.startsWith('blob:')) URL.revokeObjectURL(u);
-        } catch {
-          /* ignore */
-        }
-      });
-      scenePreviewBlobUrlsRef.current = {};
-      sceneImagePathByIdxRef.current = {};
-      sceneVideoBlobUrlsRef.current = {};
-      sceneVideoPathByIdxRef.current = {};
-      setScenePreviewBlobUrls({});
-      setSceneVideoBlobUrls({});
-      clearLocalKit();
-      toast.info(
-        t(
-          'kitViral.deleteAllScenesLocalOnly',
-          'Pré-visualizações de cena removidas do kit (sem ficheiros no storage).'
-        )
-      );
-      return;
-    }
-
-    setDeletingAllSceneAssets(true);
-    try {
-      const r = await deleteKitViralSceneAssets({
-        image_ids: [...imageIds],
-        video_ids: [...videoIds],
-      });
-      Object.values(scenePreviewBlobUrlsRef.current).forEach((u) => {
-        try {
-          if (u?.startsWith('blob:')) URL.revokeObjectURL(u);
-        } catch {
-          /* ignore */
-        }
-      });
-      Object.values(sceneVideoBlobUrlsRef.current).forEach((u) => {
-        try {
-          if (u?.startsWith('blob:')) URL.revokeObjectURL(u);
-        } catch {
-          /* ignore */
-        }
-      });
-      scenePreviewBlobUrlsRef.current = {};
-      sceneImagePathByIdxRef.current = {};
-      sceneVideoBlobUrlsRef.current = {};
-      sceneVideoPathByIdxRef.current = {};
-      setScenePreviewBlobUrls({});
-      setSceneVideoBlobUrls({});
-      clearLocalKit();
-      toast.success(
-        t(
-          'kitViral.deleteAllScenesSuccess',
-          'Removidos {{img}} imagem(ns) e {{vid}} vídeo(s) no servidor. As cenas foram limpas.'
-        )
-          .replace('{{img}}', String(r.deleted_images))
-          .replace('{{vid}}', String(r.deleted_videos))
-      );
-    } catch (e) {
-      toast.error(
-        e instanceof Error
-          ? e.message
-          : t('kitViral.deleteAllScenesError', 'Falha ao apagar cenas no servidor.')
-      );
-    } finally {
-      setDeletingAllSceneAssets(false);
-    }
-  }, [kit, planContext, t]);
 
   /** Cenas para PDF/API: sempre espelham as linhas do guia na UI (evita desvio para `visual_scenes` cru). */
   const scenesForExport = useMemo((): VisualSceneItem[] => {
@@ -4745,13 +4597,22 @@ export function KitViralDashboard() {
             {t('kitViral.tabAudio', 'Áudio')}
           </TabsTrigger>
           <TabsTrigger
-            value="production"
-            disabled={kitTabDisabled('production')}
-            title={kitTabDisabled('production') ? kitLockedTabTitle : undefined}
+            value="scenes"
+            disabled={kitTabDisabled('scenes')}
+            title={kitTabDisabled('scenes') ? kitLockedTabTitle : undefined}
             className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs"
           >
-            <Film className="h-3.5 w-3.5" />
-            {t('kitViral.tabProduction', 'Cenas e vídeo')}
+            <Images className="h-3.5 w-3.5" />
+            {t('kitViral.tabScenes', 'Cenas')}
+          </TabsTrigger>
+          <TabsTrigger
+            value="final_video"
+            disabled={kitTabDisabled('final_video')}
+            title={kitTabDisabled('final_video') ? kitLockedTabTitle : undefined}
+            className="shrink-0 gap-1.5 rounded-lg px-3 py-2 text-xs"
+          >
+            <Play className="h-3.5 w-3.5" />
+            {t('kitViral.tabFinalVideo', 'Vídeo final')}
           </TabsTrigger>
           <TabsTrigger
             value="seo"
@@ -5937,8 +5798,7 @@ export function KitViralDashboard() {
           </div>
         </TabsContent>
 
-        <TabsContent value="production" className="mt-0">
-          {/* Guia Viral de Produção: tabela Tempo | Narração | B-Roll | Preview | Ação */}
+        <TabsContent value="scenes" className="mt-0">
           {viralProductionGuide.length > 0 ? (
         <Card>
           <CardHeader className="space-y-3 border-b border-border pb-4">
@@ -5962,8 +5822,8 @@ export function KitViralDashboard() {
                 </CardTitle>
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   {t(
-                    'kitViral.productionSectionSubtitle',
-                    'Gere guia de cenas, imagens e o vídeo final com inteligência artificial.'
+                    'kitViral.productionScenesSubtitle',
+                    'Guia visual por cena, pré-visualizações, imagens em lote e exportação em PDF.'
                   )}
                 </p>
               </div>
@@ -6002,77 +5862,8 @@ export function KitViralDashboard() {
           <CardContent className="space-y-4 pt-4">
             <div className="flex flex-col gap-4">
               {sceneImageProviderPanel}
-              {/* B-roll / legendas / BGM (sem CTA de vídeo — o botão está na linha de ações abaixo) */}
-              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end sm:gap-3">
-                {effectiveVideoRenderStrategy &&
-                effectiveVideoRenderStrategy !== 'local_stock' &&
-                effectiveVideoRenderStrategy !== 'local_stock_hybrid' &&
-                viralProductionGuide.length > 0 ? (
-                  <div className="flex w-full min-w-0 flex-col gap-1 sm:w-auto sm:max-w-md sm:flex-1">
-                    <span className="text-xs font-medium text-muted-foreground">
-                      {t('kitViral.finalBrollSourceLabel', 'B-roll final')}
-                    </span>
-                    <p className="rounded-md border border-border bg-muted/20 px-3 py-2 text-left text-xs text-muted-foreground">
-                      {t('kitViral.finalBrollFromImages', 'Imagens das cenas')}
-                    </p>
-                  </div>
-                ) : null}
-                {effectiveVideoRenderStrategy &&
-                effectiveVideoRenderStrategy !== 'local_stock' &&
-                effectiveVideoRenderStrategy !== 'local_stock_hybrid' &&
-                viralProductionGuide.length > 0 ? (
-                  <div className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
-                    <div className="flex min-w-[140px] flex-col gap-1 sm:max-w-[200px]">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        {t('kitViral.stitchSubtitleStyle', 'Estilo da legenda')}
-                      </span>
-                      <Select
-                        value={stitchSubtitleStyle}
-                        disabled={generatingFinalVideo}
-                        onValueChange={(v) => setStitchSubtitleStyle(v as StitchSubtitleStyle)}
-                      >
-                        <SelectTrigger className="h-9">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="subtitle">
-                            {t('kitViral.styleSubtitle', 'Legível (base)')}
-                          </SelectItem>
-                          <SelectItem value="viral">
-                            {t('kitViral.styleViral', 'Viral (centro)')}
-                          </SelectItem>
-                          <SelectItem value="impact">
-                            {t('kitViral.styleImpact', 'Impacto')}
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="flex min-w-[140px] flex-col gap-1 sm:max-w-[200px]">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        {t('kitViral.stitchBgm', 'Trilha (BGM)')}
-                      </span>
-                      <Select
-                        value={stitchBgmKey}
-                        disabled={generatingFinalVideo}
-                        onValueChange={(v) => setStitchBgmKey(v as StitchBgmChoice)}
-                      >
-                        <SelectTrigger className="h-9">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="NONE">
-                            {t('kitViral.bgmNone', 'Sem trilha')}
-                          </SelectItem>
-                          <SelectItem value="LOFI_RELAX">Lo-fi relax</SelectItem>
-                          <SelectItem value="UPBEAT_DANCE">Upbeat dance</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
 
-              {/* Ações secundárias + vídeo final (último, ao lado do PDF em desktop) */}
+              {/* Ações do guia de cenas; o vídeo final está no separador «Vídeo final». */}
               <div className="grid grid-cols-1 gap-2 min-[480px]:grid-cols-2 md:flex md:flex-wrap md:items-center md:gap-2">
                 <Button
                   variant={kit.visual_scenes?.length ? 'outline' : 'default'}
@@ -6109,7 +5900,6 @@ export function KitViralDashboard() {
                     generatingAllSceneImages ||
                     visualGuideMotorBusy ||
                     exportingPdf ||
-                    generatingFinalVideo ||
                     generatingSceneImageIndices.size > 0
                   }
                   title={
@@ -6141,38 +5931,6 @@ export function KitViralDashboard() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-10 w-full justify-center gap-2 border-destructive/35 text-destructive hover:bg-destructive/10 md:h-9 md:w-auto"
-                  disabled={
-                    !kit ||
-                    !hasKitScenePreviewsToClear ||
-                    deletingAllSceneAssets ||
-                    generatingAllSceneImages ||
-                    visualGuideMotorBusy ||
-                    exportingPdf ||
-                    generatingFinalVideo ||
-                    generatingSceneImageIndices.size > 0
-                  }
-                  onClick={() => void handleDeleteAllKitSceneAssets()}
-                >
-                  {deletingAllSceneAssets ? (
-                    <>
-                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-                      <span className="text-center leading-tight">
-                        {t('kitViral.deletingAllScenes', 'A apagar...')}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Trash2 className="h-4 w-4 shrink-0" />
-                      <span className="text-center leading-tight">
-                        {t('kitViral.deleteAllScenes', 'Apagar todas as cenas')}
-                      </span>
-                    </>
-                  )}
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
                   className="h-10 w-full justify-center gap-2 md:h-9 md:w-auto"
                   disabled={exportingPdf}
                   onClick={handleExportPdf}
@@ -6193,82 +5951,8 @@ export function KitViralDashboard() {
                     </>
                   )}
                 </Button>
-                <Button
-                  variant="default"
-                  size="sm"
-                  className="h-10 w-full justify-center gap-2 font-semibold shadow-sm md:h-9 md:w-auto md:min-w-44"
-                  disabled={
-                    generatingFinalVideo || visualGuideMotorBusy || !canEnableFinalVideoButton
-                  }
-                  title={
-                    generatingFinalVideo || canEnableFinalVideoButton
-                      ? undefined
-                      : effectiveVideoRenderStrategy == null
-                        ? t('kitViral.finalVideoStrategyLoading', 'A obter estratégia de vídeo…')
-                        : effectiveVideoRenderStrategy === 'local_stock' ||
-                            effectiveVideoRenderStrategy === 'local_stock_hybrid'
-                          ? undefined
-                          : t(
-                              'kitViral.finalVideoDisabledNeedImages',
-                              'Gere todas as imagens das cenas primeiro.'
-                            )
-                  }
-                  onClick={handleGenerateFinalVideo}
-                >
-                  {generatingFinalVideo ? (
-                    <>
-                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-                      <span className="text-center leading-tight">
-                        {t('kitViral.generatingFinalVideo', 'Renderizando vídeo...')}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Film className="h-4 w-4 shrink-0" />
-                      <span className="text-center leading-tight">
-                        {t('kitViral.generateFinalVideo', 'Gerar Vídeo Final')}
-                      </span>
-                    </>
-                  )}
-                </Button>
               </div>
             </div>
-            {finalVideoProgress ? (
-              <div className="mb-3 rounded-lg border border-border bg-muted/30 p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="text-sm font-medium text-foreground">
-                    {t('kitViral.finalVideoStatus', 'Status do Vídeo Final')}
-                  </div>
-                  <div className="text-xs text-muted-foreground">
-                    {finalVideoProgress.current_step ?? ''}
-                  </div>
-                </div>
-                <div className="mt-2 flex items-center gap-3">
-                  <Progress value={finalVideoProgress.progress ?? 0} className="h-2 flex-1" />
-                  <div className="w-12 text-right text-xs text-muted-foreground">
-                    {Math.round(finalVideoProgress.progress ?? 0)}%
-                  </div>
-                </div>
-                {kit?.final_video_urls?.length ? (
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    {kit.final_video_urls.map((u, idx) => (
-                      <button
-                        key={u}
-                        type="button"
-                        onClick={() =>
-                          downloadGeneratedVideo(u).catch((e) =>
-                            toast.error(e instanceof Error ? e.message : 'Falha ao baixar')
-                          )
-                        }
-                        className="text-xs text-brand underline hover:no-underline"
-                      >
-                        {t('kitViral.downloadFinalVideo', 'Baixar vídeo')} {idx + 1}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
             <div className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full min-w-[920px] text-left text-xs sm:min-w-[1000px]">
                 <thead>
@@ -6498,8 +6182,8 @@ export function KitViralDashboard() {
                   </CardTitle>
                   <p className="text-xs leading-relaxed text-muted-foreground">
                     {t(
-                      'kitViral.productionSectionSubtitle',
-                      'Gere guia de cenas, imagens e o vídeo final com inteligência artificial.'
+                      'kitViral.productionScenesSubtitle',
+                      'Guia visual por cena, pré-visualizações, imagens em lote e exportação em PDF.'
                     )}
                   </p>
                 </div>
@@ -6534,6 +6218,215 @@ export function KitViralDashboard() {
                   )}
                 </Button>
               </CardContent>
+            </Card>
+          )}
+        </TabsContent>
+
+        <TabsContent value="final_video" className="mt-0">
+          {viralProductionGuide.length > 0 ? (
+        <Card>
+          <CardHeader className="space-y-3 border-b border-border pb-4">
+            <div className="min-w-0 space-y-0.5">
+              <CardTitle className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-base font-semibold tracking-tight">
+                <span className="flex items-center gap-2">
+                  <Play className="h-5 w-5 shrink-0 text-brand" aria-hidden />
+                  {t('kitViral.productionFinalVideoTitle', 'Vídeo final')}
+                </span>
+              </CardTitle>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {t(
+                  'kitViral.productionFinalVideoSubtitle',
+                  'Montagem do MP4 com narração: legendas, trilha e download após a renderização.'
+                )}
+              </p>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4 pt-4">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end sm:gap-3">
+              {effectiveVideoRenderStrategy &&
+              effectiveVideoRenderStrategy !== 'local_stock' &&
+              effectiveVideoRenderStrategy !== 'local_stock_hybrid' &&
+              viralProductionGuide.length > 0 ? (
+                <div className="flex w-full min-w-0 flex-col gap-1 sm:w-auto sm:max-w-md sm:flex-1">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {t('kitViral.finalBrollSourceLabel', 'B-roll final')}
+                  </span>
+                  <p className="rounded-md border border-border bg-muted/20 px-3 py-2 text-left text-xs text-muted-foreground">
+                    {t('kitViral.finalBrollFromImages', 'Imagens das cenas')}
+                  </p>
+                </div>
+              ) : null}
+              {effectiveVideoRenderStrategy &&
+              effectiveVideoRenderStrategy !== 'local_stock' &&
+              effectiveVideoRenderStrategy !== 'local_stock_hybrid' &&
+              viralProductionGuide.length > 0 ? (
+                <div className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
+                  <div className="flex min-w-[140px] flex-col gap-1 sm:max-w-[200px]">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {t('kitViral.stitchSubtitleStyle', 'Estilo da legenda')}
+                    </span>
+                    <Select
+                      value={stitchSubtitleStyle}
+                      disabled={generatingFinalVideo}
+                      onValueChange={(v) => setStitchSubtitleStyle(v as StitchSubtitleStyle)}
+                    >
+                      <SelectTrigger className="h-9">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="subtitle">
+                          {t('kitViral.styleSubtitle', 'Legível (base)')}
+                        </SelectItem>
+                        <SelectItem value="viral">
+                          {t('kitViral.styleViral', 'Viral (centro)')}
+                        </SelectItem>
+                        <SelectItem value="impact">
+                          {t('kitViral.styleImpact', 'Impacto')}
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex min-w-[140px] flex-col gap-1 sm:max-w-[200px]">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {t('kitViral.stitchBgm', 'Trilha (BGM)')}
+                    </span>
+                    <Select
+                      value={stitchBgmKey}
+                      disabled={generatingFinalVideo}
+                      onValueChange={(v) => setStitchBgmKey(v as StitchBgmChoice)}
+                    >
+                      <SelectTrigger className="h-9">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="NONE">
+                          {t('kitViral.bgmNone', 'Sem trilha')}
+                        </SelectItem>
+                        <SelectItem value="LOFI_RELAX">Lo-fi relax</SelectItem>
+                        <SelectItem value="UPBEAT_DANCE">Upbeat dance</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="default"
+                size="sm"
+                className="h-10 w-full justify-center gap-2 font-semibold shadow-sm sm:h-9 sm:w-auto sm:min-w-44"
+                disabled={
+                  generatingFinalVideo || visualGuideMotorBusy || !canEnableFinalVideoButton
+                }
+                title={
+                  generatingFinalVideo || canEnableFinalVideoButton
+                    ? undefined
+                    : effectiveVideoRenderStrategy == null
+                      ? t('kitViral.finalVideoStrategyLoading', 'A obter estratégia de vídeo…')
+                      : effectiveVideoRenderStrategy === 'local_stock' ||
+                          effectiveVideoRenderStrategy === 'local_stock_hybrid'
+                        ? undefined
+                        : t(
+                            'kitViral.finalVideoDisabledNeedImages',
+                            'Gere todas as imagens das cenas primeiro.'
+                          )
+                }
+                onClick={handleGenerateFinalVideo}
+              >
+                {generatingFinalVideo ? (
+                  <>
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                    <span className="text-center leading-tight">
+                      {t('kitViral.generatingFinalVideo', 'Renderizando vídeo...')}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Film className="h-4 w-4 shrink-0" />
+                    <span className="text-center leading-tight">
+                      {t('kitViral.generateFinalVideo', 'Gerar Vídeo Final')}
+                    </span>
+                  </>
+                )}
+              </Button>
+            </div>
+            {finalVideoProgress ? (
+              <div className="rounded-lg border border-border bg-muted/30 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="text-sm font-medium text-foreground">
+                    {t('kitViral.finalVideoStatus', 'Status do Vídeo Final')}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {finalVideoProgress.current_step ?? ''}
+                  </div>
+                </div>
+                <div className="mt-2 flex items-center gap-3">
+                  <Progress value={finalVideoProgress.progress ?? 0} className="h-2 flex-1" />
+                  <div className="w-12 text-right text-xs text-muted-foreground">
+                    {Math.round(finalVideoProgress.progress ?? 0)}%
+                  </div>
+                </div>
+                {kit?.final_video_urls?.length ? (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {kit.final_video_urls.map((u, idx) => (
+                      <button
+                        key={u}
+                        type="button"
+                        onClick={() =>
+                          downloadGeneratedVideo(u).catch((e) =>
+                            toast.error(e instanceof Error ? e.message : 'Falha ao baixar')
+                          )
+                        }
+                        className="text-xs text-brand underline hover:no-underline"
+                      >
+                        {t('kitViral.downloadFinalVideo', 'Baixar vídeo')} {idx + 1}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            {!finalVideoProgress && kit?.final_video_urls?.length ? (
+              <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/20 p-3">
+                <span className="text-xs font-medium text-foreground">
+                  {t('kitViral.finalVideoReadyDownloads', 'Downloads disponíveis')}
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {kit.final_video_urls.map((u, idx) => (
+                    <button
+                      key={u}
+                      type="button"
+                      onClick={() =>
+                        downloadGeneratedVideo(u).catch((e) =>
+                          toast.error(e instanceof Error ? e.message : 'Falha ao baixar')
+                        )
+                      }
+                      className="text-xs text-brand underline hover:no-underline"
+                    >
+                      {t('kitViral.downloadFinalVideo', 'Baixar vídeo')} {idx + 1}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+          ) : (
+            <Card>
+              <CardHeader className="border-b border-border pb-4">
+                <div className="min-w-0 space-y-0.5">
+                  <CardTitle className="flex items-center gap-2 text-base font-semibold tracking-tight">
+                    <Play className="h-5 w-5 shrink-0 text-brand" aria-hidden />
+                    {t('kitViral.tabFinalVideo', 'Vídeo final')}
+                  </CardTitle>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    {t(
+                      'kitViral.finalVideoTabEmptyHint',
+                      'Gere primeiro o guia visual de cenas no separador «Cenas» para montar e renderizar o vídeo final.'
+                    )}
+                  </p>
+                </div>
+              </CardHeader>
             </Card>
           )}
         </TabsContent>
@@ -6592,7 +6485,10 @@ export function KitViralDashboard() {
               {t('kitViral.checklistTitle', 'Checklist de Postagem')}
             </CardTitle>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              {t('kitViral.checklistSectionSubtitle')}
+              {t(
+                'kitViral.checklistSectionSubtitle',
+                'Atualiza sozinho conforme o kit: roteiro, narração, thumbnail e vídeo final.'
+              )}
             </p>
           </div>
         </CardHeader>
