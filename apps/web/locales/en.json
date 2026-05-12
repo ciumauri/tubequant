@@ -1747,6 +1747,7 @@
     "emptyDesc": "Generate a script in the Content Generator and click Open Kit Central to see your Viral Kit here.",
     "goToGenerator": "Go to Content Generator",
     "headerTitle": "Your Viral Kit is Ready!",
+    "headerChannelLabel": "Channel",
     "newVariation": "Generate new variation",
     "openKit": "Open Kit Central",
     "audioSection": "Audio (TTS)",

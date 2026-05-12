@@ -1755,6 +1755,7 @@
     "emptyDesc": "Gere um roteiro no Gerador de Conteúdo e clique em \"Abrir Central do Kit\" para ver seu Kit Viral aqui.",
     "goToGenerator": "Ir para Gerador de Conteúdo",
     "headerTitle": "Seu Kit Viral está Pronto!",
+    "headerChannelLabel": "Canal",
     "newVariation": "Gerar nova variação",
     "openKit": "Abrir Central do Kit",
     "audioSection": "Áudio (TTS)",

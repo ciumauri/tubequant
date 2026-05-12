@@ -1413,6 +1413,8 @@ function AutoScoreStatusBadge({
 export function KitViralDashboard() {
   useLocale();
   const [kit, setKit] = useState<KitViralPayload | null>(null);
+  /** Nome do lançamento / canal (Meu Lançamento) ou `channel_title` no plan_json, para o cabeçalho. */
+  const [kitHeaderChannelName, setKitHeaderChannelName] = useState<string | null>(null);
   const [loadingFromPlan, setLoadingFromPlan] = useState(false);
   const [copied, setCopied] = useState<'script' | 'narration' | 'thumb' | null>(null);
   const [copiedSceneIndex, setCopiedSceneIndex] = useState<number | null>(null);
@@ -1738,6 +1740,7 @@ export function KitViralDashboard() {
     if (kitContext == null && draftContext == null) {
       contentPlanIdRef.current = null;
       setKit(null);
+      setKitHeaderChannelName(null);
       setLoadingFromPlan(false);
       return;
     }
@@ -1748,22 +1751,29 @@ export function KitViralDashboard() {
       let dayIdx: number;
       let vidIdx: number;
       let scriptLocale: string | undefined;
+      let launchDisplayName: string | null = null;
       if (kitContext) {
         try {
           const roadmap = await getLaunchRoadmap();
           if (roadmap.launch_id === kitContext.launchId && roadmap.content_plan_id) {
             contentPlanId = roadmap.content_plan_id;
             if (roadmap.script_locale) scriptLocale = roadmap.script_locale;
+            launchDisplayName = (roadmap.launch_name || '').trim() || null;
           }
         } catch {
           // ignore
         }
-        if (!contentPlanId) {
+        if (!contentPlanId || !launchDisplayName) {
           try {
             const { launches } = await listLaunches();
             const launch = launches.find((l) => l.id === kitContext.launchId);
-            contentPlanId = launch?.content_plan_id ?? null;
-            if (launch?.script_locale) scriptLocale = launch.script_locale;
+            if (!contentPlanId) {
+              contentPlanId = launch?.content_plan_id ?? null;
+              if (launch?.script_locale) scriptLocale = launch.script_locale;
+            }
+            if (!launchDisplayName) {
+              launchDisplayName = (launch?.name || '').trim() || null;
+            }
           } catch {
             // ignore
           }
@@ -1777,12 +1787,14 @@ export function KitViralDashboard() {
       } else {
         contentPlanIdRef.current = null;
         setKit(null);
+        setKitHeaderChannelName(null);
         setLoadingFromPlan(false);
         return;
       }
       if (!contentPlanId) {
         contentPlanIdRef.current = null;
         setKit(null);
+        setKitHeaderChannelName(null);
         setLoadingFromPlan(false);
         return;
       }
@@ -1795,10 +1807,15 @@ export function KitViralDashboard() {
         const planData = JSON.parse(plan?.plan_json || '{}') as {
           niche?: string;
           subniche?: string;
+          channel_title?: string;
           days?: Array<{ day?: number; videos?: Record<string, unknown>[] }>;
         };
         if (plan?.niche_name) planData.niche = plan.niche_name;
         if (plan?.subniche_name) planData.subniche = plan.subniche_name;
+        const planChannelTitle = (planData.channel_title || '').trim();
+        setKitHeaderChannelName(
+          kitContext ? planChannelTitle || launchDisplayName || null : null
+        );
         const days = planData.days ?? [];
         const targetDay = kitContext ? kitContext.dayNumber : 9;
         const dayEntry =
@@ -1832,6 +1849,7 @@ export function KitViralDashboard() {
         setThumbnailIdeas(fromPlanWithThumb?.thumbnail_ideas ?? null);
       } catch {
         setKit(null);
+        setKitHeaderChannelName(null);
       } finally {
         setLoadingFromPlan(false);
       }
@@ -3026,6 +3044,20 @@ export function KitViralDashboard() {
     if (kitTabLock === 'seo') return tab !== 'seo';
     return false;
   };
+
+  const kitHeaderVideoTitle = useMemo(() => {
+    const topic = (kit?.topic || '').trim();
+    if (topic) return topic;
+    const raw = (kit?.script || kit?.formatted_script || '').trim();
+    if (!raw) return '';
+    const first =
+      raw
+        .split('\n')
+        .map((line) => line.trim())
+        .find((line) => line.length > 0) ?? '';
+    if (!first) return '';
+    return first.length > 220 ? `${first.slice(0, 220)}…` : first;
+  }, [kit?.topic, kit?.script, kit?.formatted_script]);
 
   /** MP3 carregou depois do guia: reescala tempos no cliente (idempotente se já coincidir com a API). */
   useEffect(() => {
@@ -4609,6 +4641,30 @@ export function KitViralDashboard() {
           <h1 className="text-xl font-bold text-foreground sm:text-2xl">
             🚀 {t('kitViral.headerTitle', 'Seu Kit Viral está Pronto!')}
           </h1>
+          {(kitHeaderVideoTitle || kitHeaderChannelName) && (
+            <div className="mt-1.5 min-w-0 space-y-1">
+              {kitHeaderChannelName ? (
+                <p
+                  className="truncate text-sm text-muted-foreground"
+                  title={kitHeaderChannelName}
+                >
+                  <span className="font-medium text-foreground/80">
+                    {t('kitViral.headerChannelLabel', 'Canal')}
+                  </span>
+                  {': '}
+                  {kitHeaderChannelName}
+                </p>
+              ) : null}
+              {kitHeaderVideoTitle ? (
+                <p
+                  className="truncate text-base font-semibold leading-snug text-foreground sm:text-lg"
+                  title={kitHeaderVideoTitle}
+                >
+                  {kitHeaderVideoTitle}
+                </p>
+              ) : null}
+            </div>
+          )}
           <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5">
             <Link
               href="/dashboard/content-generator"

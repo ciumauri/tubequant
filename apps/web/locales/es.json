@@ -1775,6 +1775,7 @@
     "emptyDesc": "Genera un guion en el Generador de Contenido y haz clic en \"Abrir Central del Kit\" para ver tu Kit Viral aquí.",
     "goToGenerator": "Ir al Generador de Contenido",
     "headerTitle": "¡Tu Kit Viral está listo!",
+    "headerChannelLabel": "Canal",
     "newVariation": "Generar nueva variación",
     "openKit": "Abrir Central del Kit",
     "audioSection": "Audio (TTS)",
