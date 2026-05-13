@@ -2,7 +2,7 @@
 Utilitários para obter API key do YouTube configurada pelo usuário.
 """
 import json
-from typing import Optional
+from typing import Literal, Optional, Tuple
 
 from sqlalchemy.orm import Session
 from app.models.user import User
@@ -135,6 +135,36 @@ def get_user_audio_config(db: Session, user: User) -> dict | None:
         logger = logging.getLogger(__name__)
         logger.error("Erro ao obter config de áudio do usuário %s: %s", user.id, e)
         return None
+
+
+def resolve_youtube_data_api_key_for_discovery(
+    db: Session, user: User
+) -> Tuple[str, Literal["user", "server"]]:
+    """
+    Chave Data API v3 para descoberta em tempo real (ex.: outliers), alinhada ao worker:
+
+    1. Chave do utilizador em Dados Híbridos (BYOK YouTube), se ativa;
+    2. Caso contrário, ``YOUTUBE_API_KEY`` / ``settings.youtube_api_key`` (mesmo fallback que
+       ``fetch_channel_videos`` e o scraper quando não há chave de utilizador no canal).
+
+    Returns:
+        (api_key, origem) com origem ``"user"`` ou ``"server"``.
+
+    Raises:
+        ValueError: se nenhuma chave estiver disponível.
+    """
+    k = get_user_youtube_api_key(db, user)
+    if k:
+        return k, "user"
+    from app.core.config import settings
+
+    s = (settings.youtube_api_key or "").strip()
+    if s and len(s) >= 10:
+        return s, "server"
+    raise ValueError(
+        "Nenhuma chave YouTube Data API disponível. Defina YOUTUBE_API_KEY no servidor "
+        "(quota partilhada com o worker/scraper) ou configure a chave em Configuração > Dados Híbridos."
+    )
 
 
 def validate_user_youtube_api_key(db: Session, user: User) -> str:

@@ -1,0 +1,506 @@
+"""
+Outliers / vídeos em destaque via **YouTube Data API v3** (tempo real).
+
+Não usa tabelas `videos` / `channels` do TubeQuant. Chave: utilizador (Híbridos) ou ``YOUTUBE_API_KEY``.
+Pedidos paginados à API para ampliar candidatos. Multiplicador = views do vídeo ÷ inscritos públicos.
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta, timezone
+from typing import Any, Literal
+
+import httpx
+
+SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
+VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
+CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels"
+
+Recency = Literal["all_time", "year", "6months", "3months", "month"]
+ContentType = Literal["all", "video", "short"]
+SortBy = Literal[
+    "relevance",
+    "views",
+    "published_at",
+    "z_score",
+    "multiplier",
+    "revenue",
+    "rpm",
+    "vph",
+]
+
+# Evita um único canal dominar a página (estilo feed de concorrentes)
+MAX_VIDEOS_PER_CHANNEL = 4
+
+# Multiplicador = views do vídeo / inscritos públicos do canal (YouTube pode ocultar inscritos).
+# Sem ``multiplier_from`` e com ``outliers_only=true``, mínimo de views por inscrito.
+DEFAULT_OUTLIER_MIN_MULTIPLIER = 2.0
+
+# Páginas YouTube (50 itens cada) — chart/search ``nextPageToken``
+MAX_YOUTUBE_FETCH_PAGES = 4
+MAX_RAW_CANDIDATES = 200
+
+
+def _recency_published_after(recency: Recency) -> datetime | None:
+    now = datetime.now(timezone.utc)
+    if recency == "all_time":
+        return None
+    if recency == "year":
+        return now - timedelta(days=365)
+    if recency == "6months":
+        return now - timedelta(days=180)
+    if recency == "3months":
+        return now - timedelta(days=90)
+    if recency == "month":
+        return now - timedelta(days=30)
+    return None
+
+
+def _parse_iso8601_duration(iso: str | None) -> int | None:
+    if not iso or not isinstance(iso, str):
+        return None
+    h = m = s = 0
+    for n, u in re.findall(r"(\d+)([HMS])", iso):
+        v = int(n)
+        if u == "H":
+            h = v
+        elif u == "M":
+            m = v
+        elif u == "S":
+            s = v
+    return h * 3600 + m * 60 + s
+
+
+def _thumb_video(snippet: dict) -> str:
+    thumbs = snippet.get("thumbnails") or {}
+    for key in ("high", "medium", "maxres", "standard", "default"):
+        u = (thumbs.get(key) or {}).get("url")
+        if u:
+            return str(u).strip()
+    return ""
+
+
+def _diversify_by_channel(rows: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    per: dict[str, int] = {}
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        cid = r["channel_id"]
+        if per.get(cid, 0) >= MAX_VIDEOS_PER_CHANNEL:
+            continue
+        per[cid] = per.get(cid, 0) + 1
+        out.append(r)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _collect_ignored_youtube(
+    *,
+    monetization: bool | None,
+    revenue_from: float | None,
+    revenue_to: float | None,
+    rpm_from: float | None,
+    rpm_to: float | None,
+    languages: list[str],
+    classification_quality: str | None,
+    classification_is_faceless: bool | None,
+    duration_minutes_from: float | None,
+    duration_minutes_to: float | None,
+    sort_by: SortBy,
+    exclude_niche_keywords: list[str],
+) -> list[str]:
+    ignored: list[str] = []
+    if monetization:
+        ignored.append("monetization")
+    if revenue_from is not None or revenue_to is not None:
+        ignored.append("revenue")
+    if rpm_from is not None or rpm_to is not None:
+        ignored.append("rpm")
+    if languages:
+        ignored.append("language")
+    if classification_quality:
+        ignored.append("classification_quality")
+    if classification_is_faceless is not None:
+        ignored.append("classification_is_faceless")
+    if duration_minutes_from is not None or duration_minutes_to is not None:
+        ignored.append("duration_minutes")
+    if exclude_niche_keywords:
+        ignored.append("exclude_niche")
+    if sort_by in ("revenue", "rpm"):
+        ignored.append(f"sort_by:{sort_by}")
+    return ignored
+
+
+async def search_outlier_videos_youtube(
+    *,
+    api_key: str,
+    q: str | None,
+    sort_by: SortBy,
+    sort_order: str,
+    recency: Recency,
+    content_type: ContentType,
+    region_code: str,
+    subscribers_from: int | None,
+    subscribers_to: int | None,
+    views_from: int | None,
+    views_to: int | None,
+    multiplier_from: float | None,
+    multiplier_to: float | None,
+    outliers_only: bool,
+    offset: int,
+    size: int,
+    monetization: bool | None,
+    revenue_from: float | None,
+    revenue_to: float | None,
+    rpm_from: float | None,
+    rpm_to: float | None,
+    languages: list[str],
+    classification_quality: str | None,
+    classification_is_faceless: bool | None,
+    duration_minutes_from: float | None,
+    duration_minutes_to: float | None,
+    exclude_niche_keywords: list[str],
+) -> dict[str, Any]:
+    api_key = api_key.strip()
+    if not api_key or len(api_key) < 10:
+        raise ValueError(
+            "Chave YouTube Data API ausente. Configure em Dados Híbridos ou YOUTUBE_API_KEY no servidor."
+        )
+
+    order_desc = sort_order.lower() != "asc"
+    published_after = _recency_published_after(recency)
+    pa_str = None
+    if published_after is not None:
+        pa_str = published_after.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    raw_items: list[dict[str, Any]] = []
+    youtube_pages_fetched = 0
+
+    async with httpx.AsyncClient(timeout=40.0) as client:
+        if q and q.strip():
+            page_token: str | None = None
+            for _ in range(MAX_YOUTUBE_FETCH_PAGES):
+                if len(raw_items) >= MAX_RAW_CANDIDATES:
+                    break
+                sp: dict[str, Any] = {
+                    "part": "snippet",
+                    "type": "video",
+                    "maxResults": 50,
+                    "regionCode": region_code,
+                    "key": api_key,
+                    "q": q.strip(),
+                }
+                if sort_by in ("views", "revenue", "rpm", "multiplier", "z_score", "vph"):
+                    sp["order"] = "viewCount"
+                else:
+                    sp["order"] = "relevance"
+                if pa_str:
+                    sp["publishedAfter"] = pa_str
+                if page_token:
+                    sp["pageToken"] = page_token
+                r = await client.get(SEARCH_URL, params=sp)
+                if r.status_code != 200:
+                    err = r.json().get("error", {}) if r.headers.get("content-type", "").startswith("application/json") else {}
+                    if page_token:
+                        break
+                    raise RuntimeError(f"YouTube search falhou: {err.get('message', r.text)}")
+                payload = r.json()
+                youtube_pages_fetched += 1
+                for it in payload.get("items") or []:
+                    vid = (it.get("id") or {}).get("videoId")
+                    sn = it.get("snippet") or {}
+                    if vid:
+                        raw_items.append({"id": vid, "snippet": sn})
+                page_token = payload.get("nextPageToken")
+                if not page_token:
+                    break
+        else:
+            page_token = None
+            for _ in range(MAX_YOUTUBE_FETCH_PAGES):
+                if len(raw_items) >= MAX_RAW_CANDIDATES:
+                    break
+                mp: dict[str, Any] = {
+                    "part": "snippet,statistics,contentDetails",
+                    "chart": "mostPopular",
+                    "regionCode": region_code,
+                    "maxResults": 50,
+                    "key": api_key,
+                }
+                if page_token:
+                    mp["pageToken"] = page_token
+                r = await client.get(VIDEOS_URL, params=mp)
+                if r.status_code != 200:
+                    err = r.json().get("error", {}) if r.headers.get("content-type", "").startswith("application/json") else {}
+                    if page_token:
+                        break
+                    raise RuntimeError(f"YouTube mostPopular falhou: {err.get('message', r.text)}")
+                payload = r.json()
+                youtube_pages_fetched += 1
+                for it in payload.get("items") or []:
+                    vid = it.get("id")
+                    sn = it.get("snippet") or {}
+                    st = it.get("statistics") or {}
+                    cd = it.get("contentDetails") or {}
+                    if vid:
+                        raw_items.append(
+                            {
+                                "id": vid,
+                                "snippet": sn,
+                                "statistics": st,
+                                "contentDetails": cd,
+                            }
+                        )
+                page_token = payload.get("nextPageToken")
+                if not page_token:
+                    break
+
+    raw_items = raw_items[:MAX_RAW_CANDIDATES]
+
+    seen_ids: set[str] = set()
+    deduped: list[dict[str, Any]] = []
+    for row in raw_items:
+        rid = row.get("id")
+        if not rid or rid in seen_ids:
+            continue
+        seen_ids.add(rid)
+        deduped.append(row)
+    raw_items = deduped
+
+    video_ids = list(dict.fromkeys([x["id"] for x in raw_items if x.get("id")]))
+    if not video_ids:
+        return _empty_response(offset, size, sort_by, api_key_source="youtube_data_api")
+
+    # search.list não traz statistics — completar com videos.list
+    need_stats_ids = [x["id"] for x in raw_items if "statistics" not in x]
+    stats_by_id: dict[str, dict] = {}
+    if need_stats_ids:
+        async with httpx.AsyncClient(timeout=25.0) as client:
+            for i in range(0, len(need_stats_ids), 50):
+                batch = need_stats_ids[i : i + 50]
+                vr = await client.get(
+                    VIDEOS_URL,
+                    params={
+                        "part": "snippet,statistics,contentDetails",
+                        "id": ",".join(batch),
+                        "key": api_key,
+                    },
+                )
+                if vr.status_code != 200:
+                    err = vr.json().get("error", {}) if vr.headers.get("content-type", "").startswith("application/json") else {}
+                    raise RuntimeError(f"YouTube videos.list falhou: {err.get('message', vr.text)}")
+                for it in vr.json().get("items") or []:
+                    stats_by_id[it["id"]] = it
+
+    merged: list[dict[str, Any]] = []
+    for row in raw_items:
+        vid = row["id"]
+        if "statistics" in row:
+            merged.append(row)
+        elif vid in stats_by_id:
+            it = stats_by_id[vid]
+            merged.append(
+                {
+                    "id": vid,
+                    "snippet": it.get("snippet") or row.get("snippet") or {},
+                    "statistics": it.get("statistics") or {},
+                    "contentDetails": it.get("contentDetails") or {},
+                }
+            )
+
+    channel_ids = list({m["snippet"].get("channelId") for m in merged if m.get("snippet", {}).get("channelId")})
+    ch_map: dict[str, dict] = {}
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        for i in range(0, len(channel_ids), 50):
+            batch = channel_ids[i : i + 50]
+            cr = await client.get(
+                CHANNELS_URL,
+                params={"part": "snippet,statistics", "id": ",".join(batch), "key": api_key},
+            )
+            if cr.status_code != 200:
+                err = cr.json().get("error", {}) if cr.headers.get("content-type", "").startswith("application/json") else {}
+                raise RuntimeError(f"YouTube channels.list falhou: {err.get('message', cr.text)}")
+            for ch in cr.json().get("items") or []:
+                ch_map[ch["id"]] = ch
+
+    candidates: list[dict[str, Any]] = []
+    for it in merged:
+        vid = it["id"]
+        sn = it.get("snippet") or {}
+        st = it.get("statistics") or {}
+        cd = it.get("contentDetails") or {}
+        cid = sn.get("channelId") or ""
+        if not cid:
+            continue
+        ch = ch_map.get(cid) or {}
+        ch_sn = ch.get("snippet") or {}
+        ch_st = ch.get("statistics") or {}
+
+        try:
+            v_views = int(st.get("viewCount", 0) or 0)
+        except (TypeError, ValueError):
+            v_views = 0
+
+        try:
+            raw_sub = ch_st.get("subscriberCount")
+            if raw_sub is None or raw_sub == "":
+                sub_count = None
+            else:
+                sub_count = int(raw_sub)
+        except (TypeError, ValueError):
+            sub_count = None
+
+        ratio: float | None = None
+        if sub_count is not None and sub_count > 0:
+            ratio = float(v_views) / float(sub_count)
+
+        dur_sec = _parse_iso8601_duration(cd.get("duration"))
+        title_lower = (sn.get("title") or "").lower()
+        is_short = bool(dur_sec is not None and dur_sec <= 60) or "#short" in title_lower or " #shorts" in title_lower
+
+        pub_raw = sn.get("publishedAt") or ""
+        published_at = None
+        try:
+            published_at = datetime.fromisoformat(pub_raw.replace("Z", "+00:00"))
+        except (ValueError, TypeError):
+            pass
+
+        if published_after is not None and published_at is not None and published_at < published_after:
+            continue
+
+        if content_type == "video" and is_short:
+            continue
+        if content_type == "short" and not is_short:
+            continue
+
+        if subscribers_from is not None and sub_count is not None and sub_count < subscribers_from:
+            continue
+        if subscribers_to is not None and sub_count is not None and sub_count > subscribers_to:
+            continue
+        if views_from is not None and v_views < views_from:
+            continue
+        if views_to is not None and v_views > views_to:
+            continue
+
+        default_floor = DEFAULT_OUTLIER_MIN_MULTIPLIER if outliers_only else 1.0
+        min_m = multiplier_from if multiplier_from is not None else default_floor
+        if ratio is None:
+            continue
+        if ratio < min_m:
+            if outliers_only:
+                continue
+            if multiplier_from is not None and ratio < multiplier_from:
+                continue
+
+        if multiplier_to is not None and ratio is not None and ratio > multiplier_to:
+            continue
+
+        candidates.append(
+            {
+                "video_id": vid,
+                "title": sn.get("title"),
+                "channel_id": cid,
+                "channel_title": ch_sn.get("title"),
+                "thumbnail_url": _thumb_video(sn),
+                "published_at": pub_raw or None,
+                "total_views": v_views,
+                "last_vph": None,
+                "is_outlier": bool(outliers_only and ratio is not None and ratio >= min_m),
+                "is_short": is_short,
+                "subscriber_count": sub_count,
+                "views_to_baseline_ratio": ratio,
+                "_ratio": ratio if ratio is not None else 0.0,
+                "_views": v_views,
+                "_published": published_at,
+            }
+        )
+
+    sort_applied = sort_by
+    if sort_by == "multiplier":
+        candidates.sort(key=lambda x: x["_ratio"], reverse=order_desc)
+    elif sort_by in ("views", "revenue", "rpm"):
+        sort_applied = "views" if sort_by in ("revenue", "rpm") else sort_by
+        candidates.sort(key=lambda x: x["_views"], reverse=order_desc)
+    elif sort_by == "published_at":
+        candidates.sort(key=lambda x: (x["_published"] or datetime.min.replace(tzinfo=timezone.utc)), reverse=order_desc)
+    elif sort_by in ("z_score", "vph"):
+        candidates.sort(key=lambda x: x["_ratio"], reverse=order_desc)
+    else:
+        sort_applied = "multiplier"
+        candidates.sort(key=lambda x: x["_ratio"], reverse=True)
+
+    for c in candidates:
+        c.pop("_ratio", None)
+        c.pop("_views", None)
+        c.pop("_published", None)
+
+    diversified = _diversify_by_channel(candidates, min(len(candidates), max(size * 5, 200)))
+    total = len(diversified)
+    page = diversified[offset : offset + size]
+
+    hits = [
+        {
+            "video_id": h["video_id"],
+            "title": h["title"],
+            "channel_id": h["channel_id"],
+            "channel_title": h["channel_title"],
+            "thumbnail_url": h["thumbnail_url"],
+            "published_at": h["published_at"],
+            "total_views": h["total_views"],
+            "last_vph": h["last_vph"],
+            "is_outlier": h["is_outlier"],
+            "is_short": h["is_short"],
+            "subscriber_count": h["subscriber_count"],
+            "views_to_baseline_ratio": h["views_to_baseline_ratio"],
+        }
+        for h in page
+    ]
+
+    ignored = _collect_ignored_youtube(
+        monetization=monetization,
+        revenue_from=revenue_from,
+        revenue_to=revenue_to,
+        rpm_from=rpm_from,
+        rpm_to=rpm_to,
+        languages=languages,
+        classification_quality=classification_quality,
+        classification_is_faceless=classification_is_faceless,
+        duration_minutes_from=duration_minutes_from,
+        duration_minutes_to=duration_minutes_to,
+        sort_by=sort_by,
+        exclude_niche_keywords=exclude_niche_keywords,
+    )
+
+    return {
+        "pagination": {"total": total, "from": offset, "size": size},
+        "hits": hits,
+        "meta": {
+            "source": "youtube_data_api",
+            "index_scope": "youtube_live",
+            "max_videos_per_channel": MAX_VIDEOS_PER_CHANNEL,
+            "youtube_pages_fetched": youtube_pages_fetched,
+            "outlier_min_multiplier_applied": (
+                multiplier_from
+                if multiplier_from is not None
+                else (DEFAULT_OUTLIER_MIN_MULTIPLIER if outliers_only else 1.0)
+            ),
+            "multiplier_metric": "views_per_subscriber",
+            "sort_requested": sort_by,
+            "sort_applied": sort_applied,
+            "ignored_filter_params": sorted(set(ignored)),
+        },
+    }
+
+
+def _empty_response(offset: int, size: int, sort_by: SortBy, *, api_key_source: str) -> dict[str, Any]:
+    return {
+        "pagination": {"total": 0, "from": offset, "size": size},
+        "hits": [],
+        "meta": {
+            "source": api_key_source,
+            "index_scope": "youtube_live",
+            "max_videos_per_channel": MAX_VIDEOS_PER_CHANNEL,
+            "sort_requested": sort_by,
+            "sort_applied": sort_by,
+            "ignored_filter_params": [],
+        },
+    }

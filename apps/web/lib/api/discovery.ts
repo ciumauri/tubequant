@@ -48,6 +48,151 @@ export interface NicheResult {
   description: string;
 }
 
+/** Resposta de GET /api/discovery/videos (YouTube Data API em tempo real). */
+export interface IndexedVideoHit {
+  video_id: string;
+  title: string | null;
+  channel_id: string;
+  channel_title: string | null;
+  thumbnail_url: string | null;
+  published_at: string | null;
+  total_views: number;
+  last_vph: number | null;
+  is_outlier: boolean;
+  is_short: boolean;
+  subscriber_count: number | null;
+  views_to_baseline_ratio: number | null;
+}
+
+export interface IndexedVideoSearchResponse {
+  pagination: { total: number; from: number; size: number };
+  hits: IndexedVideoHit[];
+  meta: {
+    source?: string;
+    index_scope?: string;
+    max_videos_per_channel?: number;
+    sort_requested: string;
+    sort_applied: string;
+    ignored_filter_params: string[];
+    /** `"user"` = chave em Dados Híbridos; `"server"` = `YOUTUBE_API_KEY` (mesmo fallback do worker). */
+    youtube_key_source?: 'user' | 'server';
+    youtube_pages_fetched?: number;
+    /** Multiplicador mínimo efetivo (views÷inscritos). */
+    outlier_min_multiplier_applied?: number;
+    /** Definição do multiplicador na API (ex.: views por inscrito). */
+    multiplier_metric?: string;
+  };
+}
+
+export type IndexedVideoSortBy =
+  | 'relevance'
+  | 'views'
+  | 'published_at'
+  | 'z_score'
+  | 'multiplier'
+  | 'revenue'
+  | 'rpm'
+  | 'vph';
+
+export async function searchIndexedVideos(params: {
+  q?: string;
+  search_by?: 'topic' | 'title_pattern';
+  sort_by?: IndexedVideoSortBy;
+  sort_order?: 'asc' | 'desc';
+  recency?: 'all_time' | 'year' | '6months' | '3months' | 'month';
+  content_type?: 'all' | 'video' | 'short';
+  region_code?: string;
+  subscribers_from?: number;
+  subscribers_to?: number;
+  views_from?: number;
+  views_to?: number;
+  multiplier_from?: number;
+  multiplier_to?: number;
+  outliers_only?: boolean;
+  exclude_niche?: string[];
+  from?: number;
+  size?: number;
+  monetization?: boolean;
+  revenue_from?: number;
+  revenue_to?: number;
+  rpm_from?: number;
+  rpm_to?: number;
+  language?: string[];
+  classification_quality?: 'positive' | 'neutral' | 'negative';
+  classification_is_faceless?: boolean;
+  duration_minutes_from?: number;
+  duration_minutes_to?: number;
+}): Promise<IndexedVideoSearchResponse> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Faça login para pesquisar vídeos no YouTube');
+
+  const sp = new URLSearchParams();
+  if (params.q != null && params.q !== '') sp.set('q', params.q);
+  if (params.search_by) sp.set('search_by', params.search_by);
+  if (params.sort_by) sp.set('sort_by', params.sort_by);
+  if (params.sort_order) sp.set('sort_order', params.sort_order);
+  if (params.recency && params.recency !== 'all_time') sp.set('recency', params.recency);
+  if (params.content_type && params.content_type !== 'all') sp.set('content_type', params.content_type);
+  if (params.region_code != null && params.region_code.trim() !== '')
+    sp.set('region_code', params.region_code.trim().toUpperCase().slice(0, 2));
+  if (params.subscribers_from != null && params.subscribers_from > 0)
+    sp.set('subscribers_from', String(params.subscribers_from));
+  if (params.subscribers_to != null && params.subscribers_to > 0)
+    sp.set('subscribers_to', String(params.subscribers_to));
+  if (params.views_from != null && params.views_from > 0) sp.set('views_from', String(params.views_from));
+  if (params.views_to != null && params.views_to > 0) sp.set('views_to', String(params.views_to));
+  if (params.multiplier_from != null && params.multiplier_from > 0)
+    sp.set('multiplier_from', String(params.multiplier_from));
+  if (params.multiplier_to != null && params.multiplier_to > 0)
+    sp.set('multiplier_to', String(params.multiplier_to));
+  if (params.outliers_only) sp.set('outliers_only', 'true');
+  for (const ex of params.exclude_niche ?? []) {
+    if (ex.trim()) sp.append('exclude_niche', ex.trim());
+  }
+  if (params.from != null) sp.set('from', String(params.from));
+  if (params.size != null) sp.set('size', String(params.size));
+  if (params.monetization === true) sp.set('monetization', 'true');
+  if (params.monetization === false) sp.set('monetization', 'false');
+  if (params.revenue_from != null) sp.set('revenue_from', String(params.revenue_from));
+  if (params.revenue_to != null) sp.set('revenue_to', String(params.revenue_to));
+  if (params.rpm_from != null) sp.set('rpm_from', String(params.rpm_from));
+  if (params.rpm_to != null) sp.set('rpm_to', String(params.rpm_to));
+  for (const lang of params.language ?? []) {
+    if (lang.trim()) sp.append('language', lang.trim());
+  }
+  if (params.classification_quality) sp.set('classification_quality', params.classification_quality);
+  if (params.classification_is_faceless === true) sp.set('classification_is_faceless', 'true');
+  if (params.classification_is_faceless === false) sp.set('classification_is_faceless', 'false');
+  if (params.duration_minutes_from != null) sp.set('duration_minutes_from', String(params.duration_minutes_from));
+  if (params.duration_minutes_to != null) sp.set('duration_minutes_to', String(params.duration_minutes_to));
+
+  const response = await fetch(`${getApiBaseUrl()}/api/discovery/videos?${sp}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Cache-Control': 'no-cache',
+      Pragma: 'no-cache',
+    },
+    cache: 'no-store',
+  });
+
+  if (!response.ok) {
+    let errorMessage = 'Erro na pesquisa de vídeos (YouTube)';
+    try {
+      const error = await response.json();
+      const fromDetail = stringifyApiDetail(error.detail);
+      errorMessage = (fromDetail || errorMessage).trim() || errorMessage;
+    } catch {
+      errorMessage = `Erro ${response.status}: ${response.statusText}`;
+    }
+    if (response.status === 401) {
+      throw new Error('Sessão expirada ou não autorizado. Faça login novamente.');
+    }
+    throw new Error(errorMessage);
+  }
+
+  return response.json();
+}
+
 export async function searchChannels(params: {
   q: string;
   min_subscribers?: number;

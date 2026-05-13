@@ -33,6 +33,9 @@ jest.mock('@/lib/utils/category-auto', () => ({
 
 const mockSearchChannels = discoveryApi.searchChannels as jest.MockedFunction<typeof discoveryApi.searchChannels>;
 const mockGetRecommendations = discoveryApi.getRecommendations as jest.MockedFunction<typeof discoveryApi.getRecommendations>;
+const mockSearchIndexedVideos = discoveryApi.searchIndexedVideos as jest.MockedFunction<
+  typeof discoveryApi.searchIndexedVideos
+>;
 const mockListChannels = channelsApi.listChannels as jest.MockedFunction<typeof channelsApi.listChannels>;
 const mockAddChannel = channelsApi.addChannel as jest.MockedFunction<typeof channelsApi.addChannel>;
 const mockAnalyzeChannel = channelsApi.analyzeChannel as jest.MockedFunction<typeof channelsApi.analyzeChannel>;
@@ -82,6 +85,18 @@ describe('ChannelDiscovery', () => {
     mockListChannels.mockResolvedValue([]);
     mockSearchChannels.mockResolvedValue([]);
     mockGetRecommendations.mockResolvedValue([]);
+    mockSearchIndexedVideos.mockResolvedValue({
+      pagination: { total: 0, from: 0, size: 20 },
+      hits: [],
+        meta: {
+          source: 'youtube_data_api',
+          index_scope: 'youtube_live',
+          max_videos_per_channel: 4,
+          sort_requested: 'multiplier',
+          sort_applied: 'multiplier',
+          ignored_filter_params: [],
+        },
+    });
     mockGetNiches.mockResolvedValue({ niches: mockNichesFromApi, total: mockNichesFromApi.length });
     mockGetSubnichesByNicheId.mockResolvedValue({ subniches: [], total: 0 });
     mockToast.success = jest.fn();
@@ -99,6 +114,7 @@ describe('ChannelDiscovery', () => {
 
     expect(screen.getByText(/Buscar [Cc]anais|Search [Cc]hannels/)).toBeInTheDocument();
     expect(screen.getByText(/Nichos|Niches/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Outliers/i })).toBeInTheDocument();
   });
 
   it('shows search filters when search tab is active', async () => {
@@ -109,6 +125,26 @@ describe('ChannelDiscovery', () => {
     });
     expect(screen.getByText('Palavra-chave')).toBeInTheDocument();
     expect(screen.getByText('Mínimo de Inscritos')).toBeInTheDocument();
+  });
+
+  it('Outliers tab loads indexed videos API', async () => {
+    render(<ChannelDiscovery />, { wrapper });
+
+    await waitFor(() => {
+      expect(mockListChannels).toHaveBeenCalled();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Outliers/i }));
+
+    await waitFor(() => {
+      expect(mockSearchIndexedVideos).toHaveBeenCalledWith(
+        expect.objectContaining({
+          outliers_only: true,
+          sort_by: 'multiplier',
+          sort_order: 'desc',
+        })
+      );
+    });
   });
 
   it('switches to Nichos tab and shows niche grid', async () => {

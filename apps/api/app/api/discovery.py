@@ -1,10 +1,12 @@
 """
 API endpoints para descoberta e análise de canais globais.
 """
+from enum import Enum
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
+from starlette.responses import JSONResponse
 
 from app.api.dependencies import get_current_user, get_db
 from app.models.user import User
@@ -15,8 +17,144 @@ from app.pro.application.use_cases import (
     AnalyzeChannelUseCase,
     GetChannelRecommendationsUseCase,
 )
+from app.utils.youtube_api import resolve_youtube_data_api_key_for_discovery
+from app.services.youtube_outlier_discovery import search_outlier_videos_youtube
 
 router = APIRouter(prefix="/api/discovery")
+
+
+class IndexedVideoSortBy(str, Enum):
+    relevance = "relevance"
+    views = "views"
+    published_at = "published_at"
+    z_score = "z_score"
+    multiplier = "multiplier"
+    revenue = "revenue"
+    rpm = "rpm"
+    vph = "vph"
+
+
+class IndexedVideoSearchBy(str, Enum):
+    topic = "topic"
+    title_pattern = "title_pattern"
+
+
+class IndexedVideoRecency(str, Enum):
+    all_time = "all_time"
+    year = "year"
+    six_months = "6months"
+    three_months = "3months"
+    month = "month"
+
+
+class IndexedVideoContentType(str, Enum):
+    all = "all"
+    video = "video"
+    short = "short"
+
+
+@router.get("/videos")
+async def search_discovery_videos(
+    q: Optional[str] = Query(None, description="Palavra-chave (opcional). Sem q, usa vídeos em alta da região."),
+    search_by: IndexedVideoSearchBy = Query(IndexedVideoSearchBy.topic, description="Reservado; filtro é sempre título via q na API YouTube"),
+    sort_by: IndexedVideoSortBy = Query(IndexedVideoSortBy.multiplier),
+    sort_order: str = Query("desc"),
+    recency: IndexedVideoRecency = Query(IndexedVideoRecency.all_time),
+    content_type: IndexedVideoContentType = Query(IndexedVideoContentType.all, description="video | short | all"),
+    region_code: str = Query("BR", description="Região YouTube (chart=mostPopular / search)"),
+    subscribers_from: Optional[int] = Query(None, ge=0),
+    subscribers_to: Optional[int] = Query(None, ge=0),
+    views_from: Optional[int] = Query(None, ge=0),
+    views_to: Optional[int] = Query(None, ge=0),
+    multiplier_from: Optional[float] = Query(None, ge=0, description="Mínimo views÷inscritos (ex.: 5 = 5 views por inscrito)"),
+    multiplier_to: Optional[float] = Query(None, ge=0),
+    outliers_only: bool = Query(
+        True,
+        description="Se true, só vídeos com views÷inscritos acima do mínimo (padrão 2× se multiplier_from omitido)",
+    ),
+    exclude_niche: List[str] = Query(default_factory=list, description="Não aplicado na API YouTube; listado em meta.ignored_filter_params"),
+    from_: int = Query(0, alias="from", ge=0, le=500_000),
+    size: int = Query(20, ge=1, le=50),
+    monetization: Optional[bool] = Query(None),
+    revenue_from: Optional[float] = Query(None, ge=0),
+    revenue_to: Optional[float] = Query(None, ge=0),
+    rpm_from: Optional[float] = Query(None, ge=0),
+    rpm_to: Optional[float] = Query(None, ge=0),
+    language: List[str] = Query(default_factory=list),
+    classification_quality: Optional[str] = Query(None),
+    classification_is_faceless: Optional[bool] = Query(None),
+    duration_minutes_from: Optional[float] = Query(None, ge=0),
+    duration_minutes_to: Optional[float] = Query(None, ge=0),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Lista vídeos “outlier” em tempo real via **YouTube Data API**.
+
+    Chave: primeiro a do utilizador (Dados Híbridos); se não existir, usa ``YOUTUBE_API_KEY`` no servidor
+    (a mesma base que o worker/scraper usa em ``fetch_channel_videos`` quando não há BYOK no canal).
+
+    Não consulta tabelas `videos`/`channels` do TubeQuant. Combinação típica: ``chart=mostPopular`` ou
+    ``search.list`` + ``videos.list`` + ``channels.list``. Multiplicador = **visualizações do vídeo /
+    inscritos públicos** do canal (YouTube pode ocultar inscritos — esses vídeos ficam de fora).
+    """
+    so = (sort_order or "desc").strip().lower()
+    if so not in ("asc", "desc"):
+        raise HTTPException(status_code=400, detail="sort_order deve ser asc ou desc")
+    if classification_quality is not None and classification_quality not in (
+        "positive",
+        "neutral",
+        "negative",
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="classification_quality deve ser positive, neutral ou negative",
+        )
+
+    try:
+        api_key, key_source = resolve_youtube_data_api_key_for_discovery(db, current_user)
+        out = await search_outlier_videos_youtube(
+            api_key=api_key,
+            q=q,
+            sort_by=sort_by.value,  # type: ignore[arg-type]
+            sort_order=so,
+            recency=recency.value,  # type: ignore[arg-type]
+            content_type=content_type.value,  # type: ignore[arg-type]
+            region_code=region_code.strip().upper()[:2] if region_code else "BR",
+            subscribers_from=subscribers_from,
+            subscribers_to=subscribers_to,
+            views_from=views_from,
+            views_to=views_to,
+            multiplier_from=multiplier_from,
+            multiplier_to=multiplier_to,
+            outliers_only=outliers_only,
+            offset=from_,
+            size=size,
+            monetization=monetization,
+            revenue_from=revenue_from,
+            revenue_to=revenue_to,
+            rpm_from=rpm_from,
+            rpm_to=rpm_to,
+            languages=list(language),
+            classification_quality=classification_quality,
+            classification_is_faceless=classification_is_faceless,
+            duration_minutes_from=duration_minutes_from,
+            duration_minutes_to=duration_minutes_to,
+            exclude_niche_keywords=list(exclude_niche),
+        )
+        if isinstance(out, dict) and "meta" in out:
+            out["meta"]["youtube_key_source"] = key_source
+        return JSONResponse(
+            content=out,
+            headers={
+                "Cache-Control": "no-store, no-cache, must-revalidate",
+                "Pragma": "no-cache",
+            },
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.get("/search", response_model=List[dict])
