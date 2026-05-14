@@ -1,15 +1,15 @@
 """Tabela youtube_video_discovery_cache — índice de vídeos vistos na busca live.
 
-Revision ID: 057_youtube_video_discovery_cache
-Revises: 056_youtube_channel_subscriber_cache
+Revision ID: 057_video_discovery_cache (≤32 chars: alembic_version.version_num em Postgres)
+Revises: 056_subscriber_cache
 """
 
 from alembic import op
 import sqlalchemy as sa
 
 
-revision = "057_youtube_video_discovery_cache"
-down_revision = "056_youtube_channel_subscriber_cache"
+revision = "057_video_discovery_cache"
+down_revision = "056_subscriber_cache"
 branch_labels = None
 depends_on = None
 

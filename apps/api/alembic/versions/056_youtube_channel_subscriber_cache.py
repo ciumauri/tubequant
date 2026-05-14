@@ -1,6 +1,6 @@
 """Tabela youtube_channel_subscriber_cache — inscritos por canal (TTL) para busca live.
 
-Revision ID: 056_youtube_channel_subscriber_cache
+Revision ID: 056_subscriber_cache (≤32 chars: alembic_version.version_num em Postgres)
 Revises: 055_video_render_stitch_tasks
 """
 
@@ -8,7 +8,7 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision = "056_youtube_channel_subscriber_cache"
+revision = "056_subscriber_cache"
 down_revision = "055_video_render_stitch_tasks"
 branch_labels = None
 depends_on = None

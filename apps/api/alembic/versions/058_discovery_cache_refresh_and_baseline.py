@@ -1,15 +1,15 @@
 """Colunas de refresco métrico + tabela baseline por canal (discovery).
 
-Revision ID: 058_discovery_cache_refresh_and_baseline
-Revises: 057_youtube_video_discovery_cache
+Revision ID: 058_discovery_refresh (≤32 chars: alembic_version.version_num em Postgres)
+Revises: 057_video_discovery_cache
 """
 
 from alembic import op
 import sqlalchemy as sa
 
 
-revision = "058_discovery_cache_refresh_and_baseline"
-down_revision = "057_youtube_video_discovery_cache"
+revision = "058_discovery_refresh"
+down_revision = "057_video_discovery_cache"
 branch_labels = None
 depends_on = None
 
