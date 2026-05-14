@@ -73,6 +73,8 @@ def _published_after_rfc3339(date_range: str | None) -> str | None:
         "today": timedelta(days=1),
         "this_week": timedelta(days=7),
         "this_month": timedelta(days=30),
+        "three_months": timedelta(days=92),
+        "six_months": timedelta(days=183),
         "this_year": timedelta(days=365),
     }.get(date_range)
     if not dr:
@@ -194,6 +196,7 @@ def search_videos_live_data_api_page(
         title = sn.get("title")
         channel_title = sn.get("channelTitle")
         published = sn.get("publishedAt") or ""
+        cat_id = str(sn.get("categoryId") or "").strip() or None
         raw.append(
             {
                 "video_id": vid,
@@ -205,6 +208,7 @@ def search_videos_live_data_api_page(
                 "thumbnail_url": thumb,
                 "is_short": is_short,
                 "published_time_text": published,
+                "category_id": cat_id,
             }
         )
     return raw, next_pt

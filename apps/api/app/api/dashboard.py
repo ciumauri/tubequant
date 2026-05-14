@@ -91,7 +91,7 @@ def get_scraped_subniches(
 
 @router.get("/search-videos-live", response_model=SearchVideosLiveResponse)
 def search_videos_live(
-    q: str,
+    q: str | None = None,
     country: str | None = None,
     limit: int = 50,
     continuation: str | None = None,
@@ -104,19 +104,33 @@ def search_videos_live(
     launch_id: str | None = None,
     global_mode: bool = False,
     outliers_only: bool = False,
+    recent_scan: bool = False,
+    exclude_music: bool = False,
+    subscribers_min: int | None = None,
+    subscribers_max: int | None = None,
+    multiplier_min: float | None = None,
+    multiplier_max: float | None = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
     Busca vídeos no YouTube em tempo real. Ordem das fontes: Configuração > Dados Híbridos
-    (YouTube Data API, yt-dlp, Playwright); sem config salva, tenta API (BYOK/servidor) e depois raspagem HTML.
+    (YouTube Data API, yt-dlp, Playwright); sem config salva, tenta API e depois raspagem HTML.
     global_mode=True: foca EUA/UK (country=US), resultados alto CPM.
     Quando US: traduz query para inglês para retornar vídeos dos EUA (ex: Investimento -> Investment).
     outliers_only=True: só vídeos com views >= 10x inscritos. sort_by=outlier: ordena por outlier_ratio.
+    recent_scan=True: varredura sem palavra-chave (uploads recentes).
     """
     from app.pro.application.use_cases.search_videos_live import SearchVideosLiveUseCase
     from app.api.llm import translate_text_for_user
     from app.utils.hybrid_discovery_order import get_ordered_enabled_discovery_sources
+
+    q_clean = (q or "").strip()
+    if not recent_scan and not q_clean:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Informe o termo de busca (q) ou use recent_scan=true.",
+        )
 
     if not get_ordered_enabled_discovery_sources(db, current_user):
         raise HTTPException(
@@ -128,10 +142,9 @@ def search_videos_live(
         )
 
     effective_country = "US" if global_mode else country
-    effective_query = (q or "").strip()
+    effective_query = q_clean
 
-    # Quando US e busca inicial (sem continuation): traduz query para inglês para retornar vídeos dos EUA
-    if effective_country == "US" and effective_query and not continuation:
+    if effective_country == "US" and effective_query and not continuation and not recent_scan:
         effective_query = translate_text_for_user(db, str(current_user.id), effective_query, "en-US")
 
     use_case = SearchVideosLiveUseCase(db)
@@ -149,6 +162,12 @@ def search_videos_live(
         launch_id=launch_id,
         user_id=str(current_user.id),
         outliers_only=outliers_only,
+        recent_scan=recent_scan,
+        exclude_music=exclude_music,
+        subscribers_min=subscribers_min,
+        subscribers_max=subscribers_max,
+        multiplier_min=multiplier_min,
+        multiplier_max=multiplier_max,
     )
 
 

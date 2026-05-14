@@ -32,6 +32,9 @@ from app.utils.view_count_parser import parse_view_count_text
 
 logger = logging.getLogger(__name__)
 
+# Termo genérico para search.list com order=date (varredura sem palavra-chave).
+RECENT_GLOBAL_SCAN_QUERY_SEED = "a"
+
 
 def _thumbnail_url(video_id: str, thumb: str | None) -> str | None:
     if thumb and thumb.strip():
@@ -80,6 +83,7 @@ def _raw_to_items(
                 is_short=v.get("is_short", False),
                 published_time_text=v.get("published_time_text"),
                 outlier_ratio=ratio,
+                category_id=(str(v.get("category_id") or "").strip() or None) if v.get("category_id") else None,
             )
         )
     return result
@@ -119,11 +123,28 @@ class SearchVideosLiveUseCase:
         channel_size: Optional[str],
         outliers_only: bool,
         sort_by: Optional[str],
+        *,
+        subscribers_min: Optional[int] = None,
+        subscribers_max: Optional[int] = None,
+        multiplier_min: Optional[float] = None,
+        multiplier_max: Optional[float] = None,
+        exclude_music: bool = False,
     ) -> SearchVideosLiveResponse:
         q = query.strip() if query else ""
         items = _raw_to_items(all_raw, q, effective_country, favorited_ids)
         items = self._enrich_with_channel_subs(items)
-        items = self._apply_filters(items, search_type, min_views, max_views, channel_size)
+        items = self._apply_filters(
+            items,
+            search_type,
+            min_views,
+            max_views,
+            channel_size,
+            subscribers_min=subscribers_min,
+            subscribers_max=subscribers_max,
+            multiplier_min=multiplier_min,
+            multiplier_max=multiplier_max,
+            exclude_music=exclude_music,
+        )
         if outliers_only:
             items = [v for v in items if (v.outlier_ratio or 0) >= 10]
         if sort_by == "outlier":
@@ -145,13 +166,18 @@ class SearchVideosLiveUseCase:
         sort_by: Optional[str] = None,
         channel_size: Optional[str] = None,
         outliers_only: bool = False,
+        *,
+        recent_scan: bool = False,
+        exclude_music: bool = False,
+        subscribers_min: Optional[int] = None,
+        subscribers_max: Optional[int] = None,
+        multiplier_min: Optional[float] = None,
+        multiplier_max: Optional[float] = None,
     ) -> SearchVideosLiveResponse:
         """
-        Executa busca no YouTube. Ordem das fontes segue Configuração > Dados Híbridos
-        (YouTube Data API, yt-dlp, Playwright); sem config, ordem legada API → raspagem HTML.
+        Ordem das fontes: Configuração > Dados Híbridos (YouTube Data API, yt-dlp, Playwright).
 
-        Filtros (search_type, min_views, max_views, date_range, sort_by, channel_size)
-        aplicados após obter resultados. Continuação ``tubequant:ytlivepage:`` = paginação Data API.
+        ``recent_scan``: termo genérico + ordenação por data (sem palavra-chave).
         """
         limit = min(limit, 50)
         favorited_ids = self._get_favorited_ids(launch_id, user_id)
@@ -168,10 +194,21 @@ class SearchVideosLiveUseCase:
             if launch and (getattr(launch, "target_market", "") or "BR").upper() == "GLOBAL":
                 effective_country = effective_country or "US"
 
+        api_query = RECENT_GLOBAL_SCAN_QUERY_SEED if recent_scan else (query or "").strip()
+        display_query = (query or "").strip() if not recent_scan else "recent-scan"
+
+        fin_kw = dict(
+            subscribers_min=subscribers_min,
+            subscribers_max=subscribers_max,
+            multiplier_min=multiplier_min,
+            multiplier_max=multiplier_max,
+            exclude_music=exclude_music,
+        )
+
         if continuation:
             if is_live_search_data_api_continuation(continuation):
                 user = self._load_user_for_live(user_id)
-                if not user or not (query or "").strip():
+                if not user or not api_query:
                     return SearchVideosLiveResponse(videos=[], next_token=None)
                 kp = get_resolved_youtube_data_api_key_for_discovery(self._db, user)
                 if not kp:
@@ -182,7 +219,7 @@ class SearchVideosLiveUseCase:
                 try:
                     raw, next_pt = search_videos_live_data_api_page(
                         kp[0],
-                        query.strip(),
+                        api_query,
                         region_code=effective_country,
                         max_results=limit,
                         page_token=pt,
@@ -196,7 +233,7 @@ class SearchVideosLiveUseCase:
                 packed = pack_live_search_page_token(next_pt)
                 return self._finalize_from_raw(
                     all_raw,
-                    query,
+                    display_query,
                     effective_country,
                     favorited_ids,
                     packed,
@@ -206,6 +243,7 @@ class SearchVideosLiveUseCase:
                     channel_size,
                     outliers_only,
                     sort_by,
+                    **fin_kw,
                 )
 
             raw, next_token = scrape_youtube_search_continuation(
@@ -217,9 +255,11 @@ class SearchVideosLiveUseCase:
             max_extra = 6
             while has_filters and cont_token and extra_pages < max_extra:
                 items_so_far = _raw_to_items(
-                    all_raw, query.strip() if query else "", effective_country, favorited_ids
+                    all_raw, display_query, effective_country, favorited_ids
                 )
-                filtered = self._apply_filters(items_so_far, search_type, min_views, max_views)
+                filtered = self._apply_filters(
+                    items_so_far, search_type, min_views, max_views, None, basic_only=True
+                )
                 if filtered:
                     break
                 time.sleep(DELAY_BETWEEN_REQUESTS_SEC)
@@ -239,7 +279,7 @@ class SearchVideosLiveUseCase:
 
             return self._finalize_from_raw(
                 all_raw,
-                query,
+                display_query,
                 effective_country,
                 favorited_ids,
                 next_token,
@@ -249,9 +289,10 @@ class SearchVideosLiveUseCase:
                 channel_size,
                 outliers_only,
                 sort_by,
+                **fin_kw,
             )
 
-        if not query or not query.strip():
+        if not api_query:
             return SearchVideosLiveResponse(videos=[], next_token=None)
 
         user = self._load_user_for_live(user_id)
@@ -263,7 +304,7 @@ class SearchVideosLiveUseCase:
         if not sources:
             return SearchVideosLiveResponse(videos=[], next_token=None)
 
-        qstrip = query.strip()
+        qstrip = api_query
 
         for src in sources:
             if src == "youtube_api":
@@ -274,7 +315,7 @@ class SearchVideosLiveUseCase:
                     continue
                 api_key = kp[0]
                 try:
-                    all_raw: list[dict] = []
+                    all_raw = []
                     next_pt: Optional[str] = None
                     page_token: Optional[str] = None
                     for _ in range(7):
@@ -288,8 +329,10 @@ class SearchVideosLiveUseCase:
                             date_range=date_range,
                         )
                         all_raw.extend(raw)
-                        items_so_far = _raw_to_items(all_raw, qstrip, effective_country, favorited_ids)
-                        filtered = self._apply_filters(items_so_far, search_type, min_views, max_views)
+                        items_so_far = _raw_to_items(all_raw, display_query, effective_country, favorited_ids)
+                        filtered = self._apply_filters(
+                            items_so_far, search_type, min_views, max_views, None, basic_only=True
+                        )
                         if not has_filters or filtered or not next_pt:
                             break
                         page_token = next_pt
@@ -299,7 +342,7 @@ class SearchVideosLiveUseCase:
                     packed = pack_live_search_page_token(next_pt)
                     return self._finalize_from_raw(
                         all_raw,
-                        query,
+                        display_query,
                         effective_country,
                         favorited_ids,
                         packed,
@@ -309,6 +352,7 @@ class SearchVideosLiveUseCase:
                         channel_size,
                         outliers_only,
                         sort_by,
+                        **fin_kw,
                     )
                 except RuntimeError as e:
                     logger.warning("search-videos-live Data API: %s", e)
@@ -322,8 +366,10 @@ class SearchVideosLiveUseCase:
                 extra_pages = 0
                 max_extra = 6
                 while has_filters and cont_token and extra_pages < max_extra:
-                    items_so_far = _raw_to_items(all_raw, qstrip, effective_country, favorited_ids)
-                    filtered = self._apply_filters(items_so_far, search_type, min_views, max_views)
+                    items_so_far = _raw_to_items(all_raw, display_query, effective_country, favorited_ids)
+                    filtered = self._apply_filters(
+                        items_so_far, search_type, min_views, max_views, None, basic_only=True
+                    )
                     if filtered:
                         break
                     time.sleep(DELAY_BETWEEN_REQUESTS_SEC)
@@ -345,7 +391,7 @@ class SearchVideosLiveUseCase:
                     continue
                 return self._finalize_from_raw(
                     all_raw,
-                    query,
+                    display_query,
                     effective_country,
                     favorited_ids,
                     next_token,
@@ -355,6 +401,7 @@ class SearchVideosLiveUseCase:
                     channel_size,
                     outliers_only,
                     sort_by,
+                    **fin_kw,
                 )
 
         return SearchVideosLiveResponse(videos=[], next_token=None)
@@ -409,6 +456,13 @@ class SearchVideosLiveUseCase:
         min_views: Optional[int],
         max_views: Optional[int],
         channel_size: Optional[str] = None,
+        *,
+        subscribers_min: Optional[int] = None,
+        subscribers_max: Optional[int] = None,
+        multiplier_min: Optional[float] = None,
+        multiplier_max: Optional[float] = None,
+        exclude_music: bool = False,
+        basic_only: bool = False,
     ) -> list[ScrapedVideoItem]:
         out = items
         if search_type == "videos":
@@ -419,6 +473,8 @@ class SearchVideosLiveUseCase:
             out = [v for v in out if (v.view_count or 0) >= min_views]
         if max_views is not None and max_views > 0:
             out = [v for v in out if (v.view_count or 0) <= max_views]
+        if basic_only:
+            return out
         if channel_size:
             _channel_size_bounds = {
                 '0-10k':    (0, 10_000),
@@ -432,6 +488,21 @@ class SearchVideosLiveUseCase:
                 filtered = [v for v in out if v.channel_sub_count is not None and (v.channel_sub_count or 0) >= lo and (hi is None or (v.channel_sub_count or 0) < hi)]
                 if filtered:
                     out = filtered
+        if subscribers_min is not None and subscribers_min > 0:
+            out = [v for v in out if (v.channel_sub_count or 0) >= subscribers_min]
+        if subscribers_max is not None and subscribers_max > 0:
+            out = [v for v in out if v.channel_sub_count is not None and (v.channel_sub_count or 0) <= subscribers_max]
+        if multiplier_min is not None and multiplier_min > 0:
+            out = [v for v in out if (v.outlier_ratio or 0) >= multiplier_min]
+        if multiplier_max is not None and multiplier_max > 0:
+            out = [v for v in out if (v.outlier_ratio or 0) <= multiplier_max]
+        if exclude_music:
+            out = [
+                v
+                for v in out
+                if (v.category_id or "") != "10"
+                and not str(v.channel_title or "").lower().rstrip().endswith(" - topic")
+            ]
         return out
 
     def execute_all(

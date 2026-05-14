@@ -6,7 +6,7 @@ import { Search, TrendingUp, Globe, BarChart3, Users, Eye, ExternalLink, Zap } f
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { searchChannels, getRecommendations, searchIndexedVideos, type IndexedVideoHit } from '@/lib/api/discovery';
+import { searchChannels, getRecommendations } from '@/lib/api/discovery';
 import { getNiches, getSubnichesByNicheId, type NicheWithScore, type SubnicheWithScore } from '@/lib/api/starter';
 import { addChannel, analyzeChannel, listChannels } from '@/lib/api/channels';
 import { useDiscovery } from '@/contexts/DiscoveryContext';
@@ -15,6 +15,7 @@ import { autoCategorizeChannel } from '@/lib/utils/category-auto';
 import { translateNicheName } from '@/lib/i18n/translate';
 import { useLocale } from '@/lib/contexts/locale-context';
 import { t } from '@/lib/i18n/translate';
+import { searchVideosLive, type ScrapedVideoItem } from '@/lib/api/dashboard';
 import { getLastSearch, setLastSearch } from '@/lib/utils/last-search-storage';
 
 const YOUTUBE_CHANNEL = 'https://www.youtube.com/channel/';
@@ -45,17 +46,61 @@ function youtubeVideoThumb(videoId: string, thumbnailUrl: string | null) {
   return `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
 }
 
-/** Recência enviada à API de outliers (YouTube). */
+/** Recência (filtros da aba Outliers). */
 type OutlierRecency = 'all_time' | 'year' | '6months' | '3months' | 'month';
+
+/** Valores iniciais da aba Outliers: formulário já preenchido ao abrir. */
+const OUTLIER_FORM_DEFAULTS = {
+  minChannelSubs: 10_000,
+  maxChannelSubsStr: '500000',
+  minVideoViewsStr: '1000',
+  maxVideoViewsStr: '5000000',
+  minMultiplierStr: '10',
+  maxMultiplierStr: '100',
+  recency: '6months' as OutlierRecency,
+} as const;
+
+/** Só dígitos (colar texto / IME não introduz letras). */
+function sanitizeDigits(raw: string, maxLen = 14): string {
+  return raw.replace(/\D/g, '').slice(0, maxLen);
+}
+
+/** Número decimal positivo: dígitos + um separador (`.` ou `,` → `.` interno na digitação). */
+function sanitizeDecimalInput(raw: string, maxLen = 12): string {
+  let s = raw.replace(/[^\d.,]/g, '');
+  if (!s) return '';
+  s = s.replace(',', '.');
+  const firstDot = s.indexOf('.');
+  if (firstDot === -1) return s.replace(/\D/g, '').slice(0, maxLen);
+  const intPart = s.slice(0, firstDot).replace(/\D/g, '');
+  const frac = s
+    .slice(firstDot + 1)
+    .replace(/\D/g, '')
+    .slice(0, 4);
+  if (firstDot === s.length - 1 && !frac) return `${intPart}.`.slice(0, maxLen + 1);
+  return (frac ? `${intPart}.${frac}` : intPart).slice(0, maxLen);
+}
+
+/** Mapeia recência da UI para date_range da busca live (Data API + scrape). */
+function recencyToDateRange(r: OutlierRecency): string | undefined {
+  const m: Record<OutlierRecency, string | undefined> = {
+    all_time: undefined,
+    month: 'this_month',
+    '3months': 'three_months',
+    '6months': 'six_months',
+    year: 'this_year',
+  };
+  return m[r];
+}
 
 export function ChannelDiscovery() {
   useLocale();
   const [selectedNiche, setSelectedNiche] = useState('');
   const [minSubscribers, setMinSubscribers] = useState(10000);
-  const [maxSubscribers, setMaxSubscribers] = useState('');
+  const [maxSubscribers, setMaxSubscribers] = useState(OUTLIER_FORM_DEFAULTS.maxChannelSubsStr);
   const [activeTab, setActiveTab] = useState<'search' | 'niches' | 'outliers'>('search');
 
-  const [outlierHits, setOutlierHits] = useState<IndexedVideoHit[]>([]);
+  const [outlierHits, setOutlierHits] = useState<ScrapedVideoItem[]>([]);
   const [outlierTotal, setOutlierTotal] = useState(0);
   const [outlierLoading, setOutlierLoading] = useState(false);
   const [outlierError, setOutlierError] = useState<string | null>(null);
@@ -63,25 +108,25 @@ export function ChannelDiscovery() {
   const outlierQueryRef = useRef('');
   outlierQueryRef.current = outlierQuery;
 
-  const [outlierMinSubs, setOutlierMinSubs] = useState(0);
-  const [outlierMaxSubs, setOutlierMaxSubs] = useState('');
-  const [outlierViewsMin, setOutlierViewsMin] = useState('');
-  const [outlierViewsMax, setOutlierViewsMax] = useState('');
-  const [outlierMultMin, setOutlierMultMin] = useState('');
-  const [outlierMultMax, setOutlierMultMax] = useState('');
-  const [outlierRecency, setOutlierRecency] = useState<OutlierRecency>('all_time');
+  const [outlierMinSubs, setOutlierMinSubs] = useState(OUTLIER_FORM_DEFAULTS.minChannelSubs);
+  const [outlierMaxSubs, setOutlierMaxSubs] = useState(OUTLIER_FORM_DEFAULTS.maxChannelSubsStr);
+  const [outlierViewsMin, setOutlierViewsMin] = useState(OUTLIER_FORM_DEFAULTS.minVideoViewsStr);
+  const [outlierViewsMax, setOutlierViewsMax] = useState(OUTLIER_FORM_DEFAULTS.maxVideoViewsStr);
+  const [outlierMultMin, setOutlierMultMin] = useState(OUTLIER_FORM_DEFAULTS.minMultiplierStr);
+  const [outlierMultMax, setOutlierMultMax] = useState(OUTLIER_FORM_DEFAULTS.maxMultiplierStr);
+  const [outlierRecency, setOutlierRecency] = useState<OutlierRecency>(OUTLIER_FORM_DEFAULTS.recency);
   const [outlierContentType, setOutlierContentType] = useState<'all' | 'video' | 'short'>('all');
   const [outlierRegion, setOutlierRegion] = useState('BR');
   const [outlierExcludeMusic, setOutlierExcludeMusic] = useState(true);
 
   const outlierFiltersRef = useRef({
-    minSubs: 0,
-    maxSubs: '',
-    viewsMin: '',
-    viewsMax: '',
-    multMin: '',
-    multMax: '',
-    recency: 'all_time' as OutlierRecency,
+    minSubs: OUTLIER_FORM_DEFAULTS.minChannelSubs,
+    maxSubs: OUTLIER_FORM_DEFAULTS.maxChannelSubsStr,
+    viewsMin: OUTLIER_FORM_DEFAULTS.minVideoViewsStr,
+    viewsMax: OUTLIER_FORM_DEFAULTS.maxVideoViewsStr,
+    multMin: OUTLIER_FORM_DEFAULTS.minMultiplierStr,
+    multMax: OUTLIER_FORM_DEFAULTS.maxMultiplierStr,
+    recency: OUTLIER_FORM_DEFAULTS.recency,
     contentType: 'all' as 'all' | 'video' | 'short',
     region: 'BR',
     excludeMusic: true,
@@ -119,26 +164,27 @@ export function ChannelDiscovery() {
       const multMaxNum =
         f.multMax.trim() === '' ? NaN : Number.parseFloat(f.multMax.replace(',', '.'));
 
-      const res = await searchIndexedVideos({
-        outliers_only: true,
-        sort_by: 'multiplier',
-        sort_order: 'desc',
-        size: 50,
-        from: 0,
-        recency: f.recency,
-        content_type: f.contentType,
-        region_code: f.region,
-        ...(q ? { q } : {}),
-        ...(f.minSubs > 0 ? { subscribers_from: f.minSubs } : {}),
-        ...(Number.isFinite(maxSubsNum) && maxSubsNum > 0 ? { subscribers_to: maxSubsNum } : {}),
-        ...(Number.isFinite(viewsMinNum) && viewsMinNum > 0 ? { views_from: viewsMinNum } : {}),
-        ...(Number.isFinite(viewsMaxNum) && viewsMaxNum > 0 ? { views_to: viewsMaxNum } : {}),
-        ...(Number.isFinite(multMinNum) && multMinNum > 0 ? { multiplier_from: multMinNum } : {}),
-        ...(Number.isFinite(multMaxNum) && multMaxNum > 0 ? { multiplier_to: multMaxNum } : {}),
+      const useDefaultOutlierGate = !Number.isFinite(multMinNum) || multMinNum <= 0
+
+      const res = await searchVideosLive(q || '', {
+        recent_scan: !q,
+        country: f.region,
+        date_range: recencyToDateRange(f.recency),
+        search_type: f.contentType === 'all' ? undefined : f.contentType === 'video' ? 'videos' : 'shorts',
+        min_views: Number.isFinite(viewsMinNum) && viewsMinNum > 0 ? viewsMinNum : undefined,
+        max_views: Number.isFinite(viewsMaxNum) && viewsMaxNum > 0 ? viewsMaxNum : undefined,
+        sort_by: 'outlier',
+        outliers_only: useDefaultOutlierGate || undefined,
+        multiplier_min:
+          !useDefaultOutlierGate && Number.isFinite(multMinNum) && multMinNum > 0 ? multMinNum : undefined,
+        multiplier_max: Number.isFinite(multMaxNum) && multMaxNum > 0 ? multMaxNum : undefined,
+        subscribers_min: f.minSubs > 0 ? f.minSubs : undefined,
+        subscribers_max: Number.isFinite(maxSubsNum) && maxSubsNum > 0 ? maxSubsNum : undefined,
         exclude_music: f.excludeMusic,
-      });
-      setOutlierHits(res.hits);
-      setOutlierTotal(res.pagination.total);
+        limit: 50,
+      })
+      setOutlierHits(res.videos)
+      setOutlierTotal(res.videos.length)
     } catch (e) {
       const raw = (e instanceof Error ? e.message : String(e ?? '')).trim();
       setOutlierError(
@@ -580,9 +626,18 @@ export function ChannelDiscovery() {
                 {t('pages.channelDiscovery.minSubscribersLabel', 'Mínimo de Inscritos')}
               </label>
               <Input
-                type="number"
-                value={minSubscribers}
-                onChange={(e) => setMinSubscribers(Number(e.target.value))}
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                value={minSubscribers ? String(minSubscribers) : ''}
+                onChange={(e) => {
+                  const d = sanitizeDigits(e.target.value);
+                  if (d === '') {
+                    setMinSubscribers(0);
+                    return;
+                  }
+                  setMinSubscribers(Number.parseInt(d, 10));
+                }}
                 placeholder={t('channelDiscoveryExt.minSubsPlaceholder', '10.000')}
               />
             </div>
@@ -592,9 +647,11 @@ export function ChannelDiscovery() {
                 {t('pages.channelDiscovery.maxSubscribersLabel', 'Máximo de Inscritos')}
               </label>
               <Input
-                type="number"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
                 value={maxSubscribers}
-                onChange={(e) => setMaxSubscribers(e.target.value)}
+                onChange={(e) => setMaxSubscribers(sanitizeDigits(e.target.value))}
                 placeholder={t('channelDiscoveryExt.optionalPlaceholder', 'Opcional')}
               />
             </div>
@@ -635,11 +692,19 @@ export function ChannelDiscovery() {
                   {t('pages.channelDiscovery.outliersFilterMinSubs', 'Mín. inscritos do canal')}
                 </label>
                 <Input
-                  type="number"
-                  min={0}
-                  value={outlierMinSubs || ''}
-                  onChange={(e) => setOutlierMinSubs(Number(e.target.value) || 0)}
-                  placeholder="0"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={outlierMinSubs ? String(outlierMinSubs) : ''}
+                  onChange={(e) => {
+                    const d = sanitizeDigits(e.target.value);
+                    if (d === '') {
+                      setOutlierMinSubs(0);
+                      return;
+                    }
+                    setOutlierMinSubs(Number.parseInt(d, 10));
+                  }}
+                  placeholder={String(OUTLIER_FORM_DEFAULTS.minChannelSubs)}
                 />
               </div>
               <div>
@@ -649,8 +714,9 @@ export function ChannelDiscovery() {
                 <Input
                   type="text"
                   inputMode="numeric"
+                  autoComplete="off"
                   value={outlierMaxSubs}
-                  onChange={(e) => setOutlierMaxSubs(e.target.value)}
+                  onChange={(e) => setOutlierMaxSubs(sanitizeDigits(e.target.value))}
                   placeholder={t('pages.channelDiscovery.outliersOptional', 'Opcional')}
                 />
               </div>
@@ -661,8 +727,9 @@ export function ChannelDiscovery() {
                 <Input
                   type="text"
                   inputMode="numeric"
+                  autoComplete="off"
                   value={outlierViewsMin}
-                  onChange={(e) => setOutlierViewsMin(e.target.value)}
+                  onChange={(e) => setOutlierViewsMin(sanitizeDigits(e.target.value))}
                   placeholder={t('pages.channelDiscovery.outliersOptional', 'Opcional')}
                 />
               </div>
@@ -673,8 +740,9 @@ export function ChannelDiscovery() {
                 <Input
                   type="text"
                   inputMode="numeric"
+                  autoComplete="off"
                   value={outlierViewsMax}
-                  onChange={(e) => setOutlierViewsMax(e.target.value)}
+                  onChange={(e) => setOutlierViewsMax(sanitizeDigits(e.target.value))}
                   placeholder={t('pages.channelDiscovery.outliersOptional', 'Opcional')}
                 />
               </div>
@@ -688,8 +756,9 @@ export function ChannelDiscovery() {
                 <Input
                   type="text"
                   inputMode="decimal"
+                  autoComplete="off"
                   value={outlierMultMin}
-                  onChange={(e) => setOutlierMultMin(e.target.value)}
+                  onChange={(e) => setOutlierMultMin(sanitizeDecimalInput(e.target.value))}
                   placeholder={t('pages.channelDiscovery.outliersMultPlaceholder', 'ex.: 5')}
                 />
               </div>
@@ -700,8 +769,9 @@ export function ChannelDiscovery() {
                 <Input
                   type="text"
                   inputMode="decimal"
+                  autoComplete="off"
                   value={outlierMultMax}
-                  onChange={(e) => setOutlierMultMax(e.target.value)}
+                  onChange={(e) => setOutlierMultMax(sanitizeDecimalInput(e.target.value))}
                   placeholder={t('pages.channelDiscovery.outliersOptional', 'Opcional')}
                 />
               </div>
@@ -850,7 +920,7 @@ export function ChannelDiscovery() {
         </div>
       )}
 
-      {/* Outliers: resultados do índice local */}
+      {/* Outliers: resultados live (YouTube Data API, mesma rota que o Explorador) */}
       {activeTab === 'outliers' && !outlierLoading && outlierHits.length === 0 && !outlierError && (
         <div className="card-neon rounded-xl border border-dashed border-border bg-muted/20 p-8 text-center">
           <h3 className="font-semibold text-foreground">
@@ -878,11 +948,12 @@ export function ChannelDiscovery() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {outlierHits.map((hit) => {
               const mult =
-                hit.views_to_baseline_ratio != null ? hit.views_to_baseline_ratio.toFixed(1) : null;
+                hit.outlier_ratio != null ? hit.outlier_ratio.toFixed(1) : null;
               const pill = mult
                 ? t('pages.channelDiscovery.outliersMultiplier', '{{value}}× vs. inscritos').replace('{{value}}', mult)
                 : t('pages.channelDiscovery.outliersNoRatio', 'Destaque');
               const thumb = youtubeVideoThumb(hit.video_id, hit.thumbnail_url);
+              const viewsNum = hit.view_count ?? 0;
               return (
                 <div
                   key={hit.video_id}
@@ -914,19 +985,23 @@ export function ChannelDiscovery() {
                       {hit.title || hit.video_id}
                     </a>
                     <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                      <a
-                        href={`${YOUTUBE_CHANNEL}${hit.channel_id}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="truncate hover:text-brand"
-                      >
-                        {hit.channel_title || hit.channel_id}
-                      </a>
-                      {hit.subscriber_count != null && (
-                        <span>· {formatNumber(hit.subscriber_count)} insc.</span>
+                      {hit.channel_id ? (
+                        <a
+                          href={`${YOUTUBE_CHANNEL}${hit.channel_id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="truncate hover:text-brand"
+                        >
+                          {hit.channel_title || hit.channel_id}
+                        </a>
+                      ) : (
+                        <span className="truncate">{hit.channel_title || '—'}</span>
+                      )}
+                      {hit.channel_sub_count != null && (
+                        <span>· {formatNumber(hit.channel_sub_count)} insc.</span>
                       )}
                       <span>
-                        · {formatNumber(hit.total_views)} {t('pages.channelDiscovery.outliersViews', 'views')}
+                        · {formatNumber(viewsNum)} {t('pages.channelDiscovery.outliersViews', 'views')}
                       </span>
                     </div>
                     <div className="flex gap-2 pt-1">

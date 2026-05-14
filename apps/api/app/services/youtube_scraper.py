@@ -352,8 +352,13 @@ def build_search_sp(sort_by: str | None = None, date_range: str | None = None) -
     Baseado nos valores protobuf conhecidos do YouTube.
     sort_by: 'relevance' | 'upload_date' | 'views' | 'rating'
     date_range: 'last_hour' | 'today' | 'this_week' | 'this_month' | 'this_year'
+        | 'three_months' | 'six_months' (mapeados para o bucket de data do HTML mais próximo)
     """
     import base64
+
+    dr_in = date_range or ''
+    if dr_in in ('three_months', 'six_months'):
+        date_range = 'this_year'
 
     sort_map = {
         'relevance': 0,

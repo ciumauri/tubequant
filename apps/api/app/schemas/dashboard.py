@@ -60,6 +60,7 @@ class ScrapedVideoItem(BaseModel):
     channel_sub_count: int | None = None  # Inscritos do canal, obtido via scraping da página do canal
     published_time_text: str | None = None  # Texto relativo de publicação (ex: "5 days ago")
     outlier_ratio: float | None = None  # views/inscritos (ex: 15.0 = 15x); para badge SUPER OUTLIER / OUTLIER
+    category_id: str | None = None  # YouTube categoryId (ex.: 10 = Música), quando vem da Data API
 
 
 class SearchVideosLiveResponse(BaseModel):

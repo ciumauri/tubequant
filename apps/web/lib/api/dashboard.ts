@@ -278,9 +278,21 @@ export async function searchVideosLive(
     sort_by?: string
     channel_size?: string
     outliers_only?: boolean
+    recent_scan?: boolean
+    exclude_music?: boolean
+    subscribers_min?: number
+    subscribers_max?: number
+    multiplier_min?: number
+    multiplier_max?: number
   }
 ): Promise<SearchVideosLiveResponse> {
-  const params = new URLSearchParams({ q: query.trim() })
+  const params = new URLSearchParams()
+  if (opts?.recent_scan) {
+    params.set('recent_scan', 'true')
+    if (query.trim()) params.set('q', query.trim())
+  } else {
+    params.set('q', query.trim())
+  }
   if (opts?.country) params.append('country', opts.country)
   params.append('limit', String(opts?.limit ?? 50))
   if (opts?.launch_id) params.append('launch_id', opts.launch_id)
@@ -293,6 +305,15 @@ export async function searchVideosLive(
   if (opts?.sort_by && opts.sort_by !== 'relevance') params.append('sort_by', opts.sort_by)
   if (opts?.channel_size) params.append('channel_size', opts.channel_size)
   if (opts?.outliers_only) params.append('outliers_only', 'true')
+  if (opts?.exclude_music) params.append('exclude_music', 'true')
+  if (opts?.subscribers_min != null && opts.subscribers_min > 0)
+    params.append('subscribers_min', String(opts.subscribers_min))
+  if (opts?.subscribers_max != null && opts.subscribers_max > 0)
+    params.append('subscribers_max', String(opts.subscribers_max))
+  if (opts?.multiplier_min != null && opts.multiplier_min > 0)
+    params.append('multiplier_min', String(opts.multiplier_min))
+  if (opts?.multiplier_max != null && opts.multiplier_max > 0)
+    params.append('multiplier_max', String(opts.multiplier_max))
   const res = await fetch(`${getApiBaseUrl()}/api/dashboard/search-videos-live?${params}`, {
     headers: getAuthHeaders(),
   })

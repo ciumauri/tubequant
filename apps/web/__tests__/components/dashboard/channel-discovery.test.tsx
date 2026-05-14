@@ -6,6 +6,7 @@ import { DiscoveryProvider } from '@/contexts/DiscoveryContext';
 import { LocaleProvider } from '@/lib/contexts/locale-context';
 import { ChannelDiscovery } from '@/components/dashboard/channel-discovery';
 import * as discoveryApi from '@/lib/api/discovery';
+import * as dashboardApi from '@/lib/api/dashboard';
 import * as channelsApi from '@/lib/api/channels';
 import * as starterApi from '@/lib/api/starter';
 import { toast } from '@/lib/utils/toast';
@@ -24,6 +25,7 @@ jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
 }));
 jest.mock('@/lib/api/discovery');
+jest.mock('@/lib/api/dashboard');
 jest.mock('@/lib/api/channels');
 jest.mock('@/lib/api/starter');
 jest.mock('@/lib/utils/toast');
@@ -33,9 +35,7 @@ jest.mock('@/lib/utils/category-auto', () => ({
 
 const mockSearchChannels = discoveryApi.searchChannels as jest.MockedFunction<typeof discoveryApi.searchChannels>;
 const mockGetRecommendations = discoveryApi.getRecommendations as jest.MockedFunction<typeof discoveryApi.getRecommendations>;
-const mockSearchIndexedVideos = discoveryApi.searchIndexedVideos as jest.MockedFunction<
-  typeof discoveryApi.searchIndexedVideos
->;
+const mockSearchVideosLive = dashboardApi.searchVideosLive as jest.MockedFunction<typeof dashboardApi.searchVideosLive>;
 const mockListChannels = channelsApi.listChannels as jest.MockedFunction<typeof channelsApi.listChannels>;
 const mockAddChannel = channelsApi.addChannel as jest.MockedFunction<typeof channelsApi.addChannel>;
 const mockAnalyzeChannel = channelsApi.analyzeChannel as jest.MockedFunction<typeof channelsApi.analyzeChannel>;
@@ -85,18 +85,7 @@ describe('ChannelDiscovery', () => {
     mockListChannels.mockResolvedValue([]);
     mockSearchChannels.mockResolvedValue([]);
     mockGetRecommendations.mockResolvedValue([]);
-    mockSearchIndexedVideos.mockResolvedValue({
-      pagination: { total: 0, from: 0, size: 20 },
-      hits: [],
-        meta: {
-          source: 'youtube_data_api',
-          index_scope: 'youtube_live',
-          max_videos_per_channel: 4,
-          sort_requested: 'multiplier',
-          sort_applied: 'multiplier',
-          ignored_filter_params: [],
-        },
-    });
+    mockSearchVideosLive.mockResolvedValue({ videos: [], next_token: null });
     mockGetNiches.mockResolvedValue({ niches: mockNichesFromApi, total: mockNichesFromApi.length });
     mockGetSubnichesByNicheId.mockResolvedValue({ subniches: [], total: 0 });
     mockToast.success = jest.fn();
@@ -127,7 +116,7 @@ describe('ChannelDiscovery', () => {
     expect(screen.getByText('Mínimo de Inscritos')).toBeInTheDocument();
   });
 
-  it('Outliers tab loads indexed videos API', async () => {
+  it('Outliers tab chama search-videos-live com recent_scan (mesma rota e ordem híbrida do Explorador)', async () => {
     render(<ChannelDiscovery />, { wrapper });
 
     await waitFor(() => {
@@ -137,21 +126,28 @@ describe('ChannelDiscovery', () => {
     fireEvent.click(screen.getByRole('button', { name: /Outliers/i }));
 
     await waitFor(() => {
-      expect(mockSearchIndexedVideos).toHaveBeenCalledWith(
+      expect(mockSearchVideosLive).toHaveBeenCalledWith(
+        '',
         expect.objectContaining({
-          outliers_only: true,
-          sort_by: 'multiplier',
-          sort_order: 'desc',
+          recent_scan: true,
           exclude_music: true,
-        })
+          sort_by: 'outlier',
+          date_range: 'six_months',
+          subscribers_min: 10_000,
+          subscribers_max: 500_000,
+          min_views: 1000,
+          max_views: 5_000_000,
+          multiplier_min: 10,
+          multiplier_max: 100,
+        }),
       );
     });
   });
 
-  it('Outliers tab shows API error detail when searchIndexedVideos fails', async () => {
+  it('Outliers tab mostra erro quando searchVideosLive falha', async () => {
     const detail =
       'Nenhuma fonte ativa para descoberta em Configuração > Dados Híbridos. Ative YouTube Data API, yt-dlp ou Playwright e defina a ordem de prioridade.';
-    mockSearchIndexedVideos.mockRejectedValueOnce(new Error(detail));
+    mockSearchVideosLive.mockRejectedValueOnce(new Error(detail));
 
     render(<ChannelDiscovery />, { wrapper });
 
@@ -206,6 +202,7 @@ describe('ChannelDiscovery', () => {
         expect.objectContaining({
           q: 'tecnologia',
           min_subscribers: 10000,
+          max_subscribers: 500_000,
           country: 'BR',
           max_results: 50,
         })
