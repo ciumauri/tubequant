@@ -75,13 +75,13 @@ describe('config API', () => {
       expect(result).toBe('http://localhost:8001')
     })
 
-    it('returns localhost:8001 when window is 127.0.0.1', () => {
+    it('returns 127.0.0.1:8001 when window is 127.0.0.1', () => {
       const env = { NODE_ENV: 'test' as const }
       const mockWindow = {
         location: { hostname: '127.0.0.1' },
       } as Window
       const result = getApiBaseUrlFromEnv(env, mockWindow)
-      expect(result).toBe('http://localhost:8001')
+      expect(result).toBe('http://127.0.0.1:8001')
     })
 
     it('returns empty string (same-origin) when NODE_ENV is production and no window', () => {

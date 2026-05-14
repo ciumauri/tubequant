@@ -57,7 +57,7 @@ class Settings(BaseSettings):
 
     # CORS: origens permitidas separadas por vírgula. Inclua o front (ex: Vercel) e a URL do túnel se usar Cloudflare Tunnel.
     # Ex.: https://tubequant.vercel.app,https://xxx.trycloudflare.com
-    cors_origins: str = "http://localhost:3000,http://localhost:3001"
+    cors_origins: str = "http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001"
     # Opcional: uma única origem do front (é acrescentada à lista). Ex: FRONTEND_ORIGIN=https://tubequant.vercel.app
     frontend_origin: str = ""
 
@@ -202,7 +202,7 @@ class Settings(BaseSettings):
         if isinstance(self.cors_origins, str):
             origins = [o.strip() for o in self.cors_origins.split(",") if o.strip()]
         else:
-            origins = list(self.cors_origins) if self.cors_origins else ["http://localhost:3000", "http://localhost:3001"]
+            origins = list(self.cors_origins) if self.cors_origins else ["http://localhost:3000", "http://localhost:3001", "http://127.0.0.1:3000", "http://127.0.0.1:3001"]
         extra = (self.frontend_origin or "").strip()
         if extra and extra not in origins:
             origins.append(extra)

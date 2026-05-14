@@ -51,7 +51,10 @@ export function getApiBaseUrlFromEnv(
     }
     return '';
   }
-  if (isBrowser && (hostname === 'localhost' || hostname === '127.0.0.1')) return 'http://localhost:8001';
+  if (isBrowser && (hostname === 'localhost' || hostname === '127.0.0.1')) {
+    const apiHost = hostname === '127.0.0.1' ? '127.0.0.1' : 'localhost';
+    return `http://${apiHost}:8001`;
+  }
   if (env.NODE_ENV === 'development') return 'http://localhost:8001';
   return '';
 }
