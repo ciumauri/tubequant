@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     # Scraper scheduler
     default_scraper_interval_days: int = 7
 
+    # Discovery cache (youtube_video_discovery_cache) — job refresco / purga
+    discovery_cache_purge_days: int = 7
+    discovery_cache_max_refresh_per_run: int = 200
+
     # Google OAuth 2.0 (login com Google)
     google_oauth_client_id: str = ""
     google_oauth_client_secret: str = ""

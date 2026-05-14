@@ -41,7 +41,7 @@ class YoutubeChannelSubscriberCacheRepository:
         )
         return {r.channel_id: (int(r.subscriber_count) if r.subscriber_count is not None else None) for r in rows}
 
-    def upsert_counts(self, counts: dict[str, Optional[int]]) -> None:
+    def upsert_counts(self, counts: dict[str, Optional[int]], *, commit: bool = True) -> None:
         """Grava ou atualiza contagens obtidas neste request (inclui None para hidden)."""
         if not counts:
             return
@@ -66,4 +66,7 @@ class YoutubeChannelSubscriberCacheRepository:
             else:
                 row.subscriber_count = cnt
                 row.updated_at = now
-        self._db.commit()
+        if commit:
+            self._db.commit()
+        else:
+            self._db.flush()

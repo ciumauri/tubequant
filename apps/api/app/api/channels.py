@@ -40,6 +40,7 @@ from app.pro.application.use_cases import (
     GetSimilarChannelsUseCase,
     CompareChannelsUseCase,
     RunUpdateAllSnapshotsUseCase,
+    RunRefreshDiscoveryCacheUseCase,
 )
 from app.core.database import get_db
 from app.core.config import settings
@@ -131,6 +132,25 @@ def update_all_snapshots_job(
             detail="Token inválido",
         )
     use_case = RunUpdateAllSnapshotsUseCase(db)
+    return use_case.execute()
+
+
+@router.post("/jobs/refresh-discovery-cache", status_code=status.HTTP_200_OK)
+def refresh_discovery_cache_job(
+    x_jobs_token: str = Header(..., alias="X-Jobs-Token"),
+    db: Session = Depends(get_db),
+):
+    """
+    Purga linhas antigas, atualiza view_count via ``videos.list`` (lotes de 50),
+    recalcula outlier_score e baseline/Z-score por canal. Requer ``YOUTUBE_API_KEY``.
+    Protegido por ``JOBS_TOKEN`` (igual aos outros jobs).
+    """
+    if not settings.jobs_token or settings.jobs_token != x_jobs_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token inválido",
+        )
+    use_case = RunRefreshDiscoveryCacheUseCase(db)
     return use_case.execute()
 
 

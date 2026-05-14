@@ -294,6 +294,35 @@ class TestAdditionalChannelEndpoints:
         
         assert response.status_code == 401
 
+    @patch('app.api.channels.settings')
+    @patch('app.api.channels.RunRefreshDiscoveryCacheUseCase')
+    def test_refresh_discovery_cache_job_success(self, mock_uc_class, mock_settings, client):
+        """Testa job de refresco do discovery cache."""
+        mock_settings.jobs_token = "test_token"
+        mock_uc = Mock()
+        mock_uc.execute.return_value = {"ok": True, "purged": 0, "videos_refreshed": 3, "channels_baseline_updated": 1, "errors": []}
+        mock_uc_class.return_value = mock_uc
+
+        response = client.post(
+            "/api/channels/jobs/refresh-discovery-cache",
+            headers={"X-Jobs-Token": "test_token"},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["ok"] is True
+
+    @patch('app.api.channels.settings')
+    def test_refresh_discovery_cache_job_unauthorized(self, mock_settings, client):
+        """Testa job discovery sem token válido."""
+        mock_settings.jobs_token = "test_token"
+
+        response = client.post(
+            "/api/channels/jobs/refresh-discovery-cache",
+            headers={"X-Jobs-Token": "wrong"},
+        )
+
+        assert response.status_code == 401
+
 
 def _channel_response_dict():
     return {

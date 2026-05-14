@@ -26,6 +26,8 @@ class YoutubeVideoDiscoveryCache(Base):
     category_id = Column(String(16), nullable=True)
     country = Column(String(8), nullable=True)
     last_query_label = Column(String(128), nullable=True)
+    last_metrics_refresh_at = Column(DateTime(timezone=True), nullable=True)
+    outlier_z_score = Column(Double(), nullable=True)
     first_seen_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at = Column(
         DateTime(timezone=True),
