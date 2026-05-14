@@ -905,6 +905,8 @@
       "outliersEmptyBody": "Try a different keyword, another time range, or refresh in a bit — nothing matched these filters yet.",
       "outliersLoadUnavailable": "We couldn't load videos right now. Try again later or change your keyword.",
       "outliersFoundCount": "{{count}} outlier videos",
+      "outliersShowMore": "Show more",
+      "outliersLoadingMore": "Loading…",
       "outliersOpenVideo": "Open video",
       "outliersOpenChannel": "Channel",
       "outliersViews": "views",

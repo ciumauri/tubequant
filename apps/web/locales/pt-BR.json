@@ -848,6 +848,8 @@
       "outliersEmptyBody": "Experimenta outra palavra-chave, outro período ou atualiza daqui a pouco — com estes filtros não há vídeos a mostrar.",
       "outliersLoadUnavailable": "Não conseguimos mostrar vídeos agora. Tenta mais tarde ou muda a palavra-chave.",
       "outliersFoundCount": "{{count}} vídeos outlier",
+      "outliersShowMore": "Exibir mais",
+      "outliersLoadingMore": "Carregando…",
       "outliersOpenVideo": "Abrir vídeo",
       "outliersOpenChannel": "Canal",
       "outliersViews": "views",

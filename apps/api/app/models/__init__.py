@@ -2,6 +2,7 @@ from app.models.user import User, UserRole
 from app.models.channel import Channel, ChannelMetricsSnapshot, UserChannel
 from app.models.video import Video, MetricsHistory
 from app.models.youtube_cache import YouTubeCache
+from app.models.youtube_channel_subscriber_cache import YoutubeChannelSubscriberCache
 from app.models.niche import (
     Niche, Subniche, NicheScore, SubnicheScore,
     VideoFormat, ContentPlan, UserProgress
@@ -26,7 +27,7 @@ from app.models.scraped_asset import ScrapedAsset
 
 __all__ = [
     "User", "UserRole", "Channel", "ChannelMetricsSnapshot", "UserChannel",
-    "Video", "MetricsHistory", "YouTubeCache", "Niche", "Subniche", "NicheScore",
+    "Video", "MetricsHistory", "YouTubeCache", "YoutubeChannelSubscriberCache", "Niche", "Subniche", "NicheScore",
     "SubnicheScore", "VideoFormat", "ContentPlan", "UserProgress",
     "ScraperSettings", "ScraperRun", "ScrapedYouTubeVideo", "YouTubeCategory",
     "LLMProvider", "UserLLMConfig", "LLMUsageLog", "HybridConfig",

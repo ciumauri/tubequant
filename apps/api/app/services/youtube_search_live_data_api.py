@@ -12,6 +12,7 @@ import httpx
 
 SEARCH_LIST_URL = "https://www.googleapis.com/youtube/v3/search"
 VIDEOS_LIST_URL = "https://www.googleapis.com/youtube/v3/videos"
+CHANNELS_LIST_URL = "https://www.googleapis.com/youtube/v3/channels"
 
 LIVE_SEARCH_CONT_PREFIX = "tubequant:ytlivepage:"
 
@@ -212,3 +213,40 @@ def search_videos_live_data_api_page(
             }
         )
     return raw, next_pt
+
+
+def fetch_channels_subscriber_counts_batch(
+    api_key: str, channel_ids: list[str]
+) -> dict[str, int | None]:
+    """
+    Inscritos por canal via Data API (até 50 ids por pedido).
+    Retorna None quando o canal esconde o contador ou não veio na resposta.
+    """
+    out: dict[str, int | None] = {}
+    ids = list(dict.fromkeys(str(x).strip() for x in channel_ids if str(x).strip()))
+    if not ids or not api_key:
+        return out
+    with httpx.Client(timeout=22.0) as client:
+        for i in range(0, len(ids), 50):
+            batch = ids[i : i + 50]
+            r = client.get(
+                CHANNELS_LIST_URL,
+                params={"part": "statistics", "id": ",".join(batch), "key": api_key},
+            )
+            if r.status_code != 200:
+                continue
+            data = r.json() if r.content else {}
+            for it in data.get("items") or []:
+                cid = str(it.get("id") or "").strip()
+                if not cid:
+                    continue
+                stats = it.get("statistics") or {}
+                if stats.get("hiddenSubscriberCount"):
+                    out[cid] = None
+                    continue
+                try:
+                    sc = stats.get("subscriberCount")
+                    out[cid] = int(sc) if sc is not None else None
+                except (TypeError, ValueError):
+                    out[cid] = None
+    return out

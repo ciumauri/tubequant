@@ -101,8 +101,9 @@ export function ChannelDiscovery() {
   const [activeTab, setActiveTab] = useState<'search' | 'niches' | 'outliers'>('search');
 
   const [outlierHits, setOutlierHits] = useState<ScrapedVideoItem[]>([]);
-  const [outlierTotal, setOutlierTotal] = useState(0);
+  const [outlierNextToken, setOutlierNextToken] = useState<string | null>(null);
   const [outlierLoading, setOutlierLoading] = useState(false);
+  const [outlierLoadingMore, setOutlierLoadingMore] = useState(false);
   const [outlierError, setOutlierError] = useState<string | null>(null);
   const [outlierQuery, setOutlierQuery] = useState('');
   const outlierQueryRef = useRef('');
@@ -147,33 +148,32 @@ export function ChannelDiscovery() {
   const selectFieldClass =
     'flex h-10 w-full rounded-lg border border-border bg-surface px-3 text-sm text-foreground ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
 
-  const loadOutliers = useCallback(async () => {
-    setOutlierLoading(true);
-    setOutlierError(null);
-    try {
-      const q = outlierQueryRef.current.trim();
-      const f = outlierFiltersRef.current;
-      const maxSubsNum =
-        f.maxSubs.trim() === '' ? NaN : Number.parseInt(f.maxSubs.replace(/\D/g, ''), 10);
-      const viewsMinNum =
-        f.viewsMin.trim() === '' ? NaN : Number.parseInt(f.viewsMin.replace(/\D/g, ''), 10);
-      const viewsMaxNum =
-        f.viewsMax.trim() === '' ? NaN : Number.parseInt(f.viewsMax.replace(/\D/g, ''), 10);
-      const multMinNum =
-        f.multMin.trim() === '' ? NaN : Number.parseFloat(f.multMin.replace(',', '.'));
-      const multMaxNum =
-        f.multMax.trim() === '' ? NaN : Number.parseFloat(f.multMax.replace(',', '.'));
+  const buildOutlierLiveRequest = useCallback(() => {
+    const q = outlierQueryRef.current.trim();
+    const f = outlierFiltersRef.current;
+    const maxSubsNum =
+      f.maxSubs.trim() === '' ? NaN : Number.parseInt(f.maxSubs.replace(/\D/g, ''), 10);
+    const viewsMinNum =
+      f.viewsMin.trim() === '' ? NaN : Number.parseInt(f.viewsMin.replace(/\D/g, ''), 10);
+    const viewsMaxNum =
+      f.viewsMax.trim() === '' ? NaN : Number.parseInt(f.viewsMax.replace(/\D/g, ''), 10);
+    const multMinNum =
+      f.multMin.trim() === '' ? NaN : Number.parseFloat(f.multMin.replace(',', '.'));
+    const multMaxNum =
+      f.multMax.trim() === '' ? NaN : Number.parseFloat(f.multMax.replace(',', '.'));
 
-      const useDefaultOutlierGate = !Number.isFinite(multMinNum) || multMinNum <= 0
+    const useDefaultOutlierGate = !Number.isFinite(multMinNum) || multMinNum <= 0;
 
-      const res = await searchVideosLive(q || '', {
+    return {
+      query: q,
+      opts: {
         recent_scan: !q,
         country: f.region,
         date_range: recencyToDateRange(f.recency),
         search_type: f.contentType === 'all' ? undefined : f.contentType === 'video' ? 'videos' : 'shorts',
         min_views: Number.isFinite(viewsMinNum) && viewsMinNum > 0 ? viewsMinNum : undefined,
         max_views: Number.isFinite(viewsMaxNum) && viewsMaxNum > 0 ? viewsMaxNum : undefined,
-        sort_by: 'outlier',
+        sort_by: 'outlier' as const,
         outliers_only: useDefaultOutlierGate || undefined,
         multiplier_min:
           !useDefaultOutlierGate && Number.isFinite(multMinNum) && multMinNum > 0 ? multMinNum : undefined,
@@ -182,9 +182,19 @@ export function ChannelDiscovery() {
         subscribers_max: Number.isFinite(maxSubsNum) && maxSubsNum > 0 ? maxSubsNum : undefined,
         exclude_music: f.excludeMusic,
         limit: 50,
-      })
-      setOutlierHits(res.videos)
-      setOutlierTotal(res.videos.length)
+      },
+    };
+  }, []);
+
+  const loadOutliers = useCallback(async () => {
+    setOutlierLoading(true);
+    setOutlierError(null);
+    setOutlierNextToken(null);
+    try {
+      const { query, opts } = buildOutlierLiveRequest();
+      const res = await searchVideosLive(query || '', opts);
+      setOutlierHits(res.videos);
+      setOutlierNextToken(res.next_token ?? null);
     } catch (e) {
       const raw = (e instanceof Error ? e.message : String(e ?? '')).trim();
       setOutlierError(
@@ -195,11 +205,38 @@ export function ChannelDiscovery() {
           ),
       );
       setOutlierHits([]);
-      setOutlierTotal(0);
+      setOutlierNextToken(null);
     } finally {
       setOutlierLoading(false);
     }
-  }, [t]);
+  }, [buildOutlierLiveRequest, t]);
+
+  const loadMoreOutliers = useCallback(async () => {
+    if (!outlierNextToken || outlierLoadingMore || outlierLoading) return;
+    setOutlierLoadingMore(true);
+    setOutlierError(null);
+    try {
+      const { query, opts } = buildOutlierLiveRequest();
+      const res = await searchVideosLive(query || '', { ...opts, continuation: outlierNextToken });
+      setOutlierHits((prev) => {
+        const seen = new Set(prev.map((v) => v.video_id));
+        const add = res.videos.filter((v) => !seen.has(v.video_id));
+        return [...prev, ...add];
+      });
+      setOutlierNextToken(res.next_token ?? null);
+    } catch (e) {
+      const raw = (e instanceof Error ? e.message : String(e ?? '')).trim();
+      setOutlierError(
+        raw ||
+          t(
+            'pages.channelDiscovery.outliersLoadUnavailable',
+            'Não conseguimos mostrar vídeos agora. Tenta mais tarde ou muda a palavra-chave.',
+          ),
+      );
+    } finally {
+      setOutlierLoadingMore(false);
+    }
+  }, [buildOutlierLiveRequest, outlierNextToken, outlierLoadingMore, outlierLoading, t]);
 
   useEffect(() => {
     if (activeTab !== 'outliers') return;
@@ -938,7 +975,7 @@ export function ChannelDiscovery() {
             <h2 className="text-lg font-semibold text-foreground">
               {t('pages.channelDiscovery.outliersFoundCount', '{{count}} vídeos outlier').replace(
                 '{{count}}',
-                String(outlierTotal)
+                String(outlierHits.length)
               )}
             </h2>
             <div className="text-sm text-foreground-subtle">
@@ -1020,6 +1057,25 @@ export function ChannelDiscovery() {
               );
             })}
           </div>
+          {outlierNextToken ? (
+            <div className="flex justify-center pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void loadMoreOutliers()}
+                disabled={outlierLoadingMore || outlierLoading}
+              >
+                {outlierLoadingMore ? (
+                  <span className="inline-flex items-center gap-2">
+                    <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                    {t('pages.channelDiscovery.outliersLoadingMore', 'Carregando…')}
+                  </span>
+                ) : (
+                  t('pages.channelDiscovery.outliersShowMore', 'Exibir mais')
+                )}
+              </Button>
+            </div>
+          ) : null}
         </div>
       )}
 

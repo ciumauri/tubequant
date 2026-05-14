@@ -912,6 +912,8 @@
       "outliersEmptyBody": "Prueba otra palabra clave, otro periodo o actualiza más tarde — no hay vídeos con estos filtros.",
       "outliersLoadUnavailable": "No pudimos mostrar vídeos ahora. Inténtalo más tarde o cambia la palabra clave.",
       "outliersFoundCount": "{{count}} videos outlier",
+      "outliersShowMore": "Ver más",
+      "outliersLoadingMore": "Cargando…",
       "outliersOpenVideo": "Abrir video",
       "outliersOpenChannel": "Canal",
       "outliersViews": "views",
