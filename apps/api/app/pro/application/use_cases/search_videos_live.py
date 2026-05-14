@@ -1,4 +1,4 @@
-"""Use case: busca de vídeos no YouTube em tempo real (sem salvar no banco)."""
+"""Use case: busca de vídeos no YouTube em tempo real (com cache global de inscritos e discovery)."""
 
 import logging
 import time
@@ -99,7 +99,7 @@ def _raw_to_items(
 
 
 class SearchVideosLiveUseCase:
-    """Busca vídeos no YouTube em tempo real. Não persiste no banco."""
+    """Busca vídeos no YouTube em tempo real; persiste cache global (inscritos + índice discovery)."""
 
     def __init__(self, db: Session):
         self._db = db
@@ -218,7 +218,24 @@ class SearchVideosLiveUseCase:
             exclude_music=exclude_music,
             data_api_key=data_api_key,
         )
+        self._persist_discovery_cache(items)
         return SearchVideosLiveResponse(videos=items[:result_limit], next_token=next_token)
+
+    def _persist_discovery_cache(self, items: list[ScrapedVideoItem]) -> None:
+        """Grava/atualiza índice global de discovery (não bloqueia resposta em caso de falha)."""
+        if not items:
+            return
+        try:
+            from app.repositories.youtube_video_discovery_cache_repository import (
+                YoutubeVideoDiscoveryCacheRepository,
+            )
+
+            YoutubeVideoDiscoveryCacheRepository(self._db).upsert_from_live_items(
+                items,
+                max_rows=SEARCH_LIVE_MAX_RAW_AGGREGATE,
+            )
+        except Exception as exc:
+            logger.warning("Discovery cache (youtube_video_discovery_cache) ignorado: %s", exc)
 
     def execute(
         self,

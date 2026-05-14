@@ -1,0 +1,38 @@
+"""Cache global de vídeos descobertos via busca live (base para Tier 2 / outlier index)."""
+
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, Double, String, Text
+from sqlalchemy.sql import func
+
+from app.core.database import Base
+
+
+class YoutubeVideoDiscoveryCache(Base):
+    """
+    Uma linha por video_id. Atualizado quando a busca live devolve vídeos já enriquecidos
+    (views + inscritos quando disponível). outlier_score = views/subscribers ou NULL.
+    """
+
+    __tablename__ = "youtube_video_discovery_cache"
+
+    video_id = Column(String(32), primary_key=True)
+    channel_id = Column(String(64), nullable=True)
+    channel_title = Column(String(256), nullable=True)
+    title = Column(Text(), nullable=True)
+    thumbnail_url = Column(String(512), nullable=True)
+    view_count = Column(BigInteger(), nullable=True)
+    subscriber_count = Column(BigInteger(), nullable=True)
+    outlier_score = Column(Double(), nullable=True)
+    is_short = Column(Boolean(), nullable=False, default=False)
+    category_id = Column(String(16), nullable=True)
+    country = Column(String(8), nullable=True)
+    last_query_label = Column(String(128), nullable=True)
+    first_seen_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    def __repr__(self) -> str:
+        return f"<YoutubeVideoDiscoveryCache({self.video_id!r}, outlier={self.outlier_score})>"

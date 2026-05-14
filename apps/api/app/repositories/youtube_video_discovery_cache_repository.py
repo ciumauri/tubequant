@@ -1,0 +1,90 @@
+"""Escrita do índice de discovery (vídeos da busca live enriquecida)."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import Session
+
+from app.models.youtube_video_discovery_cache import YoutubeVideoDiscoveryCache
+from app.schemas.dashboard import ScrapedVideoItem
+
+
+class YoutubeVideoDiscoveryCacheRepository:
+    def __init__(self, db: Session):
+        self._db = db
+
+    def upsert_from_live_items(
+        self,
+        items: list[ScrapedVideoItem],
+        *,
+        max_rows: int = 80,
+    ) -> None:
+        """
+        Persiste vídeos já enriquecidos (incl. subscriber_count NULL).
+        outlier_score só quando views e inscritos > 0; caso contrário NULL.
+        """
+        if not items:
+            return
+        slice_items: list[ScrapedVideoItem] = list(items[:max_rows])
+        now = datetime.now(timezone.utc)
+        tbl = YoutubeVideoDiscoveryCache.__table__
+        rows: list[dict] = []
+        for it in slice_items:
+            vid = (it.video_id or "").strip()
+            if not vid:
+                continue
+            subs = it.channel_sub_count
+            views = it.view_count
+            score: float | None = None
+            if it.outlier_ratio is not None:
+                score = float(it.outlier_ratio)
+            elif views is not None and subs is not None and subs > 0:
+                score = float(views) / float(subs)
+            ch = (it.channel_id or "").strip() or None
+            ct = it.channel_title
+            if ct and len(ct) > 256:
+                ct = ct[:256]
+            label = (it.source or "").strip()[:128] or None
+            cat = (it.category_id or "").strip()[:16] or None
+            rows.append(
+                {
+                    "video_id": vid[:32],
+                    "channel_id": ch[:64] if ch else None,
+                    "channel_title": ct,
+                    "title": it.title,
+                    "thumbnail_url": (it.thumbnail_url or "")[:512] or None,
+                    "view_count": int(views) if views is not None else None,
+                    "subscriber_count": int(subs) if subs is not None else None,
+                    "outlier_score": score,
+                    "is_short": bool(it.is_short),
+                    "category_id": cat,
+                    "country": (it.country or "").strip()[:8] or None,
+                    "last_query_label": label,
+                    "first_seen_at": now,
+                    "updated_at": now,
+                }
+            )
+        if not rows:
+            return
+        stmt = pg_insert(tbl).values(rows)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=[tbl.c.video_id],
+            set_={
+                "channel_id": stmt.excluded.channel_id,
+                "channel_title": stmt.excluded.channel_title,
+                "title": stmt.excluded.title,
+                "thumbnail_url": stmt.excluded.thumbnail_url,
+                "view_count": stmt.excluded.view_count,
+                "subscriber_count": stmt.excluded.subscriber_count,
+                "outlier_score": stmt.excluded.outlier_score,
+                "is_short": stmt.excluded.is_short,
+                "category_id": stmt.excluded.category_id,
+                "country": stmt.excluded.country,
+                "last_query_label": stmt.excluded.last_query_label,
+                "updated_at": stmt.excluded.updated_at,
+            },
+        )
+        self._db.execute(stmt)
+        self._db.commit()
