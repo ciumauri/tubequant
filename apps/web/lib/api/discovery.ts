@@ -81,6 +81,8 @@ export interface IndexedVideoSearchResponse {
     outlier_min_multiplier_applied?: number;
     /** Definição do multiplicador na API (ex.: views por inscrito). */
     multiplier_metric?: string;
+    short_detection?: string;
+    exclude_music?: boolean;
   };
 }
 
@@ -122,6 +124,8 @@ export async function searchIndexedVideos(params: {
   classification_is_faceless?: boolean;
   duration_minutes_from?: number;
   duration_minutes_to?: number;
+  /** Se true (padrão na API), exclui categoria Music e canais * - Topic. */
+  exclude_music?: boolean;
 }): Promise<IndexedVideoSearchResponse> {
   const token = getStoredToken();
   if (!token) throw new Error('Faça login para pesquisar vídeos no YouTube');
@@ -165,6 +169,7 @@ export async function searchIndexedVideos(params: {
   if (params.classification_is_faceless === false) sp.set('classification_is_faceless', 'false');
   if (params.duration_minutes_from != null) sp.set('duration_minutes_from', String(params.duration_minutes_from));
   if (params.duration_minutes_to != null) sp.set('duration_minutes_to', String(params.duration_minutes_to));
+  if (params.exclude_music !== undefined) sp.set('exclude_music', params.exclude_music ? 'true' : 'false');
 
   const response = await fetch(`${getApiBaseUrl()}/api/discovery/videos?${sp}`, {
     headers: {

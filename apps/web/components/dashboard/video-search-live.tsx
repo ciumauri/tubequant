@@ -629,18 +629,18 @@ export function VideoSearchLive({
         </button>
       </div>
 
-      <p className="text-sm text-foreground-subtle">
-        {t('pages.niches.liveSearchHint', 'Busca em tempo real no YouTube. Não salva no banco. Cada busca conta para a Tarefa 1.2.')}
-      </p>
-
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && (
+        <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      )}
 
       {loading && videos.length === 0 ? (
         <div className="flex items-center justify-center gap-2 py-12">
           <Loader2 className="size-6 animate-spin text-muted-foreground" />
           <span className="text-sm text-muted-foreground">{t('pages.niches.searchingYouTube', 'Buscando no YouTube...')}</span>
         </div>
-      ) : appliedQuery && videos.length === 0 ? (
+      ) : appliedQuery && videos.length === 0 && !error ? (
         <p className="py-8 text-center text-sm text-foreground-subtle">
           {t('pages.niches.noResultsForQuery', 'Nenhum resultado para "{{query}}". Tente outro termo.').replace(
             '{{query}}',

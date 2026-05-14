@@ -1,6 +1,7 @@
 """
 API endpoints para descoberta e análise de canais globais.
 """
+import asyncio
 from enum import Enum
 from typing import List, Optional
 
@@ -17,8 +18,13 @@ from app.pro.application.use_cases import (
     AnalyzeChannelUseCase,
     GetChannelRecommendationsUseCase,
 )
-from app.utils.youtube_api import resolve_youtube_data_api_key_for_discovery
+from app.utils.hybrid_discovery_order import (
+    discovery_upstream_empty,
+    get_ordered_enabled_discovery_sources,
+    get_resolved_youtube_data_api_key_for_discovery,
+)
 from app.services.youtube_outlier_discovery import search_outlier_videos_youtube
+from app.services.youtube_outlier_scraper_fallback import search_outlier_videos_scraper_fallback
 
 router = APIRouter(prefix="/api/discovery")
 
@@ -60,7 +66,10 @@ async def search_discovery_videos(
     sort_by: IndexedVideoSortBy = Query(IndexedVideoSortBy.multiplier),
     sort_order: str = Query("desc"),
     recency: IndexedVideoRecency = Query(IndexedVideoRecency.all_time),
-    content_type: IndexedVideoContentType = Query(IndexedVideoContentType.all, description="video | short | all"),
+    content_type: IndexedVideoContentType = Query(
+        IndexedVideoContentType.all,
+        description="video | short | all. Short = detetado por #shorts/#short no título ou início da descrição (API não expõe 9:16).",
+    ),
     region_code: str = Query("BR", description="Região YouTube (chart=mostPopular / search)"),
     subscribers_from: Optional[int] = Query(None, ge=0),
     subscribers_to: Optional[int] = Query(None, ge=0),
@@ -85,18 +94,22 @@ async def search_discovery_videos(
     classification_is_faceless: Optional[bool] = Query(None),
     duration_minutes_from: Optional[float] = Query(None, ge=0),
     duration_minutes_to: Optional[float] = Query(None, ge=0),
+    exclude_music: bool = Query(
+        True,
+        description="Se true, afasta clips musicais curtos (≤~10 min): categoria Music, Topic, VEVO, títulos tipo letra/official; mixes longos não são filtrados por título",
+    ),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
-    Lista vídeos “outlier” em tempo real via **YouTube Data API**.
+    Lista vídeos “outlier” em tempo real.
 
-    Chave: primeiro a do utilizador (Dados Híbridos); se não existir, usa ``YOUTUBE_API_KEY`` no servidor
-    (a mesma base que o worker/scraper usa em ``fetch_channel_videos`` quando não há BYOK no canal).
+    A **ordem e ativação** das fontes seguem Configuração > Dados Híbridos (YouTube Data API,
+    yt-dlp, Playwright). Sem config salva, ordem legada: API (BYOK ou ``YOUTUBE_API_KEY``) →
+    scraper HTML → mesma raspagem para Playwright até haver implementação dedicada.
 
-    Não consulta tabelas `videos`/`channels` do TubeQuant. Combinação típica: ``chart=mostPopular`` ou
-    ``search.list`` + ``videos.list`` + ``channels.list``. Multiplicador = **visualizações do vídeo /
-    inscritos públicos** do canal (YouTube pode ocultar inscritos — esses vídeos ficam de fora).
+    Em cada fonte: exceção ou pool vazio na origem (``raw_video_candidates`` = 0) passa à seguinte.
+    Com **YouTube Data API desligado** em Híbridos, não usa chave do servidor para essa fonte.
     """
     so = (sort_order or "desc").strip().lower()
     if so not in ("asc", "desc"):
@@ -111,48 +124,109 @@ async def search_discovery_videos(
             detail="classification_quality deve ser positive, neutral ou negative",
         )
 
+    region = region_code.strip().upper()[:2] if region_code else "BR"
+
+    sources = get_ordered_enabled_discovery_sources(db, current_user)
+    if not sources:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Nenhuma fonte ativa para descoberta em Configuração > Dados Híbridos. "
+                "Ative YouTube Data API, yt-dlp ou Playwright e defina a ordem de prioridade."
+            ),
+        )
+
+    outlier_kw = dict(
+        q=q,
+        sort_by=sort_by.value,  # type: ignore[arg-type]
+        sort_order=so,
+        recency=recency.value,  # type: ignore[arg-type]
+        content_type=content_type.value,  # type: ignore[arg-type]
+        region_code=region,
+        subscribers_from=subscribers_from,
+        subscribers_to=subscribers_to,
+        views_from=views_from,
+        views_to=views_to,
+        multiplier_from=multiplier_from,
+        multiplier_to=multiplier_to,
+        outliers_only=outliers_only,
+        offset=from_,
+        size=size,
+        monetization=monetization,
+        revenue_from=revenue_from,
+        revenue_to=revenue_to,
+        rpm_from=rpm_from,
+        rpm_to=rpm_to,
+        languages=list(language),
+        classification_quality=classification_quality,
+        classification_is_faceless=classification_is_faceless,
+        duration_minutes_from=duration_minutes_from,
+        duration_minutes_to=duration_minutes_to,
+        exclude_niche_keywords=list(exclude_niche),
+        exclude_music=exclude_music,
+    )
+
+    attempt_notes: list[str] = []
+    last_error: str | None = None
+
     try:
-        api_key, key_source = resolve_youtube_data_api_key_for_discovery(db, current_user)
-        out = await search_outlier_videos_youtube(
-            api_key=api_key,
-            q=q,
-            sort_by=sort_by.value,  # type: ignore[arg-type]
-            sort_order=so,
-            recency=recency.value,  # type: ignore[arg-type]
-            content_type=content_type.value,  # type: ignore[arg-type]
-            region_code=region_code.strip().upper()[:2] if region_code else "BR",
-            subscribers_from=subscribers_from,
-            subscribers_to=subscribers_to,
-            views_from=views_from,
-            views_to=views_to,
-            multiplier_from=multiplier_from,
-            multiplier_to=multiplier_to,
-            outliers_only=outliers_only,
-            offset=from_,
-            size=size,
-            monetization=monetization,
-            revenue_from=revenue_from,
-            revenue_to=revenue_to,
-            rpm_from=rpm_from,
-            rpm_to=rpm_to,
-            languages=list(language),
-            classification_quality=classification_quality,
-            classification_is_faceless=classification_is_faceless,
-            duration_minutes_from=duration_minutes_from,
-            duration_minutes_to=duration_minutes_to,
-            exclude_niche_keywords=list(exclude_niche),
+        n = len(sources)
+        for i, src in enumerate(sources):
+            out: dict | None = None
+            try:
+                if src == "youtube_api":
+                    key_pair = get_resolved_youtube_data_api_key_for_discovery(db, current_user)
+                    if not key_pair:
+                        attempt_notes.append(
+                            "youtube_api: sem chave (configure em Dados Híbridos ou YOUTUBE_API_KEY no servidor)"
+                        )
+                        continue
+                    api_key, key_source = key_pair
+                    out = await search_outlier_videos_youtube(api_key=api_key, **outlier_kw)
+                    if isinstance(out, dict) and "meta" in out:
+                        out["meta"]["youtube_key_source"] = key_source
+                        out["meta"]["discovery_source_used"] = "youtube_api"
+                elif src in ("ytdlp", "playwright"):
+                    out = await asyncio.to_thread(
+                        search_outlier_videos_scraper_fallback,
+                        db,
+                        user_id=str(current_user.id),
+                        **outlier_kw,
+                    )
+                    if isinstance(out, dict) and "meta" in out:
+                        out["meta"]["youtube_key_source"] = "scraper_fallback"
+                        out["meta"]["discovery_source_used"] = src
+                else:
+                    attempt_notes.append(f"{src}: fonte desconhecida")
+                    continue
+            except Exception as e:
+                last_error = str(e)
+                attempt_notes.append(f"{src}: {last_error}")
+                if i < n - 1:
+                    continue
+                raise HTTPException(
+                    status_code=503,
+                    detail="; ".join(attempt_notes),
+                )
+
+            assert out is not None
+            if not discovery_upstream_empty(out) or i == n - 1:
+                return JSONResponse(
+                    content=out,
+                    headers={
+                        "Cache-Control": "no-store, no-cache, must-revalidate",
+                        "Pragma": "no-cache",
+                    },
+                )
+            attempt_notes.append(f"{src}: nenhum candidato bruto; tentando próxima fonte")
+
+        raise HTTPException(
+            status_code=503,
+            detail="; ".join(attempt_notes)
+            or (last_error or "Não foi possível obter resultados de descoberta."),
         )
-        if isinstance(out, dict) and "meta" in out:
-            out["meta"]["youtube_key_source"] = key_source
-        return JSONResponse(
-            content=out,
-            headers={
-                "Cache-Control": "no-store, no-cache, must-revalidate",
-                "Pragma": "no-cache",
-            },
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

@@ -1,0 +1,210 @@
+"""
+Busca por palavra-chave via YouTube Data API v3 para o Explorador (search-videos-live).
+Tokens de continuação são distintos dos do scraper HTML (prefixo dedicado).
+"""
+from __future__ import annotations
+
+import base64
+import re
+from typing import Any
+
+import httpx
+
+SEARCH_LIST_URL = "https://www.googleapis.com/youtube/v3/search"
+VIDEOS_LIST_URL = "https://www.googleapis.com/youtube/v3/videos"
+
+LIVE_SEARCH_CONT_PREFIX = "tubequant:ytlivepage:"
+
+
+def pack_live_search_page_token(token: str | None) -> str | None:
+    if not token:
+        return None
+    enc = base64.urlsafe_b64encode(token.encode("utf-8")).decode().rstrip("=")
+    return f"{LIVE_SEARCH_CONT_PREFIX}{enc}"
+
+
+def unpack_live_search_page_token(continuation: str) -> str | None:
+    if not continuation.startswith(LIVE_SEARCH_CONT_PREFIX):
+        return None
+    b64 = continuation[len(LIVE_SEARCH_CONT_PREFIX) :]
+    pad = "=" * (-len(b64) % 4)
+    try:
+        return base64.urlsafe_b64decode(b64 + pad).decode("utf-8")
+    except Exception:
+        return None
+
+
+def is_live_search_data_api_continuation(continuation: str) -> bool:
+    return continuation.startswith(LIVE_SEARCH_CONT_PREFIX)
+
+
+def _duration_seconds(content_details_duration: str) -> int | None:
+    d = (content_details_duration or "").strip().upper()
+    if not d.startswith("PT"):
+        return None
+    h = re.search(r"(\d+)H", d)
+    m = re.search(r"(\d+)M", d)
+    s = re.search(r"(\d+)S", d)
+    sec = int(s.group(1)) if s else 0
+    min_ = int(m.group(1)) if m else 0
+    hr = int(h.group(1)) if h else 0
+    return hr * 3600 + min_ * 60 + sec
+
+
+def _map_sort_to_api_order(sort_by: str | None) -> str:
+    s = (sort_by or "relevance").lower()
+    if s in ("upload_date", "date"):
+        return "date"
+    if s in ("views", "view_count"):
+        return "viewCount"
+    if s == "rating":
+        return "rating"
+    return "relevance"
+
+
+def _published_after_rfc3339(date_range: str | None) -> str | None:
+    if not date_range:
+        return None
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    dr = {
+        "last_hour": timedelta(hours=1),
+        "today": timedelta(days=1),
+        "this_week": timedelta(days=7),
+        "this_month": timedelta(days=30),
+        "this_year": timedelta(days=365),
+    }.get(date_range)
+    if not dr:
+        return None
+    return (now - dr).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def search_videos_live_data_api_page(
+    api_key: str,
+    query: str,
+    *,
+    region_code: str | None = None,
+    max_results: int = 50,
+    page_token: str | None = None,
+    sort_by: str | None = None,
+    date_range: str | None = None,
+) -> tuple[list[dict[str, Any]], str | None]:
+    """
+    Uma página: ``search.list`` + ``videos.list``. Retorna (raw compatível com
+    ``_raw_to_items``, ``nextPageToken`` da search.list).
+    Lança ``RuntimeError`` se a API devolver erro.
+    """
+    max_results = max(1, min(int(max_results), 50))
+    rc = (region_code or "BR").strip().upper()[:2] if region_code else None
+    order = _map_sort_to_api_order(sort_by if (sort_by or "").lower() != "outlier" else "relevance")
+    pub_after = _published_after_rfc3339(date_range)
+
+    sparams: dict[str, str | int] = {
+        "part": "snippet",
+        "type": "video",
+        "q": query.strip(),
+        "maxResults": max_results,
+        "key": api_key,
+        "order": order,
+    }
+    if rc and len(rc) == 2:
+        sparams["regionCode"] = rc
+    if page_token:
+        sparams["pageToken"] = page_token
+    if pub_after:
+        sparams["publishedAfter"] = pub_after
+
+    with httpx.Client(timeout=25.0) as client:
+        sresp = client.get(SEARCH_LIST_URL, params=sparams)
+    if sresp.status_code != 200:
+        err: dict[str, Any] = {}
+        try:
+            err = sresp.json()
+        except Exception:
+            pass
+        msg = ""
+        if isinstance(err, dict):
+            msg = str((err.get("error") or {}).get("message") or sresp.text)
+        else:
+            msg = sresp.text
+        raise RuntimeError(f"YouTube search.list falhou ({sresp.status_code}): {msg}")
+
+    sdata = sresp.json()
+    items = sdata.get("items") or []
+    next_pt = sdata.get("nextPageToken")
+    snippet_by_id: dict[str, dict[str, Any]] = {}
+    ids: list[str] = []
+    for it in items:
+        rid = it.get("id")
+        if isinstance(rid, dict):
+            vid = str(rid.get("videoId") or "").strip()
+        else:
+            vid = str(rid or "").strip()
+        if not vid:
+            continue
+        ids.append(vid)
+        sn = it.get("snippet") or {}
+        if isinstance(sn, dict):
+            snippet_by_id[vid] = sn
+
+    if not ids:
+        return [], next_pt
+
+    vparams = {"part": "statistics,contentDetails,snippet", "id": ",".join(ids), "key": api_key}
+    with httpx.Client(timeout=25.0) as client:
+        vresp = client.get(VIDEOS_LIST_URL, params=vparams)
+    if vresp.status_code != 200:
+        err = {}
+        try:
+            err = vresp.json()
+        except Exception:
+            pass
+        msg = (err.get("error") or {}).get("message") if isinstance(err, dict) else vresp.text
+        raise RuntimeError(f"YouTube videos.list falhou ({vresp.status_code}): {msg}")
+
+    vitems = vresp.json().get("items") or []
+    raw: list[dict[str, Any]] = []
+    for vit in vitems:
+        vid = str(vit.get("id") or "").strip()
+        if not vid:
+            continue
+        stats = vit.get("statistics") or {}
+        cd = vit.get("contentDetails") or {}
+        sn = vit.get("snippet") or snippet_by_id.get(vid, {})
+        if not isinstance(sn, dict):
+            sn = {}
+        try:
+            views = int(stats.get("viewCount") or 0)
+        except (TypeError, ValueError):
+            views = 0
+        duration_iso = str(cd.get("duration") or "")
+        ds = _duration_seconds(duration_iso)
+        is_short = ds is not None and 0 < ds <= 60
+        thumbs = sn.get("thumbnails") or {}
+        if not isinstance(thumbs, dict):
+            thumbs = {}
+        thumb = None
+        for k in ("high", "medium", "default"):
+            t = thumbs.get(k)
+            if isinstance(t, dict) and t.get("url"):
+                thumb = str(t["url"])
+                break
+        ch_id = str(sn.get("channelId") or "").strip() or None
+        title = sn.get("title")
+        channel_title = sn.get("channelTitle")
+        published = sn.get("publishedAt") or ""
+        raw.append(
+            {
+                "video_id": vid,
+                "title": title,
+                "view_count_text": f"{views:,} views".replace(",", ".") if views else None,
+                "view_count": views if views else None,
+                "channel_title": channel_title,
+                "channel_id": ch_id,
+                "thumbnail_url": thumb,
+                "is_short": is_short,
+                "published_time_text": published,
+            }
+        )
+    return raw, next_pt

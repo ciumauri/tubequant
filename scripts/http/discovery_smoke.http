@@ -1,0 +1,27 @@
+# VS Code / Cursor: extensão "REST Client" ou importar no Postman (Formato HTTP).
+# Variáveis: ajusta @baseUrl. Para @token: corre login abaixo e cola o access_token, ou usa o script bash.
+
+@baseUrl = http://127.0.0.1:8001
+@token = COLE_O_ACCESS_TOKEN_AQUI
+
+### 1) Registo descartável (ignorar se já tiveres token)
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "smoke_manual@example.com",
+  "password": "smoke123456"
+}
+
+### 2) Login → copia access_token para @token acima
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "smoke_manual@example.com",
+  "password": "smoke123456"
+}
+
+### 3) Outliers discovery (precisa YOUTUBE_API_KEY no servidor ou chave em Híbridos)
+GET {{baseUrl}}/api/discovery/videos?sort_by=multiplier&sort_order=desc&region_code=BR&outliers_only=true&from=0&size=50&exclude_music=true
+Authorization: Bearer {{token}}

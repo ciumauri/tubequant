@@ -72,6 +72,7 @@ export function ChannelDiscovery() {
   const [outlierRecency, setOutlierRecency] = useState<OutlierRecency>('all_time');
   const [outlierContentType, setOutlierContentType] = useState<'all' | 'video' | 'short'>('all');
   const [outlierRegion, setOutlierRegion] = useState('BR');
+  const [outlierExcludeMusic, setOutlierExcludeMusic] = useState(true);
 
   const outlierFiltersRef = useRef({
     minSubs: 0,
@@ -83,6 +84,7 @@ export function ChannelDiscovery() {
     recency: 'all_time' as OutlierRecency,
     contentType: 'all' as 'all' | 'video' | 'short',
     region: 'BR',
+    excludeMusic: true,
   });
   outlierFiltersRef.current = {
     minSubs: outlierMinSubs,
@@ -94,6 +96,7 @@ export function ChannelDiscovery() {
     recency: outlierRecency,
     contentType: outlierContentType,
     region: outlierRegion,
+    excludeMusic: outlierExcludeMusic,
   };
 
   const selectFieldClass =
@@ -132,19 +135,18 @@ export function ChannelDiscovery() {
         ...(Number.isFinite(viewsMaxNum) && viewsMaxNum > 0 ? { views_to: viewsMaxNum } : {}),
         ...(Number.isFinite(multMinNum) && multMinNum > 0 ? { multiplier_from: multMinNum } : {}),
         ...(Number.isFinite(multMaxNum) && multMaxNum > 0 ? { multiplier_to: multMaxNum } : {}),
+        exclude_music: f.excludeMusic,
       });
       setOutlierHits(res.hits);
       setOutlierTotal(res.pagination.total);
     } catch (e) {
-      const raw = String((e as Error)?.message ?? '').trim();
-      const authHint = /login|sess[aã]o|unauthorized|401|Faça login|Sign in|expirad/i.test(raw);
+      const raw = (e instanceof Error ? e.message : String(e ?? '')).trim();
       setOutlierError(
-        authHint
-          ? raw
-          : t(
-              'pages.channelDiscovery.outliersLoadUnavailable',
-              'Não conseguimos mostrar vídeos agora. Tenta mais tarde ou muda a palavra-chave.',
-            ),
+        raw ||
+          t(
+            'pages.channelDiscovery.outliersLoadUnavailable',
+            'Não conseguimos mostrar vídeos agora. Tenta mais tarde ou muda a palavra-chave.',
+          ),
       );
       setOutlierHits([]);
       setOutlierTotal(0);
@@ -168,6 +170,7 @@ export function ChannelDiscovery() {
     outlierRecency,
     outlierContentType,
     outlierRegion,
+    outlierExcludeMusic,
   ]);
 
   const {
@@ -748,6 +751,21 @@ export function ChannelDiscovery() {
                   ))}
                 </select>
               </div>
+            </div>
+            <div className="flex items-start gap-2 pt-1">
+              <input
+                id="outlier-exclude-music"
+                type="checkbox"
+                className="mt-1 size-4 rounded border border-border bg-surface text-primary accent-primary"
+                checked={outlierExcludeMusic}
+                onChange={(e) => setOutlierExcludeMusic(e.target.checked)}
+              />
+              <label htmlFor="outlier-exclude-music" className="cursor-pointer text-sm text-foreground">
+                {t(
+                  'pages.channelDiscovery.outliersExcludeMusic',
+                  'Excluir vídeos musicais (categoria Música e canais Topic)',
+                )}
+              </label>
             </div>
           </div>
         )}

@@ -426,6 +426,32 @@ def test_search_videos_live_com_filtros(client, auth_headers):
         assert not (v.get("is_short") or False), f"Vídeo {v.get('video_id')} é Short (esperado só longos)"
 
 
+def test_search_videos_live_503_when_no_hybrid_sources_enabled(client, db_session, auth_headers):
+    """Nenhuma fonte ativa em Dados Híbridos: 503 com mensagem para o Explorador."""
+    import json
+
+    from app.models.hybrid_config import HybridConfig
+
+    user = db_session.query(User).filter(User.email == "teste@example.com").first()
+    assert user is not None
+    cfg = {
+        "youtube_api": {"enabled": False, "priority": 1},
+        "ytdlp": {"enabled": False, "priority": 2},
+        "playwright": {"enabled": False, "priority": 3},
+    }
+    db_session.add(HybridConfig(user_id=user.id, config_json=json.dumps(cfg)))
+    db_session.commit()
+
+    response = client.get(
+        "/api/dashboard/search-videos-live",
+        params={"q": "Kiya", "country": "BR"},
+        headers=auth_headers,
+    )
+    assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+    detail = response.json().get("detail", "")
+    assert "Nenhuma fonte ativa" in detail
+
+
 def test_suggest_keywords(client, auth_headers):
     """GET /api/dashboard/suggest-keywords - Motor A: sugestões long-tail via Alphabet Soup."""
     response = client.get(

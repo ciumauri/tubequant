@@ -896,6 +896,7 @@
       "outliersFilterRecency": "Periodo del vídeo",
       "outliersFilterContentType": "Formato",
       "outliersFilterRegion": "Región",
+      "outliersExcludeMusic": "Excluir vídeos musicales (categoría Música y canales Topic)",
       "outliersOptional": "Opcional",
       "outliersMultPlaceholder": "ej.: 5",
       "outliersRecencyAll": "Cualquier fecha",

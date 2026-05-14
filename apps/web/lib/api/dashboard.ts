@@ -4,6 +4,32 @@
 import { getApiBaseUrl } from './config';
 import { getStoredToken } from './auth';
 
+/** FastAPI: `detail` como string, lista de validação ou objeto. */
+function stringifyApiDetail(detail: unknown): string {
+  if (detail == null) return '';
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item === 'object' && 'msg' in item) {
+          return String((item as { msg?: unknown }).msg ?? '');
+        }
+        try {
+          return JSON.stringify(item);
+        } catch {
+          return '';
+        }
+      })
+      .filter((s) => s.length > 0)
+      .join('; ');
+  }
+  if (typeof detail === 'object' && detail !== null && 'msg' in detail) {
+    return String((detail as { msg?: unknown }).msg ?? '');
+  }
+  return '';
+}
+
 export interface DashboardSummary {
   total_videos: number;
   avg_vph: number | null;
@@ -270,8 +296,21 @@ export async function searchVideosLive(
   const res = await fetch(`${getApiBaseUrl()}/api/dashboard/search-videos-live?${params}`, {
     headers: getAuthHeaders(),
   })
-  if (!res.ok) throw new Error('Erro ao buscar vídeos')
-  return res.json()
+  if (!res.ok) {
+    let msg = 'Erro ao buscar vídeos';
+    try {
+      const err = await res.json();
+      const fromDetail = stringifyApiDetail(err.detail);
+      msg = (fromDetail || msg).trim() || msg;
+    } catch {
+      msg = `Erro ${res.status}: ${res.statusText}`;
+    }
+    if (res.status === 401) {
+      throw new Error('Sessão expirada ou não autorizado. Faça login novamente.');
+    }
+    throw new Error(msg);
+  }
+  return res.json();
 }
 
 export async function getScrapedVideosFilters(): Promise<ScrapedVideosFilters> {

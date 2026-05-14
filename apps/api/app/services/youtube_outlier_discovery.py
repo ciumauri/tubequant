@@ -6,6 +6,7 @@ Pedidos paginados à API para ampliar candidatos. Multiplicador = views do víde
 """
 from __future__ import annotations
 
+import asyncio
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
@@ -36,9 +37,17 @@ MAX_VIDEOS_PER_CHANNEL = 4
 # Sem ``multiplier_from`` e com ``outliers_only=true``, mínimo de views por inscrito.
 DEFAULT_OUTLIER_MIN_MULTIPLIER = 2.0
 
-# Páginas YouTube (50 itens cada) — chart/search ``nextPageToken``
-MAX_YOUTUBE_FETCH_PAGES = 4
-MAX_RAW_CANDIDATES = 200
+# Páginas YouTube (50 itens cada) — chart/search ``nextPageToken``.
+# Pool pequeno = poucos outliers depois de filtros; ampliar até cap de quota razoável.
+MAX_YOUTUBE_FETCH_PAGES = 28
+MAX_RAW_CANDIDATES = 2000
+
+# Igual ideia ao Explorador de Vídeo (search-videos-live): inscritos ocultos na Data API
+# → raspar watch/canal para calcular views÷inscritos.
+SUBSCRIBER_SCRAPE_MAX_CHANNELS = 120
+
+# Só tratar como "clip musical" a filtrar até ~10 min; mixes/longos (ex. MPB 2h) não entram.
+EXCLUDE_MUSIC_MAX_DURATION_SEC = 600
 
 
 def _recency_published_after(recency: Recency) -> datetime | None:
@@ -80,17 +89,102 @@ def _thumb_video(snippet: dict) -> str:
     return ""
 
 
-def _diversify_by_channel(rows: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+# Shorts no YouTube são formato vertical (9:16); a Data API v3 **não** expõe aspect ratio
+# para vídeos arbitrários. Não usar duração ≤60s (clips 16:9, teasers, música seriam falsos Shorts).
+_SHORTS_HASHTAG = re.compile(
+    r"(?:^|[\s.,;:!?\'\"(\[\-])#\s*shorts\b|(?:^|[\s.,;:!?\'\"(\[\-])#\s*short\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def _snippet_indicates_youtube_shorts(snippet: dict) -> bool:
+    """True se título/descrição sugerem upload como Short (#shorts / #short)."""
+    title = snippet.get("title") or ""
+    desc = (snippet.get("description") or "")[:800]
+    blob = f"{title}\n{desc}"
+    if _SHORTS_HASHTAG.search(blob):
+        return True
+    if re.search(r"\[\s*shorts\s*\]", title, re.IGNORECASE):
+        return True
+    return False
+
+
+def _title_signals_music_style_upload(title: str | None) -> bool:
+    """Heurísticas de título comuns em upload musical (letra, official, etc.)."""
+    t = (title or "").strip().lower()
+    if not t:
+        return False
+    if "official video" in t or "official audio" in t:
+        return True
+    if "vídeo oficial" in t or "video oficial" in t or "audio oficial" in t:
+        return True
+    if "(letra)" in t or "[letra]" in t or " - letra" in t or "| letra" in t:
+        return True
+    if "(lyrics)" in t or "[lyrics]" in t or " - lyrics" in t or "| lyrics" in t:
+        return True
+    # Padrão frequente em canais de letra: "ARTISTA - Faixa // Canal"
+    if "//" in t and "lyric" in t:
+        return True
+    return False
+
+
+def _channel_signals_music_brand(channel_title: str | None) -> bool:
+    """Canal VEVO, Topic, ou nome focado em letras (ex.: * Lyrics)."""
+    c = (channel_title or "").strip().lower()
+    if not c:
+        return False
+    if "vevo" in c:
+        return True
+    if c.endswith(" - topic"):
+        return True
+    if re.search(r"\blyrics\b", c):
+        return True
+    return False
+
+
+def _is_probable_music_for_exclusion(
+    *,
+    video_snippet: dict,
+    channel_title: str | None,
+    title: str | None,
+    duration_seconds: int | None,
+) -> bool:
+    """
+    Excluir “clip musical” curto quando ``exclude_music``.
+
+    Vídeos longos (> ``EXCLUDE_MUSIC_MAX_DURATION_SEC``) não são filtrados por título/categoria
+    (ex.: mix MPB 2h). Para duração desconhecida, mantém heurísticas (conservador para clips).
+    """
+    if duration_seconds is not None and duration_seconds > EXCLUDE_MUSIC_MAX_DURATION_SEC:
+        return False
+    cat = str(video_snippet.get("categoryId") or "").strip()
+    if cat == "10":
+        return True
+    if _channel_signals_music_brand(channel_title):
+        return True
+    if _title_signals_music_style_upload(title):
+        return True
+    return False
+
+
+def _diversify_by_channel(rows: list[dict[str, Any]], *, stop_at: int | None = None) -> list[dict[str, Any]]:
+    """
+    Percorre ``rows`` já ordenados e limita vídeos por canal.
+    Se ``stop_at`` for definido, para ao atingir esse número de linhas na saída
+    (útil para não construir listas enormes). Se for None, percorre todos os candidatos
+    até esgotar — necessário para preencher a página quando os primeiros hits
+    concentram-se em poucos canais.
+    """
     per: dict[str, int] = {}
     out: list[dict[str, Any]] = []
     for r in rows:
+        if stop_at is not None and len(out) >= stop_at:
+            break
         cid = r["channel_id"]
         if per.get(cid, 0) >= MAX_VIDEOS_PER_CHANNEL:
             continue
         per[cid] = per.get(cid, 0) + 1
         out.append(r)
-        if len(out) >= limit:
-            break
     return out
 
 
@@ -160,6 +254,7 @@ async def search_outlier_videos_youtube(
     duration_minutes_from: float | None,
     duration_minutes_to: float | None,
     exclude_niche_keywords: list[str],
+    exclude_music: bool,
 ) -> dict[str, Any]:
     api_key = api_key.strip()
     if not api_key or len(api_key) < 10:
@@ -176,7 +271,7 @@ async def search_outlier_videos_youtube(
     raw_items: list[dict[str, Any]] = []
     youtube_pages_fetched = 0
 
-    async with httpx.AsyncClient(timeout=40.0) as client:
+    async with httpx.AsyncClient(timeout=90.0) as client:
         if q and q.strip():
             page_token: str | None = None
             for _ in range(MAX_YOUTUBE_FETCH_PAGES):
@@ -215,6 +310,7 @@ async def search_outlier_videos_youtube(
                 if not page_token:
                     break
         else:
+            # ``chart=mostPopular`` costuma devolver no máx. ~200 vídeos por região (API YouTube).
             page_token = None
             for _ in range(MAX_YOUTUBE_FETCH_PAGES):
                 if len(raw_items) >= MAX_RAW_CANDIDATES:
@@ -268,7 +364,7 @@ async def search_outlier_videos_youtube(
 
     video_ids = list(dict.fromkeys([x["id"] for x in raw_items if x.get("id")]))
     if not video_ids:
-        return _empty_response(offset, size, sort_by, api_key_source="youtube_data_api")
+        return _empty_response(offset, size, sort_by, api_key_source="youtube_data_api", exclude_music=exclude_music)
 
     # search.list não traz statistics — completar com videos.list
     need_stats_ids = [x["id"] for x in raw_items if "statistics" not in x]
@@ -322,6 +418,25 @@ async def search_outlier_videos_youtube(
             for ch in cr.json().get("items") or []:
                 ch_map[ch["id"]] = ch
 
+    subs_scrape_need: dict[str, str] = {}
+    for m in merged:
+        sn = m.get("snippet") or {}
+        cid = sn.get("channelId") or ""
+        vid = m.get("id")
+        if not cid or not vid:
+            continue
+        ch = ch_map.get(cid) or {}
+        ch_st = ch.get("statistics") or {}
+        raw_sub = ch_st.get("subscriberCount")
+        if raw_sub is None or raw_sub == "":
+            subs_scrape_need.setdefault(cid, vid)
+    subs_scrape_map = dict(list(subs_scrape_need.items())[:SUBSCRIBER_SCRAPE_MAX_CHANNELS])
+    subs_from_scrape: dict[str, int | None] = {}
+    if subs_scrape_map:
+        from app.services.youtube_scraper import scrape_channel_subscriber_counts
+
+        subs_from_scrape = await asyncio.to_thread(scrape_channel_subscriber_counts, subs_scrape_map)
+
     candidates: list[dict[str, Any]] = []
     for it in merged:
         vid = it["id"]
@@ -349,13 +464,18 @@ async def search_outlier_videos_youtube(
         except (TypeError, ValueError):
             sub_count = None
 
+        if sub_count is None and cid in subs_from_scrape:
+            scraped = subs_from_scrape.get(cid)
+            if isinstance(scraped, int) and scraped > 0:
+                sub_count = scraped
+
+        duration_seconds = _parse_iso8601_duration(cd.get("duration"))
+
         ratio: float | None = None
         if sub_count is not None and sub_count > 0:
             ratio = float(v_views) / float(sub_count)
 
-        dur_sec = _parse_iso8601_duration(cd.get("duration"))
-        title_lower = (sn.get("title") or "").lower()
-        is_short = bool(dur_sec is not None and dur_sec <= 60) or "#short" in title_lower or " #shorts" in title_lower
+        is_short = _snippet_indicates_youtube_shorts(sn)
 
         pub_raw = sn.get("publishedAt") or ""
         published_at = None
@@ -372,6 +492,14 @@ async def search_outlier_videos_youtube(
         if content_type == "short" and not is_short:
             continue
 
+        if exclude_music and _is_probable_music_for_exclusion(
+            video_snippet=sn,
+            channel_title=ch_sn.get("title"),
+            title=sn.get("title"),
+            duration_seconds=duration_seconds,
+        ):
+            continue
+
         if subscribers_from is not None and sub_count is not None and sub_count < subscribers_from:
             continue
         if subscribers_to is not None and sub_count is not None and sub_count > subscribers_to:
@@ -382,7 +510,7 @@ async def search_outlier_videos_youtube(
             continue
 
         default_floor = DEFAULT_OUTLIER_MIN_MULTIPLIER if outliers_only else 1.0
-        min_m = multiplier_from if multiplier_from is not None else default_floor
+        min_m = float(multiplier_from) if multiplier_from is not None else float(default_floor)
         if ratio is None:
             continue
         if ratio < min_m:
@@ -433,7 +561,7 @@ async def search_outlier_videos_youtube(
         c.pop("_views", None)
         c.pop("_published", None)
 
-    diversified = _diversify_by_channel(candidates, min(len(candidates), max(size * 5, 200)))
+    diversified = _diversify_by_channel(candidates, stop_at=None)
     total = len(diversified)
     page = diversified[offset : offset + size]
 
@@ -478,12 +606,17 @@ async def search_outlier_videos_youtube(
             "index_scope": "youtube_live",
             "max_videos_per_channel": MAX_VIDEOS_PER_CHANNEL,
             "youtube_pages_fetched": youtube_pages_fetched,
-            "outlier_min_multiplier_applied": (
+            "raw_video_candidates": len(raw_items),
+            "candidates_after_filters": len(candidates),
+            "outlier_min_multiplier_applied": float(
                 multiplier_from
                 if multiplier_from is not None
                 else (DEFAULT_OUTLIER_MIN_MULTIPLIER if outliers_only else 1.0)
             ),
+            "channels_subscriber_scraped": len(subs_scrape_map),
             "multiplier_metric": "views_per_subscriber",
+            "short_detection": "snippet_hashtag_only",
+            "exclude_music": exclude_music,
             "sort_requested": sort_by,
             "sort_applied": sort_applied,
             "ignored_filter_params": sorted(set(ignored)),
@@ -491,7 +624,14 @@ async def search_outlier_videos_youtube(
     }
 
 
-def _empty_response(offset: int, size: int, sort_by: SortBy, *, api_key_source: str) -> dict[str, Any]:
+def _empty_response(
+    offset: int,
+    size: int,
+    sort_by: SortBy,
+    *,
+    api_key_source: str,
+    exclude_music: bool,
+) -> dict[str, Any]:
     return {
         "pagination": {"total": 0, "from": offset, "size": size},
         "hits": [],
@@ -502,5 +642,6 @@ def _empty_response(offset: int, size: int, sort_by: SortBy, *, api_key_source: 
             "sort_requested": sort_by,
             "sort_applied": sort_by,
             "ignored_filter_params": [],
+            "exclude_music": exclude_music,
         },
     }

@@ -142,8 +142,27 @@ describe('ChannelDiscovery', () => {
           outliers_only: true,
           sort_by: 'multiplier',
           sort_order: 'desc',
+          exclude_music: true,
         })
       );
+    });
+  });
+
+  it('Outliers tab shows API error detail when searchIndexedVideos fails', async () => {
+    const detail =
+      'Nenhuma fonte ativa para descoberta em Configuração > Dados Híbridos. Ative YouTube Data API, yt-dlp ou Playwright e defina a ordem de prioridade.';
+    mockSearchIndexedVideos.mockRejectedValueOnce(new Error(detail));
+
+    render(<ChannelDiscovery />, { wrapper });
+
+    await waitFor(() => {
+      expect(mockListChannels).toHaveBeenCalled();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Outliers/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(detail)).toBeInTheDocument();
     });
   });
 

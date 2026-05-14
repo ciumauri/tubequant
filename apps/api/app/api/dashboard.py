@@ -1,6 +1,6 @@
 """Endpoints do dashboard: resumo, outliers, refresh manual e exportação."""
 
-from fastapi import APIRouter, Depends, status, Response
+from fastapi import APIRouter, Depends, HTTPException, status, Response
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
@@ -108,13 +108,24 @@ def search_videos_live(
     db: Session = Depends(get_db),
 ):
     """
-    Busca vídeos no YouTube em tempo real (scraper).
+    Busca vídeos no YouTube em tempo real. Ordem das fontes: Configuração > Dados Híbridos
+    (YouTube Data API, yt-dlp, Playwright); sem config salva, tenta API (BYOK/servidor) e depois raspagem HTML.
     global_mode=True: foca EUA/UK (country=US), resultados alto CPM.
     Quando US: traduz query para inglês para retornar vídeos dos EUA (ex: Investimento -> Investment).
     outliers_only=True: só vídeos com views >= 10x inscritos. sort_by=outlier: ordena por outlier_ratio.
     """
     from app.pro.application.use_cases.search_videos_live import SearchVideosLiveUseCase
     from app.api.llm import translate_text_for_user
+    from app.utils.hybrid_discovery_order import get_ordered_enabled_discovery_sources
+
+    if not get_ordered_enabled_discovery_sources(db, current_user):
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Nenhuma fonte ativa para descoberta em Configuração > Dados Híbridos. "
+                "Ative YouTube Data API, yt-dlp ou Playwright e defina a ordem de prioridade."
+            ),
+        )
 
     effective_country = "US" if global_mode else country
     effective_query = (q or "").strip()
