@@ -454,5 +454,44 @@ export async function getDiscoveryTopOutliers(params: {
     throw new Error(errorMessage);
   }
 
-  return response.json();
+  const data = (await response.json()) as DiscoveryFeedResponse;
+  const items = Array.isArray(data?.items) ? data.items : [];
+  return {
+    ...data,
+    items: items.map((it) => ({
+      ...it,
+      channel_baseline: it.channel_baseline
+        ? {
+            ...it.channel_baseline,
+            mean_view_count: coerceApiNumber(it.channel_baseline.mean_view_count) ?? 0,
+            std_view_count: coerceApiNumber(it.channel_baseline.std_view_count),
+            sample_n: coerceApiNumber(it.channel_baseline.sample_n) ?? 0,
+          }
+        : it.channel_baseline,
+    })),
+    meta: {
+      ...data.meta,
+      min_z_score: coerceApiNumber(data.meta?.min_z_score) ?? 0,
+      days_ago: coerceApiNumber(data.meta?.days_ago),
+      count: coerceApiNumber(data.meta?.count) ?? items.length,
+      offset: coerceApiNumber(data.meta?.offset) ?? 0,
+      limit: coerceApiNumber(data.meta?.limit) ?? 50,
+      has_more: Boolean(data.meta?.has_more),
+    },
+  };
+}
+
+/** Alguns clientes HTTP exibem números como `{ parsedValue }`; normaliza para uso na UI. */
+function coerceApiNumber(value: unknown): number | null {
+  if (value == null) return null;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'object' && value !== null && 'parsedValue' in value) {
+    const pv = (value as { parsedValue?: unknown }).parsedValue;
+    if (typeof pv === 'number' && Number.isFinite(pv)) return pv;
+  }
+  if (typeof value === 'string') {
+    const n = Number.parseFloat(value);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
 }

@@ -206,11 +206,12 @@ export function ChannelDiscovery() {
   }, [feedMinZStr, feedDaysStr, outlierQuery]);
 
   const loadDiscoveryFeed = useCallback(
-    async (append: boolean = false) => {
+    async (append: boolean = false, signal?: AbortSignal) => {
       if (append) {
         setOutlierLoadingMore(true);
       } else {
         setOutlierLoading(true);
+        feedNextOffsetRef.current = 0;
       }
       setOutlierError(null);
       try {
@@ -220,7 +221,9 @@ export function ChannelDiscovery() {
           ...base,
           offset,
         });
-        const rows: OutlierFeedCardRow[] = res.items.map((it) => ({
+        if (signal?.aborted) return;
+        const items = Array.isArray(res.items) ? res.items : [];
+        const rows: OutlierFeedCardRow[] = items.map((it) => ({
           video_id: it.video_id,
           title: it.title,
           thumbnail_url: it.thumbnail,
@@ -243,9 +246,10 @@ export function ChannelDiscovery() {
         } else {
           setFeedRows(rows);
         }
-        feedNextOffsetRef.current = (res.meta.offset ?? 0) + res.meta.count;
+        feedNextOffsetRef.current = (res.meta.offset ?? 0) + (res.meta.count ?? items.length);
         setFeedHasMore(Boolean(res.meta.has_more));
       } catch (e) {
+        if (signal?.aborted) return;
         const raw = (e instanceof Error ? e.message : String(e ?? '')).trim();
         setOutlierError(
           raw ||
@@ -260,6 +264,7 @@ export function ChannelDiscovery() {
           feedNextOffsetRef.current = 0;
         }
       } finally {
+        if (signal?.aborted) return;
         if (append) {
           setOutlierLoadingMore(false);
         } else {
@@ -277,7 +282,14 @@ export function ChannelDiscovery() {
 
   useEffect(() => {
     if (activeTab !== 'outliers') return;
-    void loadDiscoveryFeed();
+    const ac = new AbortController();
+    const timer = window.setTimeout(() => {
+      void loadDiscoveryFeed(false, ac.signal);
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      ac.abort();
+    };
   }, [
     activeTab,
     loadDiscoveryFeed,
@@ -1029,6 +1041,15 @@ export function ChannelDiscovery() {
       )}
 
       {/* Outliers: resultados do índice persistido */}
+      {activeTab === 'outliers' && outlierLoading && feedRows.length === 0 && !outlierError && (
+        <div className="card-neon flex items-center justify-center gap-3 rounded-xl border bg-muted/20 p-10">
+          <span className="size-6 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+          <span className="text-sm text-muted-foreground">
+            {t('pages.channelDiscovery.outliersLoading', 'Carregando…')}
+          </span>
+        </div>
+      )}
+
       {activeTab === 'outliers' &&
         !outlierLoading &&
         feedRows.length === 0 &&

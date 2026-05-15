@@ -35,6 +35,9 @@ jest.mock('@/lib/utils/category-auto', () => ({
 
 const mockSearchChannels = discoveryApi.searchChannels as jest.MockedFunction<typeof discoveryApi.searchChannels>;
 const mockGetRecommendations = discoveryApi.getRecommendations as jest.MockedFunction<typeof discoveryApi.getRecommendations>;
+const mockGetDiscoveryTopOutliers = discoveryApi.getDiscoveryTopOutliers as jest.MockedFunction<
+  typeof discoveryApi.getDiscoveryTopOutliers
+>;
 const mockSearchVideosLive = dashboardApi.searchVideosLive as jest.MockedFunction<typeof dashboardApi.searchVideosLive>;
 const mockListChannels = channelsApi.listChannels as jest.MockedFunction<typeof channelsApi.listChannels>;
 const mockAddChannel = channelsApi.addChannel as jest.MockedFunction<typeof channelsApi.addChannel>;
@@ -86,12 +89,39 @@ describe('ChannelDiscovery', () => {
     mockSearchChannels.mockResolvedValue([]);
     mockGetRecommendations.mockResolvedValue([]);
     mockSearchVideosLive.mockResolvedValue({ videos: [], next_token: null });
+    mockGetDiscoveryTopOutliers.mockResolvedValue({
+      items: [
+        {
+          video_id: 'vid1',
+          title: 'Vídeo Outlier Teste',
+          thumbnail: 'https://example.com/t.jpg',
+          channel_id: 'UC1',
+          channel: 'Canal Teste',
+          stats: { views: 100000, z_score: 2.5, performance_multiplier: 12, is_explosive: false },
+          channel_baseline: { mean_view_count: 50000, std_view_count: 10000, sample_n: 3 },
+        },
+      ],
+      meta: { min_z_score: 0, days_ago: 180, count: 1, offset: 0, limit: 50, has_more: false },
+    });
     mockGetNiches.mockResolvedValue({ niches: mockNichesFromApi, total: mockNichesFromApi.length });
     mockGetSubnichesByNicheId.mockResolvedValue({ subniches: [], total: 0 });
     mockToast.success = jest.fn();
     mockToast.error = jest.fn();
     mockToast.warning = jest.fn();
     mockToast.info = jest.fn();
+  });
+
+  it('renders outlier feed cards when Outliers tab is selected', async () => {
+    render(<ChannelDiscovery />, { wrapper });
+    await waitFor(() => expect(mockListChannels).toHaveBeenCalled());
+    fireEvent.click(screen.getByText(/Outliers/i));
+    await waitFor(
+      () => {
+        expect(mockGetDiscoveryTopOutliers).toHaveBeenCalled();
+        expect(screen.getByText('Vídeo Outlier Teste')).toBeInTheDocument();
+      },
+      { timeout: 4000 },
+    );
   });
 
   it('renders title and tabs', async () => {
