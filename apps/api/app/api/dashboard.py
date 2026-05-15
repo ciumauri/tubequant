@@ -142,7 +142,11 @@ def search_videos_live(
             ),
         )
 
-    effective_country = "US" if global_mode else country
+    if global_mode:
+        effective_country = "US"
+    else:
+        cc = (country or "BR").strip().upper()[:2]
+        effective_country = cc if len(cc) == 2 and cc.isalpha() else "BR"
     effective_query = q_clean
 
     if effective_country == "US" and effective_query and not continuation and not recent_scan:

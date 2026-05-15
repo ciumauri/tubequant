@@ -1,4 +1,4 @@
-"""Resposta do feed de discovery persistido (leitura rápida do cache)."""
+"""Resposta do feed de discovery persistido — índice global (sem escopo por usuário)."""
 
 from pydantic import BaseModel, Field
 
@@ -36,12 +36,14 @@ class DiscoveryFeedMeta(BaseModel):
 
 
 class DiscoveryFeedResponse(BaseModel):
+    """Itens do índice compartilhado ``youtube_video_discovery_cache``."""
+
     items: list[DiscoveryFeedItem]
     meta: DiscoveryFeedMeta
 
 
 class DiscoveryIndexCountryCountsResponse(BaseModel):
-    """Agregação rápida do índice persistido (para UX no select de região)."""
+    """Agregação global do índice (mesmos totais para qualquer usuário autenticado)."""
 
     total_indexed: int = Field(..., ge=0, description="Total de vídeos na tabela youtube_video_discovery_cache")
     by_country: dict[str, int] = Field(

@@ -47,8 +47,9 @@ class Settings(BaseSettings):
     discovery_cache_warm_regions: str = ""
     discovery_cache_warm_limit_per_region: int = 50
     discovery_cache_warm_sleep_sec: float = 0.85
-    # Mínimo de views na ingestão warm/seed (0 = sem corte local). Produção típico: 5000.
-    discovery_cache_warm_min_views: int = 5000
+    # Mínimo de views na ingestão warm/seed (0 = sem corte local). Default mais baixo
+    # para o índice de referência crescer (~1000+ linhas com warm + Data API).
+    discovery_cache_warm_min_views: int = 1000
     # Segunda fase warm: ~15 ISOs × até N queries (default 10 = 150 buscas).
     discovery_cache_warm_enable_niche_pass: bool = True
     discovery_cache_warm_niche_regions: str = ""

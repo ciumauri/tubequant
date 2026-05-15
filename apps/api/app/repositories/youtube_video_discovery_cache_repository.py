@@ -82,7 +82,8 @@ class YoutubeVideoDiscoveryCacheRepository:
                 "outlier_score": stmt.excluded.outlier_score,
                 "is_short": stmt.excluded.is_short,
                 "category_id": stmt.excluded.category_id,
-                "country": stmt.excluded.country,
+                # Não apagar mercado com NULL (ex.: outra fonte/scrape sem ISO)
+                "country": func.coalesce(stmt.excluded.country, tbl.c.country),
                 "last_query_label": stmt.excluded.last_query_label,
                 "updated_at": stmt.excluded.updated_at,
             },

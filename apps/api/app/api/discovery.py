@@ -90,8 +90,14 @@ def get_discovery_top_outliers(
     db: Session = Depends(get_db),
 ):
     """
-    Feed instantâneo a partir do índice ``youtube_video_discovery_cache`` (dados já processados
-    pelo sistema). Não chama a API do YouTube.
+    Feed instantâneo a partir do índice global ``youtube_video_discovery_cache``.
+
+    O conteúdo é **compartilhado por todos os usuários autenticados** (não há outliers “por
+    usuário” neste endpoint). O JWT serve apenas para exigir sessão.
+
+    Para outliers só dos canais que **este** usuário rastreia, ver ``GET /api/dashboard/outliers``.
+    As pesquisas no Explorador de vídeo só exibem os resultados a quem pesquisa; o índice global
+    pode ser alimentado por essas buscas e por jobs do sistema.
     """
     shorts_only: bool | None
     if content_type == IndexedVideoContentType.short:
@@ -124,8 +130,9 @@ def get_discovery_index_country_counts(
     db: Session = Depends(get_db),
 ):
     """
-    Contagens por país no índice ``youtube_video_discovery_cache`` (leitura SQL apenas).
-    Usado para badges no select de região do dashboard (riqueza de dados por mercado).
+    Contagens por país no índice **global** ``youtube_video_discovery_cache`` (leitura SQL).
+
+    Mesmos totais para qualquer usuário autenticado; o JWT só protege o endpoint.
     """
     total, by_country = YoutubeVideoDiscoveryCacheRepository(db).count_index_by_country()
     return DiscoveryIndexCountryCountsResponse(total_indexed=total, by_country=by_country)

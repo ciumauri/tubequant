@@ -22,8 +22,14 @@ export function NicheExplorer() {
         </h2>
         <p className="mb-6 text-sm text-foreground-subtle">
           {launchIdFromUrl
-            ? t('pages.niches.videoSearchDescLive', 'Busca em tempo real no YouTube (sem salvar no banco). Pesquise 3+ termos, veja Magic Score e favorite vídeos para validar seu nicho (Dia 1).')
-            : t('pages.niches.videoSearchDescPublic', 'Busca em tempo real no YouTube. Digite um termo e clique em Buscar para ver vídeos com Magic Score.')}
+            ? t(
+                'pages.niches.videoSearchDescLive',
+                'Busca em tempo real no YouTube; os resultados alimentam o índice global de discovery. Pesquise termos, veja Magic Score e favorite vídeos para o seu lançamento (Dia 1).',
+              )
+            : t(
+                'pages.niches.videoSearchDescPublic',
+                'Busca em tempo real no YouTube (também atualiza o índice de vídeos em Descoberta). Digite um termo e clique em Buscar.',
+              )}
         </p>
         <VideoSearchLive
           initialQuery={initialQuery}

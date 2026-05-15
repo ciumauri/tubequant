@@ -381,7 +381,7 @@ export interface DiscoveryFeedResponse {
   };
 }
 
-/** GET /api/discovery/top-outliers — índice persistido (instantâneo). */
+/** GET /api/discovery/top-outliers — índice global (mesmo conjunto para qualquer usuário autenticado). */
 export async function getDiscoveryTopOutliers(params: {
   min_z_score?: number;
   days_ago?: number | null;
@@ -486,7 +486,7 @@ export interface DiscoveryIndexCountryCountsResponse {
   by_country: Record<string, number>;
 }
 
-/** GET /api/discovery/index-country-counts — contagens por ISO no índice persistido (badges UX). */
+/** GET /api/discovery/index-country-counts — totais globais do índice (badges UX; mesmo para qualquer usuário). */
 export async function getDiscoveryIndexCountryCounts(): Promise<DiscoveryIndexCountryCountsResponse> {
   const token = getStoredToken();
   if (!token) throw new Error('Faça login para ver contagens do índice');

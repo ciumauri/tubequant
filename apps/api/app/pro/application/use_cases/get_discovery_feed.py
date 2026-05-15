@@ -1,4 +1,4 @@
-"""Use case: feed de outliers a partir do índice persistido (instantâneo)."""
+"""Feed de outliers a partir do índice global persistido (sem filtro por usuário)."""
 
 from sqlalchemy.orm import Session
 
@@ -14,6 +14,8 @@ from app.schemas.discovery_feed import (
 
 
 class GetDiscoveryFeedUseCase:
+    """Lê ``youtube_video_discovery_cache`` + baselines de canal — dados compartilhados na plataforma."""
+
     def __init__(self, db: Session):
         self._db = db
 

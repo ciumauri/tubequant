@@ -170,7 +170,7 @@ def warm_discovery_cache_job(
       (default **150** buscas). Desligar: ``DISCOVERY_CACHE_WARM_ENABLE_NICHE_PASS=false``.
       Queries: ``DISCOVERY_CACHE_WARM_NICHE_QUERIES`` (separador ``;``) ou lista interna.
 
-    **Filtro de views:** ``DISCOVERY_CACHE_WARM_MIN_VIEWS`` (default **5000**; ``0`` = sem corte).
+    **Filtro de views:** ``DISCOVERY_CACHE_WARM_MIN_VIEWS`` (default **1000**; ``0`` = sem corte).
 
     Equivalente técnico a muitas buscas live — correr já com ``POST`` (não esperar só o cron).
     Ver também ``/jobs/seed-discovery-popular-queries`` (métricas de uso na migração ``059_discovery_pop``).

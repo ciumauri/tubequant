@@ -29,6 +29,7 @@ from app.utils.hybrid_discovery_order import (
     get_resolved_youtube_data_api_key_for_discovery,
 )
 from app.utils.view_count_parser import parse_view_count_text
+from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -121,12 +122,20 @@ class SearchVideosLiveUseCase:
         except ValueError:
             return None
 
+    def _resolve_data_api_key_for_live(self, user: Optional[User]) -> Optional[str]:
+        """
+        Jobs de fundo (warm/seed) não têm ``user_id`` mas precisam da Data API.
+        Com user: BYOK + híbridos; sem user: ``YOUTUBE_API_KEY`` do servidor.
+        """
+        if user is not None:
+            kp = get_resolved_youtube_data_api_key_for_discovery(self._db, user)
+            return kp[0] if kp else None
+        sk = (settings.youtube_api_key or "").strip()
+        return sk if sk and len(sk) >= 10 else None
+
     def _items_full_pipeline(
         self,
-        all_raw: list[dict],
-        display_query: str,
-        effective_country: Optional[str],
-        favorited_ids: set[str],
+        enriched_items: list[ScrapedVideoItem],
         search_type: Optional[str],
         min_views: Optional[int],
         max_views: Optional[int],
@@ -139,13 +148,10 @@ class SearchVideosLiveUseCase:
         multiplier_min: Optional[float] = None,
         multiplier_max: Optional[float] = None,
         exclude_music: bool = False,
-        data_api_key: Optional[str] = None,
     ) -> list[ScrapedVideoItem]:
-        q = display_query.strip() if display_query else ""
-        items = _raw_to_items(all_raw, q, effective_country, favorited_ids)
-        items = self._enrich_with_channel_subs(items, data_api_key=data_api_key)
+        """Filtra e ordena para a resposta HTTP (não usar isoladamente para gravar o índice)."""
         items = self._apply_filters(
-            items,
+            enriched_items,
             search_type,
             min_views,
             max_views,
@@ -202,11 +208,14 @@ class SearchVideosLiveUseCase:
         result_limit: int = 50,
         data_api_key: Optional[str] = None,
     ) -> SearchVideosLiveResponse:
+        q = (query or "").strip()
+        enriched = _raw_to_items(all_raw, q, effective_country, favorited_ids)
+        enriched = self._enrich_with_channel_subs(enriched, data_api_key=data_api_key)
+        # Índice global: persiste tudo que foi enriquecido pela busca, antes dos filtros
+        # da UI (outliers_only, multiplicador, excluir música, etc.) — senão o cache mal cresce.
+        self._persist_discovery_cache(enriched)
         items = self._items_full_pipeline(
-            all_raw,
-            query,
-            effective_country,
-            favorited_ids,
+            enriched,
             search_type,
             min_views,
             max_views,
@@ -218,9 +227,7 @@ class SearchVideosLiveUseCase:
             multiplier_min=multiplier_min,
             multiplier_max=multiplier_max,
             exclude_music=exclude_music,
-            data_api_key=data_api_key,
         )
-        self._persist_discovery_cache(items)
         return SearchVideosLiveResponse(videos=items[:result_limit], next_token=next_token)
 
     def _persist_discovery_cache(self, items: list[ScrapedVideoItem]) -> None:
@@ -303,6 +310,10 @@ class SearchVideosLiveUseCase:
             if launch and (getattr(launch, "target_market", "") or "BR").upper() == "GLOBAL":
                 effective_country = effective_country or "US"
 
+        # Sempre gravar ISO2 no índice / gl — NULL ou inválido quebra contagens por região.
+        _ec = (effective_country or "").strip().upper()[:2]
+        effective_country = _ec if len(_ec) == 2 and _ec.isalpha() else "BR"
+
         api_query = RECENT_GLOBAL_SCAN_QUERY_SEED if recent_scan else (query or "").strip()
         display_query = (query or "").strip() if not recent_scan else "recent-scan"
 
@@ -317,17 +328,17 @@ class SearchVideosLiveUseCase:
         if continuation:
             if is_live_search_data_api_continuation(continuation):
                 user = self._load_user_for_live(user_id)
-                if not user or not api_query:
+                if not api_query:
                     return SearchVideosLiveResponse(videos=[], next_token=None)
-                kp = get_resolved_youtube_data_api_key_for_discovery(self._db, user)
-                if not kp:
+                data_key = self._resolve_data_api_key_for_live(user)
+                if not data_key:
                     return SearchVideosLiveResponse(videos=[], next_token=None)
                 pt = unpack_live_search_page_token(continuation)
                 if not pt:
                     return SearchVideosLiveResponse(videos=[], next_token=None)
                 try:
                     raw, next_pt = search_videos_live_data_api_page(
-                        kp[0],
+                        data_key,
                         api_query,
                         region_code=effective_country,
                         max_results=limit,
@@ -353,7 +364,7 @@ class SearchVideosLiveUseCase:
                     outliers_only,
                     sort_by,
                     result_limit=limit,
-                    data_api_key=kp[0],
+                    data_api_key=data_key,
                     **fin_kw,
                 )
 
@@ -444,12 +455,9 @@ class SearchVideosLiveUseCase:
 
         for src in sources:
             if src == "youtube_api":
-                if not user:
+                api_key = self._resolve_data_api_key_for_live(user)
+                if not api_key:
                     continue
-                kp = get_resolved_youtube_data_api_key_for_discovery(self._db, user)
-                if not kp:
-                    continue
-                api_key = kp[0]
                 try:
                     all_raw = []
                     next_pt: Optional[str] = None

@@ -262,7 +262,10 @@ export async function suggestKeywords(
   return res.json()
 }
 
-/** Busca vídeos no YouTube em tempo real (sem salvar no banco). global_mode: foca EUA/UK, CPM em dólar. */
+/**
+ * Busca vídeos no YouTube em tempo real. Vídeos enriquecidos são upsert no índice global
+ * `youtube_video_discovery_cache` (Descoberta / outliers em cache). global_mode: EUA/UK, CPM em USD.
+ */
 export async function searchVideosLive(
   query: string,
   opts?: {

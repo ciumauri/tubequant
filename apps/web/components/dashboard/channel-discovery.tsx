@@ -16,6 +16,7 @@ import { translateNicheName } from '@/lib/i18n/translate';
 import { useLocale } from '@/lib/contexts/locale-context';
 import { t } from '@/lib/i18n/translate';
 import { getLastSearch, setLastSearch } from '@/lib/utils/last-search-storage';
+import { YOUTUBE_REGION_ISO_CODES } from '@/lib/youtube-region-codes';
 import { ZScoreBadge } from '@/components/discovery/ZScoreBadge';
 
 const YOUTUBE_CHANNEL = 'https://www.youtube.com/channel/';
@@ -76,65 +77,6 @@ const OUTLIER_FORM_DEFAULTS = {
   maxMultiplierStr: '100',
   recency: '6months' as OutlierRecency,
 } as const;
-
-/** Mercados sugeridos primeiro (ordem UX); depois outros ISO sem duplicar. */
-const OUTLIER_REGION_PRIMARY = [
-  'BR',
-  'US',
-  'PT',
-  'GB',
-  'ES',
-  'MX',
-  'DE',
-  'FR',
-  'IT',
-  'JP',
-  'KR',
-  'IN',
-  'CA',
-  'AU',
-] as const;
-
-const OUTLIER_REGION_EXTRA = [
-  'AR',
-  'CO',
-  'CL',
-  'PE',
-  'NL',
-  'BE',
-  'PL',
-  'SE',
-  'NO',
-  'DK',
-  'FI',
-  'CH',
-  'AT',
-  'IE',
-  'ID',
-  'TH',
-  'VN',
-  'PH',
-  'MY',
-  'SG',
-  'NZ',
-  'ZA',
-  'NG',
-  'EG',
-  'AE',
-  'SA',
-  'TR',
-  'RU',
-  'UA',
-  'HK',
-  'TW',
-] as const;
-
-const PRIMARY_REGION_SET = new Set<string>(OUTLIER_REGION_PRIMARY);
-
-const OUTLIER_REGION_ISO_CODES = [
-  ...OUTLIER_REGION_PRIMARY,
-  ...OUTLIER_REGION_EXTRA.filter((c) => !PRIMARY_REGION_SET.has(c)),
-] as const;
 
 function localeTagForCounts(locale: string): string {
   if (locale === 'pt-BR') return 'pt-BR';
@@ -239,6 +181,12 @@ export function ChannelDiscovery() {
 
   const selectFieldClass =
     'flex h-10 w-full rounded-lg border border-border bg-surface px-3 text-sm text-foreground ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
+
+  const formatRegionIndexParen = (n: number) =>
+    t('pages.channelDiscovery.regionIndexParen', '({{count}} no índice)').replace(
+      '{{count}}',
+      formatIndexVideoCount(n, locale),
+    );
 
   const buildOutlierFeedParams = useCallback(() => {
     const f = outlierFiltersRef.current;
@@ -847,7 +795,7 @@ export function ChannelDiscovery() {
             <p className="text-sm text-muted-foreground">
               {t(
                 'pages.channelDiscovery.feedHelp',
-                'Vídeos fora da curva no índice TubeQuant — resposta instantânea, sem chamar o YouTube. Todos os filtros aplicam-se ao cache global.',
+                'Índice global TubeQuant: qualquer usuário logado vê os mesmos outliers aqui (cache compartilhado). No Explorador de vídeo, só você vê os resultados das suas buscas; favoritos ficam no seu lançamento. Para outliers só dos seus canais rastreados, use o Rastreador de Canais.',
               )}
             </p>
             <div className="flex flex-col gap-3 md:flex-row md:items-end">
@@ -1029,13 +977,10 @@ export function ChannelDiscovery() {
                   value={outlierRegion}
                   onChange={(e) => setOutlierRegion(e.target.value)}
                 >
-                  {OUTLIER_REGION_ISO_CODES.map((code) => {
+                  {YOUTUBE_REGION_ISO_CODES.map((code) => {
                     const cnt = indexCountryCounts[code];
                     const regionLabel = t(`regions.${code}`, code);
-                    const countSuffix =
-                      cnt != null && cnt > 0
-                        ? ` (${formatIndexVideoCount(cnt, locale)} ${t('pages.channelDiscovery.regionIndexedVideosLabel', 'vídeos')})`
-                        : '';
+                    const countSuffix = cnt != null && cnt > 0 ? ` ${formatRegionIndexParen(cnt)}` : '';
                     return (
                       <option key={code} value={code}>
                         {code} - {regionLabel}
@@ -1045,7 +990,7 @@ export function ChannelDiscovery() {
                   })}
                   <option value="">
                     {indexTotalVideos != null && indexTotalVideos >= 0
-                      ? `${t('pages.channelDiscovery.outliersRegionAll', 'Todos (índice completo)')} (${formatIndexVideoCount(indexTotalVideos, locale)} ${t('pages.channelDiscovery.regionIndexedVideosLabel', 'vídeos')})`
+                      ? `${t('pages.channelDiscovery.outliersRegionAll', 'Todos (índice completo)')} ${formatRegionIndexParen(indexTotalVideos)}`
                       : t('pages.channelDiscovery.outliersRegionAll', 'Todos (índice completo)')}
                   </option>
                 </select>
@@ -1066,6 +1011,12 @@ export function ChannelDiscovery() {
                 )}
               </label>
             </div>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'pages.channelDiscovery.outliersIndexCountExplanation',
+                'O número entre parênteses é quantos vídeos existem nessa região no índice bruto. A lista abaixo aplica ainda os filtros desta secção (inscritos, views, multiplicador, período, formato, Z-score, excluir música), por isso o total de linhas costuma ser menor.',
+              )}
+            </p>
           </div>
         )}
 

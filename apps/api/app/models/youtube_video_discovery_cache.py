@@ -10,6 +10,9 @@ class YoutubeVideoDiscoveryCache(Base):
     """
     Uma linha por video_id. Atualizado quando a busca live devolve vídeos já enriquecidos
     (views + inscritos quando disponível). outlier_score = views/subscribers ou NULL.
+
+    Índice **global da plataforma** (sem user_id): todos os usuários autenticados leem o mesmo pool
+    em ``GET /api/discovery/top-outliers``.
     """
 
     __tablename__ = "youtube_video_discovery_cache"

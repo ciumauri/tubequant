@@ -11,10 +11,17 @@ import { cn } from '@/lib/utils'
 import { LaunchSelector } from '@/components/dashboard/launch-selector'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
+import { YOUTUBE_REGION_ISO_CODES } from '@/lib/youtube-region-codes'
 import { getLastSearch, setLastSearch } from '@/lib/utils/last-search-storage'
 
 const YOUTUBE_WATCH = 'https://www.youtube.com/watch?v='
 const DEFAULT_THUMB = (videoId: string) => `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`
+
+function liveSearchRegionCode(globalMode: boolean, country: string): string {
+  if (globalMode) return 'US'
+  const c = (country || 'BR').trim().toUpperCase().slice(0, 2)
+  return c.length === 2 && /^[A-Z]{2}$/.test(c) ? c : 'BR'
+}
 
 function formatSubCount(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2).replace(/\.?0+$/, '')}M`
@@ -314,7 +321,7 @@ export function VideoSearchLive({
     setNextToken(null)
     try {
       const res = await searchVideosLive(q, {
-        country: globalMode ? 'US' : (country || undefined),
+        country: liveSearchRegionCode(globalMode, country),
         limit: 50,
         launch_id: launchId || undefined,
         global_mode: globalMode,
@@ -339,7 +346,7 @@ export function VideoSearchLive({
     setError(null)
     setNextToken(null)
     searchVideosLive(initialQuery.trim(), {
-      country: globalMode ? 'US' : (country || undefined),
+      country: liveSearchRegionCode(globalMode, country),
       limit: 50,
       launch_id: launchId || undefined,
       global_mode: globalMode,
@@ -373,7 +380,7 @@ export function VideoSearchLive({
     setNextToken(null)
     try {
       const res = await searchVideosLive(q, {
-        country: globalMode ? 'US' : (country || undefined),
+        country: liveSearchRegionCode(globalMode, country),
         limit: 50,
         launch_id: launchId || undefined,
         global_mode: globalMode,
@@ -402,7 +409,7 @@ export function VideoSearchLive({
     setLoadingMore(true)
     try {
       const res = await searchVideosLive(appliedQuery, {
-        country: globalMode ? 'US' : (country || undefined),
+        country: liveSearchRegionCode(globalMode, country),
         limit: 50,
         launch_id: launchId || undefined,
         global_mode: globalMode,
@@ -609,13 +616,14 @@ export function VideoSearchLive({
             id="live-country"
             value={country}
             onChange={(e) => setCountry(e.target.value)}
-            disabled={loading}
+            disabled={loading || globalMode}
             className="w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
           >
-            <option value="BR">BR</option>
-            <option value="US">US</option>
-            <option value="PT">PT</option>
-            <option value="ES">ES</option>
+            {YOUTUBE_REGION_ISO_CODES.map((code) => (
+              <option key={code} value={code}>
+                {code} — {t(`regions.${code}`, code)}
+              </option>
+            ))}
           </select>
         </div>
         <button
