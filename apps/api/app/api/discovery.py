@@ -25,6 +25,8 @@ from app.utils.hybrid_discovery_order import (
 )
 from app.services.youtube_outlier_discovery import search_outlier_videos_youtube
 from app.services.youtube_outlier_scraper_fallback import search_outlier_videos_scraper_fallback
+from app.schemas.discovery_feed import DiscoveryFeedResponse
+from app.pro.application.use_cases.get_discovery_feed import GetDiscoveryFeedUseCase
 
 router = APIRouter(prefix="/api/discovery")
 
@@ -57,6 +59,26 @@ class IndexedVideoContentType(str, Enum):
     all = "all"
     video = "video"
     short = "short"
+
+
+@router.get("/top-outliers", response_model=DiscoveryFeedResponse)
+def get_discovery_top_outliers(
+    min_z_score: float = Query(2.0, ge=0, description="Mínimo Z-score; use 0 para não filtrar por Z."),
+    days_ago: Optional[float] = Query(
+        None,
+        ge=0,
+        le=730,
+        description="Apenas vídeos com first_seen_at nas últimas N dias (ex.: 2 ≈ 48h). Omitir = sem filtro temporal.",
+    ),
+    limit: int = Query(50, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Feed instantâneo a partir do índice ``youtube_video_discovery_cache`` (dados já processados
+    pela busca live + worker). Não chama a API do YouTube.
+    """
+    return GetDiscoveryFeedUseCase(db).execute(min_z_score=min_z_score, days_ago=days_ago, limit=limit)
 
 
 @router.get("/videos")

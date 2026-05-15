@@ -329,13 +329,80 @@ export async function getRecommendations(params: {
       if (lower.includes('api key do youtube não configurada')) {
         return [];
       }
+
       if (lower.includes('quota') || lower.includes('exceeded')) {
+        errorMessage = 'Limite diário da API do YouTube atingido. Tente novamente amanhã.';
         return [];
+      } else {
+        errorMessage = errorDetail;
       }
-      errorMessage = errorDetail;
     } catch (e) {
       if (e instanceof Error && e.message.startsWith('Sessão expirada')) throw e;
       errorMessage = `Erro ${response.status}: ${response.statusText}`;
+    }
+    throw new Error(errorMessage);
+  }
+
+  return response.json();
+}
+
+export interface DiscoveryFeedVideoStats {
+  views: number | null;
+  z_score: number | null;
+  performance_multiplier: number | null;
+  is_explosive: boolean;
+}
+
+export interface DiscoveryFeedItem {
+  video_id: string;
+  title: string | null;
+  thumbnail: string | null;
+  channel_id: string | null;
+  channel: string | null;
+  stats: DiscoveryFeedVideoStats;
+}
+
+export interface DiscoveryFeedResponse {
+  items: DiscoveryFeedItem[];
+  meta: { min_z_score: number; days_ago: number | null; count: number };
+}
+
+/** GET /api/discovery/top-outliers — índice persistido (instantâneo). */
+export async function getDiscoveryTopOutliers(params: {
+  min_z_score?: number;
+  days_ago?: number | null;
+  limit?: number;
+}): Promise<DiscoveryFeedResponse> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Faça login para ver o feed de discovery');
+
+  const sp = new URLSearchParams();
+  if (params.min_z_score !== undefined && params.min_z_score !== null) {
+    sp.set('min_z_score', String(params.min_z_score));
+  }
+  if (params.days_ago !== undefined && params.days_ago !== null) {
+    sp.set('days_ago', String(params.days_ago));
+  }
+  if (params.limit != null && params.limit > 0) sp.set('limit', String(params.limit));
+
+  const response = await fetch(`${getApiBaseUrl()}/api/discovery/top-outliers?${sp}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Cache-Control': 'no-cache',
+    },
+    cache: 'no-store',
+  });
+
+  if (!response.ok) {
+    let errorMessage = 'Erro ao carregar feed de discovery';
+    try {
+      const error = await response.json();
+      errorMessage = (stringifyApiDetail(error.detail) || errorMessage).trim() || errorMessage;
+    } catch {
+      errorMessage = `Erro ${response.status}: ${response.statusText}`;
+    }
+    if (response.status === 401) {
+      throw new Error('Sessão expirada ou não autorizado. Faça login novamente.');
     }
     throw new Error(errorMessage);
   }

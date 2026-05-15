@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
@@ -88,3 +88,35 @@ class YoutubeVideoDiscoveryCacheRepository:
         )
         self._db.execute(stmt)
         self._db.commit()
+
+    def list_discovery_feed(
+        self,
+        *,
+        min_z_score: float | None,
+        first_seen_within_days: float | None,
+        limit: int = 50,
+    ) -> list[YoutubeVideoDiscoveryCache]:
+        """
+        Leitura do índice persistido (instantâneo). Ordena por Z-score e multiplicador.
+        ``min_z_score`` None ou <=0: não filtra por Z.
+        ``first_seen_within_days``: ``first_seen_at`` >= agora − N dias.
+        """
+        q = self._db.query(YoutubeVideoDiscoveryCache)
+        if min_z_score is not None and min_z_score > 0:
+            q = q.filter(
+                YoutubeVideoDiscoveryCache.outlier_z_score.isnot(None),
+                YoutubeVideoDiscoveryCache.outlier_z_score >= min_z_score,
+            )
+        if first_seen_within_days is not None and first_seen_within_days > 0:
+            cutoff = datetime.now(timezone.utc) - timedelta(days=float(first_seen_within_days))
+            q = q.filter(YoutubeVideoDiscoveryCache.first_seen_at >= cutoff)
+        cap = max(1, min(int(limit), 100))
+        return (
+            q.order_by(
+                YoutubeVideoDiscoveryCache.outlier_z_score.desc().nulls_last(),
+                YoutubeVideoDiscoveryCache.outlier_score.desc().nulls_last(),
+                YoutubeVideoDiscoveryCache.updated_at.desc(),
+            )
+            .limit(cap)
+            .all()
+        )

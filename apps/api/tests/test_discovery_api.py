@@ -242,3 +242,38 @@ class TestChannelRecommendations:
         response = client.get("/api/discovery/recommendations?niche=technology")
 
         assert response.status_code == 500
+
+
+class TestDiscoveryTopOutliersFeed:
+    """GET /api/discovery/top-outliers (índice persistido)."""
+
+    @patch("app.api.discovery.GetDiscoveryFeedUseCase")
+    def test_top_outliers_returns_json(self, mock_uc_class, client):
+        mock_uc = Mock()
+        mock_uc.execute.return_value = {
+            "items": [
+                {
+                    "video_id": "abc123",
+                    "title": "Test",
+                    "thumbnail": "https://example.com/t.jpg",
+                    "channel_id": "UCx",
+                    "channel": "Ch",
+                    "stats": {
+                        "views": 100000,
+                        "z_score": 2.5,
+                        "performance_multiplier": 12.0,
+                        "is_explosive": False,
+                    },
+                }
+            ],
+            "meta": {"min_z_score": 2.0, "days_ago": 2.0, "count": 1},
+        }
+        mock_uc_class.return_value = mock_uc
+
+        response = client.get("/api/discovery/top-outliers?min_z_score=2&days_ago=2&limit=10")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["meta"]["count"] == 1
+        assert data["items"][0]["video_id"] == "abc123"
+        assert data["items"][0]["stats"]["z_score"] == 2.5

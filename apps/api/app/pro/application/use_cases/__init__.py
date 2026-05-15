@@ -37,6 +37,7 @@ from app.pro.application.use_cases.bulk_estimate_channels import BulkEstimateCha
 from app.pro.application.use_cases.compare_channel_earnings import CompareChannelEarningsUseCase
 from app.pro.application.use_cases.explore_niches import ExploreNichesUseCase
 from app.pro.application.use_cases.run_refresh_discovery_cache import RunRefreshDiscoveryCacheUseCase
+from app.pro.application.use_cases.get_discovery_feed import GetDiscoveryFeedUseCase
 
 __all__ = [
     "GetDashboardSummaryUseCase",
@@ -77,5 +78,6 @@ __all__ = [
     "BulkEstimateChannelsUseCase",
     "CompareChannelEarningsUseCase",
     "ExploreNichesUseCase",
+    "GetDiscoveryFeedUseCase",
     "RunRefreshDiscoveryCacheUseCase",
 ]

@@ -6,7 +6,7 @@ import { Search, TrendingUp, Globe, BarChart3, Users, Eye, ExternalLink, Zap } f
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { searchChannels, getRecommendations } from '@/lib/api/discovery';
+import { searchChannels, getRecommendations, getDiscoveryTopOutliers } from '@/lib/api/discovery';
 import { getNiches, getSubnichesByNicheId, type NicheWithScore, type SubnicheWithScore } from '@/lib/api/starter';
 import { addChannel, analyzeChannel, listChannels } from '@/lib/api/channels';
 import { useDiscovery } from '@/contexts/DiscoveryContext';
@@ -17,6 +17,7 @@ import { useLocale } from '@/lib/contexts/locale-context';
 import { t } from '@/lib/i18n/translate';
 import { searchVideosLive, type ScrapedVideoItem } from '@/lib/api/dashboard';
 import { getLastSearch, setLastSearch } from '@/lib/utils/last-search-storage';
+import { ZScoreBadge } from '@/components/discovery/ZScoreBadge';
 
 const YOUTUBE_CHANNEL = 'https://www.youtube.com/channel/';
 const YOUTUBE_WATCH = 'https://www.youtube.com/watch?v=';
@@ -39,6 +40,33 @@ interface ChannelResult {
 interface NicheWithSubniches {
   niche: NicheWithScore;
   subniches: SubnicheWithScore[];
+}
+
+/** Linha unificada para cards na aba Outliers (live ou feed persistido). */
+type OutlierFeedCardRow = {
+  video_id: string;
+  title: string | null;
+  thumbnail_url: string | null;
+  channel_id: string | null;
+  channel_title: string | null;
+  view_count: number | null;
+  outlier_ratio: number | null;
+  channel_sub_count: number | null;
+  z_score: number | null;
+};
+
+function scrapedToCardRow(hit: ScrapedVideoItem): OutlierFeedCardRow {
+  return {
+    video_id: hit.video_id,
+    title: hit.title,
+    thumbnail_url: hit.thumbnail_url,
+    channel_id: hit.channel_id,
+    channel_title: hit.channel_title,
+    view_count: hit.view_count ?? null,
+    outlier_ratio: hit.outlier_ratio ?? null,
+    channel_sub_count: hit.channel_sub_count ?? null,
+    z_score: null,
+  };
 }
 
 function youtubeVideoThumb(videoId: string, thumbnailUrl: string | null) {
@@ -119,6 +147,11 @@ export function ChannelDiscovery() {
   const [outlierContentType, setOutlierContentType] = useState<'all' | 'video' | 'short'>('all');
   const [outlierRegion, setOutlierRegion] = useState('BR');
   const [outlierExcludeMusic, setOutlierExcludeMusic] = useState(true);
+
+  const [outlierSource, setOutlierSource] = useState<'live' | 'feed'>('live');
+  const [feedMinZStr, setFeedMinZStr] = useState('2');
+  const [feedDaysStr, setFeedDaysStr] = useState('2');
+  const [feedRows, setFeedRows] = useState<OutlierFeedCardRow[]>([]);
 
   const outlierFiltersRef = useRef({
     minSubs: OUTLIER_FORM_DEFAULTS.minChannelSubs,
@@ -238,11 +271,55 @@ export function ChannelDiscovery() {
     }
   }, [buildOutlierLiveRequest, outlierNextToken, outlierLoadingMore, outlierLoading, t]);
 
+  const loadDiscoveryFeed = useCallback(async () => {
+    setOutlierLoading(true);
+    setOutlierError(null);
+    setOutlierNextToken(null);
+    try {
+      const minZ = feedMinZStr.trim() === '' ? 0 : Number.parseFloat(feedMinZStr.replace(',', '.'));
+      const minZScore = Number.isFinite(minZ) ? minZ : 2;
+      const dRaw = feedDaysStr.trim();
+      const daysAgo = dRaw === '' ? null : Number.parseFloat(dRaw.replace(',', '.'));
+      const res = await getDiscoveryTopOutliers({
+        min_z_score: minZScore,
+        days_ago: daysAgo !== null && Number.isFinite(daysAgo) && daysAgo > 0 ? daysAgo : null,
+        limit: 50,
+      });
+      setFeedRows(
+        res.items.map((it) => ({
+          video_id: it.video_id,
+          title: it.title,
+          thumbnail_url: it.thumbnail,
+          channel_id: it.channel_id,
+          channel_title: it.channel,
+          view_count: it.stats.views,
+          outlier_ratio: it.stats.performance_multiplier,
+          channel_sub_count: null,
+          z_score: it.stats.z_score,
+        })),
+      );
+      setOutlierHits([]);
+    } catch (e) {
+      const raw = (e instanceof Error ? e.message : String(e ?? '')).trim();
+      setOutlierError(
+        raw ||
+          t(
+            'pages.channelDiscovery.feedLoadUnavailable',
+            'Não foi possível carregar o feed em cache. Tenta mais tarde.',
+          ),
+      );
+      setFeedRows([]);
+    } finally {
+      setOutlierLoading(false);
+    }
+  }, [feedMinZStr, feedDaysStr, t]);
+
   useEffect(() => {
-    if (activeTab !== 'outliers') return;
+    if (activeTab !== 'outliers' || outlierSource !== 'live') return;
     void loadOutliers();
   }, [
     activeTab,
+    outlierSource,
     loadOutliers,
     outlierMinSubs,
     outlierMaxSubs,
@@ -255,6 +332,11 @@ export function ChannelDiscovery() {
     outlierRegion,
     outlierExcludeMusic,
   ]);
+
+  useEffect(() => {
+    if (activeTab !== 'outliers' || outlierSource !== 'feed') return;
+    void loadDiscoveryFeed();
+  }, [activeTab, outlierSource, loadDiscoveryFeed, feedMinZStr, feedDaysStr]);
 
   const {
     state,
@@ -697,7 +779,38 @@ export function ChannelDiscovery() {
 
         {activeTab === 'outliers' && (
           <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">{t('pages.channelDiscovery.outliersHelp', '')}</p>
+            <p className="text-sm text-muted-foreground">
+              {outlierSource === 'feed'
+                ? t(
+                    'pages.channelDiscovery.feedHelp',
+                    'Dados já processados pelo sistema (índice global) — resposta instantânea. Ajusta Z-score mínimo e a janela em dias desde a descoberta.',
+                  )
+                : t(
+                    'pages.channelDiscovery.outliersHelp',
+                    'Vídeos em que as visualizações estão altas em relação ao tamanho do público (inscritos) do canal. Palavra-chave vazia = tendências da região; com palavra-chave afinas o tema.',
+                  )}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={outlierSource === 'live' ? 'default' : 'outline'}
+                onClick={() => setOutlierSource('live')}
+              >
+                {t('pages.channelDiscovery.outlierSourceLive', 'Busca live (YouTube)')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={outlierSource === 'feed' ? 'default' : 'outline'}
+                onClick={() => setOutlierSource('feed')}
+              >
+                {t('pages.channelDiscovery.outlierSourceFeed', 'Explodindo agora (cache)')}
+              </Button>
+            </div>
+
+            {outlierSource === 'live' && (
+              <>
             <div className="flex flex-col gap-3 md:flex-row md:items-end">
               <div className="min-w-0 flex-1">
                 <label className="mb-2 block text-sm font-medium text-foreground">
@@ -874,6 +987,51 @@ export function ChannelDiscovery() {
                 )}
               </label>
             </div>
+              </>
+            )}
+            {outlierSource === 'feed' && (
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                <div className="min-w-0 sm:w-32">
+                  <label className="mb-2 block text-sm font-medium text-foreground">
+                    {t('pages.channelDiscovery.feedMinZLabel', 'Z-score mínimo')}
+                  </label>
+                  <Input
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={feedMinZStr}
+                    onChange={(e) => setFeedMinZStr(sanitizeDecimalInput(e.target.value))}
+                    placeholder="2"
+                  />
+                </div>
+                <div className="min-w-0 sm:w-40">
+                  <label className="mb-2 block text-sm font-medium text-foreground">
+                    {t('pages.channelDiscovery.feedDaysLabel', 'Descobertos há (dias)')}
+                  </label>
+                  <Input
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={feedDaysStr}
+                    onChange={(e) => setFeedDaysStr(sanitizeDecimalInput(e.target.value))}
+                    placeholder="2"
+                  />
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {t('pages.channelDiscovery.feedDaysHint', 'Vazio = sem limite temporal')}
+                  </p>
+                </div>
+                <Button type="button" onClick={() => void loadDiscoveryFeed()} disabled={outlierLoading}>
+                  {outlierLoading ? (
+                    <span className="inline-flex items-center gap-2">
+                      <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                      {t('pages.channelDiscovery.outliersLoading', 'Carregando…')}
+                    </span>
+                  ) : (
+                    t('pages.channelDiscovery.outliersRefresh', 'Atualizar')
+                  )}
+                </Button>
+              </div>
+            )}
           </div>
         )}
 
@@ -957,11 +1115,16 @@ export function ChannelDiscovery() {
         </div>
       )}
 
-      {/* Outliers: resultados live (YouTube Data API, mesma rota que o Explorador) */}
-      {activeTab === 'outliers' && !outlierLoading && outlierHits.length === 0 && !outlierError && (
+      {/* Outliers: resultados (live ou feed em cache) */}
+      {activeTab === 'outliers' &&
+        !outlierLoading &&
+        (outlierSource === 'feed' ? feedRows.length === 0 : outlierHits.length === 0) &&
+        !outlierError && (
         <div className="card-neon rounded-xl border border-dashed border-border bg-muted/20 p-8 text-center">
           <h3 className="font-semibold text-foreground">
-            {t('pages.channelDiscovery.outliersEmptyTitle', 'Nenhum vídeo outlier encontrado')}
+            {outlierSource === 'feed'
+              ? t('pages.channelDiscovery.feedEmptyTitle', 'Nenhum vídeo no índice com estes filtros')
+              : t('pages.channelDiscovery.outliersEmptyTitle', 'Nenhum vídeo outlier encontrado')}
           </h3>
           <p className="mx-auto mt-2 max-w-lg text-sm text-muted-foreground">
             {t('pages.channelDiscovery.outliersEmptyBody', '')}
@@ -969,21 +1132,23 @@ export function ChannelDiscovery() {
         </div>
       )}
 
-      {activeTab === 'outliers' && outlierHits.length > 0 && (
+      {activeTab === 'outliers' && (outlierSource === 'feed' ? feedRows.length > 0 : outlierHits.length > 0) && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-semibold text-foreground">
               {t('pages.channelDiscovery.outliersFoundCount', '{{count}} vídeos outlier').replace(
                 '{{count}}',
-                String(outlierHits.length)
+                String(outlierSource === 'feed' ? feedRows.length : outlierHits.length),
               )}
             </h2>
             <div className="text-sm text-foreground-subtle">
-              {t('pages.channelDiscovery.sortedByMultiplier', 'Ordenado por visualizações por inscrito')}
+              {outlierSource === 'feed'
+                ? t('pages.channelDiscovery.sortedByZAndMultiplier', 'Ordenado por Z-score e multiplicador (cache)')
+                : t('pages.channelDiscovery.sortedByMultiplier', 'Ordenado por visualizações por inscrito')}
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {outlierHits.map((hit) => {
+            {(outlierSource === 'feed' ? feedRows : outlierHits.map(scrapedToCardRow)).map((hit) => {
               const mult =
                 hit.outlier_ratio != null ? hit.outlier_ratio.toFixed(1) : null;
               const pill = mult
@@ -1008,9 +1173,20 @@ export function ChannelDiscovery() {
                       referrerPolicy="no-referrer"
                       className="h-full w-full object-cover"
                     />
-                    <span className="absolute bottom-2 left-2 rounded-md bg-brand px-2 py-0.5 text-xs font-semibold text-brand-foreground shadow">
-                      {pill}
-                    </span>
+                    <div className="absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-1">
+                      <span className="rounded-md bg-brand px-2 py-0.5 text-xs font-semibold text-brand-foreground shadow">
+                        {pill}
+                      </span>
+                      {hit.z_score != null && (
+                        <ZScoreBadge
+                          zScore={hit.z_score}
+                          tooltip={t(
+                            'pages.channelDiscovery.zScoreTooltip',
+                            'Desvios padrão acima da média de views deste canal no índice TubeQuant (amostra dos vídeos em cache).',
+                          )}
+                        />
+                      )}
+                    </div>
                   </a>
                   <div className="flex flex-1 flex-col gap-2 p-3">
                     <a
@@ -1057,7 +1233,7 @@ export function ChannelDiscovery() {
               );
             })}
           </div>
-          {outlierNextToken ? (
+          {outlierSource === 'live' && outlierNextToken ? (
             <div className="flex justify-center pt-2">
               <Button
                 type="button"
