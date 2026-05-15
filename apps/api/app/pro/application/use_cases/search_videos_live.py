@@ -234,6 +234,13 @@ class SearchVideosLiveUseCase:
                 items,
                 max_rows=SEARCH_LIVE_MAX_RAW_AGGREGATE,
             )
+            channel_ids = sorted(
+                {(it.channel_id or "").strip() for it in items if (it.channel_id or "").strip()}
+            )
+            if channel_ids:
+                from app.services.discovery_cache_refresh_service import DiscoveryCacheRefreshService
+
+                DiscoveryCacheRefreshService(self._db).recompute_baselines_for_channels(channel_ids)
         except Exception as exc:
             logger.warning("Discovery cache (youtube_video_discovery_cache) ignorado: %s", exc)
 

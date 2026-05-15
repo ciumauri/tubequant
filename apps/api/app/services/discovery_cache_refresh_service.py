@@ -31,6 +31,8 @@ _REFRESH_COLD_H = 48
 
 _BASELINE_TOP_VIEWS = 5
 _MIN_STDDEV = 1e-6
+# Com 2 vídeos no índice, pstdev fixa |z|≤1; teto no σ permite z>2 em cache jovem (amostra < 5).
+_SMALL_SAMPLE_STD_MEAN_RATIO = 0.18
 
 
 class DiscoveryCacheRefreshService:
@@ -131,6 +133,19 @@ class DiscoveryCacheRefreshService:
             "channels_baseline_updated": baseline_n,
             "errors": errors,
         }
+
+    def recompute_baselines_for_channels(self, channel_ids: list[str]) -> int:
+        """Recalcula baseline/Z-score para canais (sem chamar YouTube). Usado após upsert da busca live."""
+        ids = sorted({(c or "").strip() for c in channel_ids if (c or "").strip()})
+        if not ids:
+            return 0
+        errors: list[str] = []
+        n = self._recompute_baselines_and_z_scores(ids, errors)
+        if errors:
+            for msg in errors[:5]:
+                logger.warning("recompute_baselines_for_channels: %s", msg)
+        self._db.commit()
+        return n
 
     def _purge_stale(self, purge_days: int) -> int:
         cutoff = datetime.now(timezone.utc) - timedelta(days=max(1, purge_days))
@@ -248,6 +263,8 @@ class DiscoveryCacheRefreshService:
                 std_v: float | None
                 if len(vals) >= 2:
                     std_v = float(statistics.pstdev(vals))
+                    if len(vals) < _BASELINE_TOP_VIEWS and mean_v > 0:
+                        std_v = min(std_v, mean_v * _SMALL_SAMPLE_STD_MEAN_RATIO)
                 else:
                     std_v = None
 
