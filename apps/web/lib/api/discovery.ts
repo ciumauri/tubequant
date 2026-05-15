@@ -385,6 +385,16 @@ export interface DiscoveryFeedResponse {
 export async function getDiscoveryTopOutliers(params: {
   min_z_score?: number;
   days_ago?: number | null;
+  q?: string;
+  subscribers_min?: number;
+  subscribers_max?: number;
+  views_min?: number;
+  views_max?: number;
+  multiplier_min?: number;
+  multiplier_max?: number;
+  country?: string;
+  content_type?: 'all' | 'video' | 'short';
+  exclude_music?: boolean;
   limit?: number;
   offset?: number;
 }): Promise<DiscoveryFeedResponse> {
@@ -398,6 +408,27 @@ export async function getDiscoveryTopOutliers(params: {
   if (params.days_ago !== undefined && params.days_ago !== null) {
     sp.set('days_ago', String(params.days_ago));
   }
+  const q = params.q?.trim();
+  if (q) sp.set('q', q);
+  if (params.subscribers_min != null && params.subscribers_min > 0) {
+    sp.set('subscribers_min', String(params.subscribers_min));
+  }
+  if (params.subscribers_max != null && params.subscribers_max > 0) {
+    sp.set('subscribers_max', String(params.subscribers_max));
+  }
+  if (params.views_min != null && params.views_min > 0) sp.set('views_min', String(params.views_min));
+  if (params.views_max != null && params.views_max > 0) sp.set('views_max', String(params.views_max));
+  if (params.multiplier_min != null && params.multiplier_min > 0) {
+    sp.set('multiplier_min', String(params.multiplier_min));
+  }
+  if (params.multiplier_max != null && params.multiplier_max > 0) {
+    sp.set('multiplier_max', String(params.multiplier_max));
+  }
+  if (params.country?.trim()) sp.set('country', params.country.trim().toUpperCase());
+  if (params.content_type && params.content_type !== 'all') {
+    sp.set('content_type', params.content_type);
+  }
+  if (params.exclude_music === false) sp.set('exclude_music', 'false');
   if (params.limit != null && params.limit > 0) sp.set('limit', String(params.limit));
   if (params.offset != null && params.offset > 0) sp.set('offset', String(params.offset));
 

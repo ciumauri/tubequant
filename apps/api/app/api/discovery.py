@@ -63,13 +63,26 @@ class IndexedVideoContentType(str, Enum):
 
 @router.get("/top-outliers", response_model=DiscoveryFeedResponse)
 def get_discovery_top_outliers(
-    min_z_score: float = Query(2.0, ge=0, description="Mínimo Z-score; use 0 para não filtrar por Z."),
+    min_z_score: float = Query(0.0, ge=0, description="Mínimo Z-score; use 0 para não filtrar por Z."),
     days_ago: Optional[float] = Query(
         None,
         ge=0,
         le=730,
         description="Apenas vídeos com first_seen_at nas últimas N dias (ex.: 2 ≈ 48h). Omitir = sem filtro temporal.",
     ),
+    q: Optional[str] = Query(None, max_length=200, description="Substring no título (case-insensitive)."),
+    subscribers_min: Optional[int] = Query(None, ge=0),
+    subscribers_max: Optional[int] = Query(None, ge=0),
+    views_min: Optional[int] = Query(None, ge=0),
+    views_max: Optional[int] = Query(None, ge=0),
+    multiplier_min: Optional[float] = Query(None, ge=0),
+    multiplier_max: Optional[float] = Query(None, ge=0),
+    country: Optional[str] = Query(None, min_length=2, max_length=8, description="Código país (ex.: BR)."),
+    content_type: IndexedVideoContentType = Query(
+        IndexedVideoContentType.all,
+        description="Filtrar por Shorts vs vídeo longo.",
+    ),
+    exclude_music: bool = Query(True, description="Excluir categoria Música (10) e canais Topic."),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0, le=50_000, description="Paginação (skip)."),
     current_user: User = Depends(get_current_user),
@@ -77,13 +90,30 @@ def get_discovery_top_outliers(
 ):
     """
     Feed instantâneo a partir do índice ``youtube_video_discovery_cache`` (dados já processados
-    pela busca live + worker). Não chama a API do YouTube.
+    pelo sistema). Não chama a API do YouTube.
     """
+    shorts_only: bool | None
+    if content_type == IndexedVideoContentType.short:
+        shorts_only = True
+    elif content_type == IndexedVideoContentType.video:
+        shorts_only = False
+    else:
+        shorts_only = None
     return GetDiscoveryFeedUseCase(db).execute(
         min_z_score=min_z_score,
         days_ago=days_ago,
         limit=limit,
         offset=offset,
+        q=q,
+        subscribers_min=subscribers_min,
+        subscribers_max=subscribers_max,
+        views_min=views_min,
+        views_max=views_max,
+        multiplier_min=multiplier_min,
+        multiplier_max=multiplier_max,
+        country=(country or "").strip().upper() or None,
+        shorts_only=shorts_only,
+        exclude_music=exclude_music,
     )
 
 

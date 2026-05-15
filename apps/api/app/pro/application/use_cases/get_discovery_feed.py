@@ -20,10 +20,20 @@ class GetDiscoveryFeedUseCase:
     def execute(
         self,
         *,
-        min_z_score: float = 2.0,
+        min_z_score: float = 0.0,
         days_ago: float | None = None,
         limit: int = 50,
         offset: int = 0,
+        q: str | None = None,
+        subscribers_min: int | None = None,
+        subscribers_max: int | None = None,
+        views_min: int | None = None,
+        views_max: int | None = None,
+        multiplier_min: float | None = None,
+        multiplier_max: float | None = None,
+        country: str | None = None,
+        shorts_only: bool | None = None,
+        exclude_music: bool = False,
     ) -> DiscoveryFeedResponse:
         repo = YoutubeVideoDiscoveryCacheRepository(self._db)
         z_min = float(min_z_score) if min_z_score > 0 else None
@@ -32,6 +42,16 @@ class GetDiscoveryFeedUseCase:
             first_seen_within_days=days_ago,
             limit=limit,
             offset=offset,
+            title_contains=q,
+            subscribers_min=subscribers_min,
+            subscribers_max=subscribers_max,
+            views_min=views_min,
+            views_max=views_max,
+            multiplier_min=multiplier_min,
+            multiplier_max=multiplier_max,
+            country=country,
+            shorts_only=shorts_only,
+            exclude_music=exclude_music,
         )
 
         cids = list({r.channel_id for r in rows if r.channel_id})

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import func, or_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -96,6 +97,16 @@ class YoutubeVideoDiscoveryCacheRepository:
         first_seen_within_days: float | None,
         limit: int = 50,
         offset: int = 0,
+        title_contains: str | None = None,
+        subscribers_min: int | None = None,
+        subscribers_max: int | None = None,
+        views_min: int | None = None,
+        views_max: int | None = None,
+        multiplier_min: float | None = None,
+        multiplier_max: float | None = None,
+        country: str | None = None,
+        shorts_only: bool | None = None,
+        exclude_music: bool = False,
     ) -> tuple[list[YoutubeVideoDiscoveryCache], bool]:
         """
         Leitura do índice persistido (instantâneo). Ordena por Z-score e multiplicador.
@@ -112,6 +123,54 @@ class YoutubeVideoDiscoveryCacheRepository:
         if first_seen_within_days is not None and first_seen_within_days > 0:
             cutoff = datetime.now(timezone.utc) - timedelta(days=float(first_seen_within_days))
             q = q.filter(YoutubeVideoDiscoveryCache.first_seen_at >= cutoff)
+        needle = (title_contains or "").strip()
+        if needle:
+            q = q.filter(YoutubeVideoDiscoveryCache.title.ilike(f"%{needle}%"))
+        if subscribers_min is not None and subscribers_min > 0:
+            q = q.filter(
+                YoutubeVideoDiscoveryCache.subscriber_count.isnot(None),
+                YoutubeVideoDiscoveryCache.subscriber_count >= subscribers_min,
+            )
+        if subscribers_max is not None and subscribers_max > 0:
+            q = q.filter(
+                YoutubeVideoDiscoveryCache.subscriber_count.isnot(None),
+                YoutubeVideoDiscoveryCache.subscriber_count <= subscribers_max,
+            )
+        if views_min is not None and views_min > 0:
+            q = q.filter(
+                YoutubeVideoDiscoveryCache.view_count.isnot(None),
+                YoutubeVideoDiscoveryCache.view_count >= views_min,
+            )
+        if views_max is not None and views_max > 0:
+            q = q.filter(
+                YoutubeVideoDiscoveryCache.view_count.isnot(None),
+                YoutubeVideoDiscoveryCache.view_count <= views_max,
+            )
+        if multiplier_min is not None and multiplier_min > 0:
+            q = q.filter(
+                YoutubeVideoDiscoveryCache.outlier_score.isnot(None),
+                YoutubeVideoDiscoveryCache.outlier_score >= multiplier_min,
+            )
+        if multiplier_max is not None and multiplier_max > 0:
+            q = q.filter(
+                YoutubeVideoDiscoveryCache.outlier_score.isnot(None),
+                YoutubeVideoDiscoveryCache.outlier_score <= multiplier_max,
+            )
+        cc = (country or "").strip().upper()
+        if cc:
+            q = q.filter(YoutubeVideoDiscoveryCache.country == cc)
+        if shorts_only is True:
+            q = q.filter(YoutubeVideoDiscoveryCache.is_short.is_(True))
+        elif shorts_only is False:
+            q = q.filter(YoutubeVideoDiscoveryCache.is_short.is_(False))
+        if exclude_music:
+            q = q.filter(
+                or_(
+                    YoutubeVideoDiscoveryCache.category_id.is_(None),
+                    YoutubeVideoDiscoveryCache.category_id != "10",
+                ),
+                ~func.coalesce(YoutubeVideoDiscoveryCache.channel_title, "").ilike("% - topic%"),
+            )
         cap = max(1, min(int(limit), 100))
         off = max(0, min(int(offset), 50_000))
         batch = (
