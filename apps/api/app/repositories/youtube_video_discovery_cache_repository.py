@@ -185,3 +185,24 @@ class YoutubeVideoDiscoveryCacheRepository:
         )
         has_more = len(batch) > cap
         return batch[:cap], has_more
+
+    def count_index_by_country(self) -> tuple[int, dict[str, int]]:
+        """Total de linhas no índice e contagens por ``country`` (ISO quando preenchido)."""
+        tbl = YoutubeVideoDiscoveryCache
+        total_q = self._db.query(func.count()).select_from(tbl)
+        total = int(total_q.scalar() or 0)
+
+        rows = (
+            self._db.query(tbl.country, func.count(tbl.video_id))
+            .filter(tbl.country.isnot(None))
+            .filter(tbl.country != "")
+            .group_by(tbl.country)
+            .all()
+        )
+        by_country: dict[str, int] = {}
+        for country, cnt in rows:
+            cc = (country or "").strip().upper()
+            if len(cc) < 2:
+                continue
+            by_country[cc] = int(cnt)
+        return total, by_country

@@ -88,10 +88,33 @@ class RunSeedDiscoveryPopularQueriesUseCase:
             queries.append(q.strip()[:200])
 
         if not queries:
+            from app.services.discovery_job_log_service import append_discovery_job_log
+
+            append_discovery_job_log(
+                self._db,
+                job_name="seed_discovery_popular_queries",
+                level="WARNING",
+                message="Seed discovery: nenhuma query (popularidade vazia e sem extras)",
+                payload={},
+            )
             return {"ok": True, "calls": 0, "message": "nenhuma query popular ou extra configurada"}
 
         cfg_iso = (settings.discovery_cache_seed_regions or "").strip()
         isos = _parse_isos_csv(cfg_iso) if cfg_iso else list(_DEFAULT_SEED_ISOS)
+
+        from app.services.discovery_job_log_service import append_discovery_job_log
+
+        append_discovery_job_log(
+            self._db,
+            job_name="seed_discovery_popular_queries",
+            level="INFO",
+            message="Seed discovery: início",
+            payload={
+                "queries_used": len(queries),
+                "regions_used": len(isos),
+                "calls_expected": len(queries) * len(isos),
+            },
+        )
 
         lim = max(1, min(int(settings.discovery_cache_warm_limit_per_region), 50))
         warm_min = int(settings.discovery_cache_warm_min_views)
@@ -130,7 +153,7 @@ class RunSeedDiscoveryPopularQueriesUseCase:
                 if pause > 0:
                     time.sleep(pause)
 
-        return {
+        result = {
             "ok": len(errors) == 0 or videos_sum > 0,
             "queries_used": len(queries),
             "regions_used": len(isos),
@@ -138,3 +161,16 @@ class RunSeedDiscoveryPopularQueriesUseCase:
             "videos_returned_live": videos_sum,
             "errors": errors[:50],
         }
+        append_discovery_job_log(
+            self._db,
+            job_name="seed_discovery_popular_queries",
+            level="INFO",
+            message="Seed discovery: concluído",
+            payload={
+                "ok": result["ok"],
+                "videos_returned_live": videos_sum,
+                "calls": calls,
+                "errors_sample": errors[:5],
+            },
+        )
+        return result

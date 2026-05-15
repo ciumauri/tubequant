@@ -6,7 +6,7 @@ import { Search, TrendingUp, Globe, BarChart3, Users, Eye, ExternalLink, Zap } f
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { searchChannels, getRecommendations, getDiscoveryTopOutliers } from '@/lib/api/discovery';
+import { searchChannels, getRecommendations, getDiscoveryTopOutliers, getDiscoveryIndexCountryCounts } from '@/lib/api/discovery';
 import { getNiches, getSubnichesByNicheId, type NicheWithScore, type SubnicheWithScore } from '@/lib/api/starter';
 import { addChannel, analyzeChannel, listChannels } from '@/lib/api/channels';
 import { useDiscovery } from '@/contexts/DiscoveryContext';
@@ -136,6 +136,16 @@ const OUTLIER_REGION_ISO_CODES = [
   ...OUTLIER_REGION_EXTRA.filter((c) => !PRIMARY_REGION_SET.has(c)),
 ] as const;
 
+function localeTagForCounts(locale: string): string {
+  if (locale === 'pt-BR') return 'pt-BR';
+  if (locale === 'es') return 'es';
+  return 'en-US';
+}
+
+function formatIndexVideoCount(n: number, locale: string): string {
+  return new Intl.NumberFormat(localeTagForCounts(locale)).format(n);
+}
+
 /** Só dígitos (colar texto / IME não introduz letras). */
 function sanitizeDigits(raw: string, maxLen = 14): string {
   return raw.replace(/\D/g, '').slice(0, maxLen);
@@ -170,7 +180,7 @@ function recencyToDaysAgo(r: OutlierRecency): number | null {
 }
 
 export function ChannelDiscovery() {
-  useLocale();
+  const { locale } = useLocale();
   const [selectedNiche, setSelectedNiche] = useState('');
   const [minSubscribers, setMinSubscribers] = useState(10000);
   const [maxSubscribers, setMaxSubscribers] = useState(OUTLIER_FORM_DEFAULTS.maxChannelSubsStr);
@@ -191,6 +201,10 @@ export function ChannelDiscovery() {
   const [outlierContentType, setOutlierContentType] = useState<'all' | 'video' | 'short'>('all');
   const [outlierRegion, setOutlierRegion] = useState('');
   const [outlierExcludeMusic, setOutlierExcludeMusic] = useState(true);
+
+  /** Contagens no índice persistido por ISO (badges no select Região). */
+  const [indexCountryCounts, setIndexCountryCounts] = useState<Record<string, number>>({});
+  const [indexTotalVideos, setIndexTotalVideos] = useState<number | null>(null);
 
   const [feedMinZStr, setFeedMinZStr] = useState('');
   const [feedDaysStr, setFeedDaysStr] = useState('');
@@ -368,6 +382,26 @@ export function ChannelDiscovery() {
     feedMinZStr,
     feedDaysStr,
   ]);
+
+  useEffect(() => {
+    if (activeTab !== 'outliers') return;
+    let cancelled = false;
+    void getDiscoveryIndexCountryCounts()
+      .then((res) => {
+        if (cancelled) return;
+        setIndexCountryCounts(res.by_country ?? {});
+        setIndexTotalVideos(Number.isFinite(res.total_indexed) ? res.total_indexed : null);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setIndexCountryCounts({});
+          setIndexTotalVideos(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab]);
 
   const {
     state,
@@ -995,13 +1029,24 @@ export function ChannelDiscovery() {
                   value={outlierRegion}
                   onChange={(e) => setOutlierRegion(e.target.value)}
                 >
-                  {OUTLIER_REGION_ISO_CODES.map((code) => (
-                    <option key={code} value={code}>
-                      {code} - {t(`regions.${code}`, code)}
-                    </option>
-                  ))}
+                  {OUTLIER_REGION_ISO_CODES.map((code) => {
+                    const cnt = indexCountryCounts[code];
+                    const regionLabel = t(`regions.${code}`, code);
+                    const countSuffix =
+                      cnt != null && cnt > 0
+                        ? ` (${formatIndexVideoCount(cnt, locale)} ${t('pages.channelDiscovery.regionIndexedVideosLabel', 'vídeos')})`
+                        : '';
+                    return (
+                      <option key={code} value={code}>
+                        {code} - {regionLabel}
+                        {countSuffix}
+                      </option>
+                    );
+                  })}
                   <option value="">
-                    {t('pages.channelDiscovery.outliersRegionAll', 'Todos (índice completo)')}
+                    {indexTotalVideos != null && indexTotalVideos >= 0
+                      ? `${t('pages.channelDiscovery.outliersRegionAll', 'Todos (índice completo)')} (${formatIndexVideoCount(indexTotalVideos, locale)} ${t('pages.channelDiscovery.regionIndexedVideosLabel', 'vídeos')})`
+                      : t('pages.channelDiscovery.outliersRegionAll', 'Todos (índice completo)')}
                   </option>
                 </select>
               </div>

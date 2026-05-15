@@ -25,8 +25,9 @@ from app.utils.hybrid_discovery_order import (
 )
 from app.services.youtube_outlier_discovery import search_outlier_videos_youtube
 from app.services.youtube_outlier_scraper_fallback import search_outlier_videos_scraper_fallback
-from app.schemas.discovery_feed import DiscoveryFeedResponse
+from app.schemas.discovery_feed import DiscoveryFeedResponse, DiscoveryIndexCountryCountsResponse
 from app.pro.application.use_cases.get_discovery_feed import GetDiscoveryFeedUseCase
+from app.repositories.youtube_video_discovery_cache_repository import YoutubeVideoDiscoveryCacheRepository
 
 router = APIRouter(prefix="/api/discovery")
 
@@ -115,6 +116,19 @@ def get_discovery_top_outliers(
         shorts_only=shorts_only,
         exclude_music=exclude_music,
     )
+
+
+@router.get("/index-country-counts", response_model=DiscoveryIndexCountryCountsResponse)
+def get_discovery_index_country_counts(
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Contagens por país no índice ``youtube_video_discovery_cache`` (leitura SQL apenas).
+    Usado para badges no select de região do dashboard (riqueza de dados por mercado).
+    """
+    total, by_country = YoutubeVideoDiscoveryCacheRepository(db).count_index_by_country()
+    return DiscoveryIndexCountryCountsResponse(total_indexed=total, by_country=by_country)
 
 
 @router.get("/videos")

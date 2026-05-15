@@ -481,6 +481,50 @@ export async function getDiscoveryTopOutliers(params: {
   };
 }
 
+export interface DiscoveryIndexCountryCountsResponse {
+  total_indexed: number;
+  by_country: Record<string, number>;
+}
+
+/** GET /api/discovery/index-country-counts — contagens por ISO no índice persistido (badges UX). */
+export async function getDiscoveryIndexCountryCounts(): Promise<DiscoveryIndexCountryCountsResponse> {
+  const token = getStoredToken();
+  if (!token) throw new Error('Faça login para ver contagens do índice');
+
+  const response = await fetch(`${getApiBaseUrl()}/api/discovery/index-country-counts`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Cache-Control': 'no-cache',
+    },
+    cache: 'no-store',
+  });
+
+  if (!response.ok) {
+    let errorMessage = 'Erro ao carregar contagens por país';
+    try {
+      const error = await response.json();
+      errorMessage = (stringifyApiDetail(error.detail) || errorMessage).trim() || errorMessage;
+    } catch {
+      errorMessage = `Erro ${response.status}: ${response.statusText}`;
+    }
+    if (response.status === 401) {
+      throw new Error('Sessão expirada ou não autorizado. Faça login novamente.');
+    }
+    throw new Error(errorMessage);
+  }
+
+  const data = (await response.json()) as DiscoveryIndexCountryCountsResponse;
+  return {
+    total_indexed: coerceApiNumber(data.total_indexed) ?? 0,
+    by_country:
+      data.by_country && typeof data.by_country === 'object'
+        ? Object.fromEntries(
+            Object.entries(data.by_country).map(([k, v]) => [String(k).toUpperCase(), coerceApiNumber(v) ?? 0]),
+          )
+        : {},
+  };
+}
+
 /** Alguns clientes HTTP exibem números como `{ parsedValue }`; normaliza para uso na UI. */
 function coerceApiNumber(value: unknown): number | null {
   if (value == null) return null;

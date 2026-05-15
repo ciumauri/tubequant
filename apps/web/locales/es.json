@@ -1228,6 +1228,10 @@
         "title": "Módulos del menú",
         "subtitle": "Mostrar u ocultar ítems del sidebar (modo prueba o activo)"
       },
+      "admin-discovery": {
+        "title": "Discovery (monitor)",
+        "subtitle": "Volumen por país, logs del worker y disparo manual de jobs"
+      },
       "admin-config": {
         "title": "Configuración general",
         "subtitle": "Render, stock, RunPod y generadores de imágenes"
@@ -1660,6 +1664,24 @@
     "saving": "Guardando…",
     "saveSuccess": "Visibilidad de módulos guardada.",
     "saveError": "Error al guardar"
+  },
+  "adminDiscovery": {
+    "volumeTitle": "Volumen en el índice (por país)",
+    "volumeHint": "Recuento de vídeos en youtube_video_discovery_cache — útil para badges y priorización.",
+    "statsError": "Error al cargar recuentos",
+    "loadingStats": "Cargando…",
+    "totalIndexed": "Total indexados",
+    "videosShort": "vids",
+    "controlTitle": "Disparar jobs (Celery)",
+    "controlHint": "Encola tareas en la cola discovery — sin token en el navegador; requiere worker activo.",
+    "btnWarm": "Warm-up regional",
+    "btnSeed": "Seed de queries populares",
+    "btnRefresh": "Refresh métricas / purge",
+    "queueOk": "Job encolado",
+    "queueError": "Error al encolar",
+    "logTitle": "Logs del worker",
+    "logHint": "Polling cada 3s — lo más reciente abajo.",
+    "noLogs": "Sin líneas todavía."
   },
   "channelStats": {
     "loadingChannel": "Cargando canal...",

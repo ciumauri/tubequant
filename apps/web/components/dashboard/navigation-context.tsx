@@ -27,6 +27,7 @@ export type PageId =
   | 'admin-scrapers'
   | 'admin-users'
   | 'admin-modules'
+  | 'admin-discovery'
   | 'admin-config'
   | 'admin-gateways'
   | 'admin-payments'
@@ -60,6 +61,7 @@ export const PATH_TO_PAGE: Record<string, PageId> = {
   '/dashboard/admin-scrapers': 'admin-scrapers',
   '/dashboard/admin-users': 'admin-users',
   '/dashboard/admin-modules': 'admin-modules',
+  '/dashboard/admin-discovery': 'admin-discovery',
   '/dashboard/admin-config': 'admin-config',
   '/dashboard/admin-gateways': 'admin-gateways',
   '/dashboard/help': 'help',
@@ -134,6 +136,10 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   'admin-modules': {
     title: 'Módulos do menu',
     subtitle: 'Exibir ou ocultar itens do sidebar (modo teste ou ativo)',
+  },
+  'admin-discovery': {
+    title: 'Discovery (monitor)',
+    subtitle: 'Volume por país, logs do worker e disparo manual de jobs',
   },
   'admin-config': {
     title: 'Configurações gerais',

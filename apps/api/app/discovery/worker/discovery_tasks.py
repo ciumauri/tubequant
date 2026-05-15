@@ -80,14 +80,51 @@ def seed_discovery_popular_queries_task() -> dict[str, Any]:
 @celery_app.task(name="tubequant.discovery.refresh_discovery_cache")
 def refresh_discovery_cache_task() -> dict[str, Any]:
     from app.services.discovery_cache_refresh_service import DiscoveryCacheRefreshService
+    from app.services.discovery_job_log_service import append_discovery_job_log
 
-    key = (settings.youtube_api_key or "").strip()
-    if not key or len(key) < 10:
-        logger.warning("refresh_discovery_cache_task: YOUTUBE_API_KEY ausente")
-        return {"ok": False, "error": "youtube_api_key ausente"}
-
+    job_name = "refresh_discovery_cache"
     db = SessionLocal()
     try:
-        return DiscoveryCacheRefreshService(db).run(key)
+        append_discovery_job_log(
+            db,
+            job_name=job_name,
+            level="INFO",
+            message="Refresh discovery cache: início",
+            payload=None,
+        )
+        key = (settings.youtube_api_key or "").strip()
+        if not key or len(key) < 10:
+            logger.warning("refresh_discovery_cache_task: YOUTUBE_API_KEY ausente")
+            append_discovery_job_log(
+                db,
+                job_name=job_name,
+                level="WARNING",
+                message="YOUTUBE_API_KEY ausente ou inválida — refresh ignorado",
+                payload={"ok": False},
+            )
+            return {"ok": False, "error": "youtube_api_key ausente"}
+
+        result = DiscoveryCacheRefreshService(db).run(key)
+        lvl = "ERROR" if not result.get("ok") else "INFO"
+        msg = (
+            "Refresh discovery cache: falhou"
+            if not result.get("ok")
+            else "Refresh discovery cache: concluído"
+        )
+        append_discovery_job_log(db, job_name=job_name, level=lvl, message=msg, payload=result)
+        return result
+    except Exception as exc:
+        logger.exception("refresh_discovery_cache_task")
+        try:
+            append_discovery_job_log(
+                db,
+                job_name=job_name,
+                level="ERROR",
+                message="Refresh discovery cache: exceção",
+                payload={"error": str(exc)[:500]},
+            )
+        except Exception:
+            pass
+        return {"ok": False, "error": str(exc)}
     finally:
         db.close()

@@ -27,6 +27,7 @@ import {
   ScanLine,
   Wallet,
   Receipt,
+  Globe,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { PAGE_TITLES, PATH_TO_PAGE, type PageId } from './navigation-context'
@@ -58,6 +59,7 @@ const PAGE_ICONS: Record<PageId, LucideIcon> = {
   'admin-scrapers': RefreshCw,
   'admin-users': Shield,
   'admin-modules': LayoutDashboard,
+  'admin-discovery': Globe,
   'admin-config': Film,
   'admin-gateways': Wallet,
   'admin-payments': Receipt,

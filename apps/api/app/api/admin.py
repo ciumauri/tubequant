@@ -4,6 +4,7 @@ Acesso restrito a role ADMIN.
 """
 
 from datetime import datetime
+from enum import Enum
 
 from fastapi import APIRouter, Depends, File, Query, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
@@ -66,6 +67,20 @@ from app.schemas.admin_mercado_pago import (
 from app.schemas.payment_routing import AdminPaymentRoutingResponse, AdminPaymentRoutingUpdate
 from app.schemas.admin_plan_prices import AdminPlanPricesResponse, AdminPlanPricesUpdate
 from app.services.plan_pricing_service import PlanPricingService
+from app.repositories.youtube_video_discovery_cache_repository import YoutubeVideoDiscoveryCacheRepository
+from app.services.discovery_job_log_service import list_discovery_job_logs
+from app.schemas.admin_discovery_monitor import (
+    AdminDiscoveryJobLogItem,
+    AdminDiscoveryJobLogsResponse,
+    AdminDiscoveryQueueJobResponse,
+    AdminDiscoveryStatsByCountryResponse,
+)
+
+
+class AdminDiscoveryQueueableJob(str, Enum):
+    warm_discovery_cache_regions = "warm_discovery_cache_regions"
+    seed_discovery_popular_queries = "seed_discovery_popular_queries"
+    refresh_discovery_cache = "refresh_discovery_cache"
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -76,6 +91,7 @@ ADMIN_SIDEBAR_PAGE_IDS = [
     "title-bank", "channel-discovery", "channel-modeling", "channel-tracker", "content-generator",
     "music-studio", "earnings-estimator",
     "billing", "settings", "help",
+    "admin-discovery",
 ]
 
 
@@ -775,3 +791,65 @@ def patch_plan_prices(
         return PlanPricingService(db).update(data)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+
+
+@router.get(
+    "/discovery/index-country-counts",
+    response_model=AdminDiscoveryStatsByCountryResponse,
+    summary="Contagens do índice discovery por país (admin)",
+)
+def admin_discovery_index_country_counts(
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Mesmo agregado que o dashboard usa para badges de volume (somente ADMIN)."""
+    _ = current_user
+    total, by_country = YoutubeVideoDiscoveryCacheRepository(db).count_index_by_country()
+    return AdminDiscoveryStatsByCountryResponse(total_indexed=total, by_country=by_country)
+
+
+@router.get(
+    "/discovery/job-logs",
+    response_model=AdminDiscoveryJobLogsResponse,
+    summary="Últimas linhas de log dos jobs discovery (worker Celery)",
+)
+def admin_discovery_job_logs(
+    limit: int = Query(50, ge=1, le=200),
+    job_name: str | None = Query(None, max_length=64, description="Filtrar por nome do job Celery"),
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Ordem cronológica (mais antigo primeiro) para leitura tipo terminal."""
+    _ = current_user
+    rows = list_discovery_job_logs(db, limit=limit, job_name=job_name)
+    items = [AdminDiscoveryJobLogItem.model_validate(r) for r in reversed(rows)]
+    return AdminDiscoveryJobLogsResponse(items=items)
+
+
+@router.post(
+    "/discovery/jobs/{job}",
+    response_model=AdminDiscoveryQueueJobResponse,
+    summary="Enfileira job discovery no Celery",
+)
+def admin_queue_discovery_job(
+    job: AdminDiscoveryQueueableJob,
+    current_user: User = Depends(get_current_admin_user),
+):
+    """Dispara warm regional, seed de queries populares ou refresh — sem token no browser."""
+    _ = current_user
+    try:
+        from app.discovery.worker import discovery_tasks as discovery_tasks_mod
+
+        mapping = {
+            AdminDiscoveryQueueableJob.warm_discovery_cache_regions: discovery_tasks_mod.warm_discovery_cache_regions_task,
+            AdminDiscoveryQueueableJob.seed_discovery_popular_queries: discovery_tasks_mod.seed_discovery_popular_queries_task,
+            AdminDiscoveryQueueableJob.refresh_discovery_cache: discovery_tasks_mod.refresh_discovery_cache_task,
+        }
+        celery_task = mapping[job]
+        async_result = celery_task.delay()
+        return AdminDiscoveryQueueJobResponse(ok=True, queued=True, task_id=async_result.id)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Fila Celery indisponível ou erro ao enfileirar: {exc}",
+        ) from exc

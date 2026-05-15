@@ -55,6 +55,7 @@ from app.models import (  # noqa: F401 - registra modelos no Base
     YouTubeCategory, LLMProvider, UserLLMConfig, LLMUsageLog, HybridConfig,
     CPMConfig, CountryInfo, UserAudioConfig, NarrationTask, ScrapedAsset,
 )
+from app.models.discovery_job_log import DiscoveryJobLog  # noqa: F401
 
 
 @pytest.fixture

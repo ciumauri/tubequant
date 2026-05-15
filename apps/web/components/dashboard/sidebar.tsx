@@ -33,6 +33,7 @@ import {
   LayoutList,
   Wallet,
   Receipt,
+  Globe,
 } from 'lucide-react';
 import { Link } from '@/components/link';
 import { usePathname } from 'next/navigation';
@@ -93,6 +94,7 @@ const adminNavGroupBase: NavGroupBase = {
     { icon: Shield, page: 'admin-users' },
     { icon: Receipt, page: 'admin-payments' },
     { icon: LayoutList, page: 'admin-modules' },
+    { icon: Globe, page: 'admin-discovery' },
     { icon: Film, page: 'admin-config' },
     { icon: Wallet, page: 'admin-gateways' },
   ],
@@ -125,6 +127,7 @@ const PAGE_ROUTES: Record<PageId, string> = {
   'admin-users': '/dashboard/admin-users',
   'admin-payments': '/dashboard/admin-payments',
   'admin-modules': '/dashboard/admin-modules',
+  'admin-discovery': '/dashboard/admin-discovery',
   'admin-config': '/dashboard/admin-config',
   'admin-gateways': '/dashboard/admin-gateways',
   settings: '/dashboard/settings',

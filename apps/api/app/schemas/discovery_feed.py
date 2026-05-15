@@ -38,3 +38,13 @@ class DiscoveryFeedMeta(BaseModel):
 class DiscoveryFeedResponse(BaseModel):
     items: list[DiscoveryFeedItem]
     meta: DiscoveryFeedMeta
+
+
+class DiscoveryIndexCountryCountsResponse(BaseModel):
+    """Agregação rápida do índice persistido (para UX no select de região)."""
+
+    total_indexed: int = Field(..., ge=0, description="Total de vídeos na tabela youtube_video_discovery_cache")
+    by_country: dict[str, int] = Field(
+        default_factory=dict,
+        description="ISO alpha-2 (maiúsculas) → contagens só onde country está preenchido",
+    )

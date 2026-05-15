@@ -6,6 +6,7 @@ from app.models.youtube_channel_subscriber_cache import YoutubeChannelSubscriber
 from app.models.youtube_video_discovery_cache import YoutubeVideoDiscoveryCache
 from app.models.youtube_channel_discovery_baseline import YoutubeChannelDiscoveryBaseline
 from app.models.discovery_query_popularity import DiscoveryQueryPopularity
+from app.models.discovery_job_log import DiscoveryJobLog
 from app.models.niche import (
     Niche, Subniche, NicheScore, SubnicheScore,
     VideoFormat, ContentPlan, UserProgress
@@ -34,6 +35,7 @@ __all__ = [
     "YoutubeVideoDiscoveryCache",
     "YoutubeChannelDiscoveryBaseline",
     "DiscoveryQueryPopularity",
+    "DiscoveryJobLog",
     "Niche",
     "Subniche",
     "NicheScore",

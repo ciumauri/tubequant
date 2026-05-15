@@ -296,3 +296,21 @@ class TestDiscoveryTopOutliersFeed:
         mock_uc.execute.assert_called_once()
         call_kw = mock_uc.execute.call_args.kwargs
         assert call_kw.get("offset") == 20
+
+
+class TestDiscoveryIndexCountryCounts:
+    """GET /api/discovery/index-country-counts."""
+
+    @patch("app.api.discovery.YoutubeVideoDiscoveryCacheRepository")
+    def test_index_country_counts_returns_totals(self, mock_repo_class, client):
+        mock_repo = Mock()
+        mock_repo.count_index_by_country.return_value = (3284, {"US": 450, "BR": 890})
+        mock_repo_class.return_value = mock_repo
+
+        response = client.get("/api/discovery/index-country-counts")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total_indexed"] == 3284
+        assert data["by_country"]["US"] == 450
+        assert data["by_country"]["BR"] == 890
