@@ -45,10 +45,25 @@ class Settings(BaseSettings):
     discovery_cache_max_refresh_per_run: int = 200
     # Ingestão em massa (/jobs/warm-discovery-cache): CSV ISO 3166-1 alpha-2; vazio = lista interna (~90 mercados).
     discovery_cache_warm_regions: str = ""
-    discovery_cache_warm_limit_per_region: int = 48
+    discovery_cache_warm_limit_per_region: int = 50
     discovery_cache_warm_sleep_sec: float = 0.85
+    # Mínimo de views na ingestão warm/seed (0 = sem corte local). Produção típico: 5000.
+    discovery_cache_warm_min_views: int = 5000
+    # Segunda fase warm: ~15 ISOs × até N queries (default 10 = 150 buscas).
+    discovery_cache_warm_enable_niche_pass: bool = True
+    discovery_cache_warm_niche_regions: str = ""
+    discovery_cache_warm_niche_queries: str = ""
+    discovery_cache_warm_max_niches_per_job: int = 10
     # False = mais linhas por região (uploads recentes); True = apenas gate outliers na busca live.
     discovery_cache_warm_outliers_only: bool = False
+
+    # Registo de pesquisas manuais (para job seed usar termos mais buscados)
+    discovery_cache_track_search_popularity: bool = True
+    # Job Celery/manual: ingestão pelas queries populares (+ extras em PIPE)
+    discovery_cache_seed_job_enabled: bool = True
+    discovery_cache_seed_from_popularity_limit: int = 10
+    discovery_cache_seed_queries_extra: str = ""
+    discovery_cache_seed_regions: str = ""
 
     # Google OAuth 2.0 (login com Google)
     google_oauth_client_id: str = ""

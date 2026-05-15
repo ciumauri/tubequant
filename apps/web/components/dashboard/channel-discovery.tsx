@@ -77,6 +77,65 @@ const OUTLIER_FORM_DEFAULTS = {
   recency: '6months' as OutlierRecency,
 } as const;
 
+/** Mercados sugeridos primeiro (ordem UX); depois outros ISO sem duplicar. */
+const OUTLIER_REGION_PRIMARY = [
+  'BR',
+  'US',
+  'PT',
+  'GB',
+  'ES',
+  'MX',
+  'DE',
+  'FR',
+  'IT',
+  'JP',
+  'KR',
+  'IN',
+  'CA',
+  'AU',
+] as const;
+
+const OUTLIER_REGION_EXTRA = [
+  'AR',
+  'CO',
+  'CL',
+  'PE',
+  'NL',
+  'BE',
+  'PL',
+  'SE',
+  'NO',
+  'DK',
+  'FI',
+  'CH',
+  'AT',
+  'IE',
+  'ID',
+  'TH',
+  'VN',
+  'PH',
+  'MY',
+  'SG',
+  'NZ',
+  'ZA',
+  'NG',
+  'EG',
+  'AE',
+  'SA',
+  'TR',
+  'RU',
+  'UA',
+  'HK',
+  'TW',
+] as const;
+
+const PRIMARY_REGION_SET = new Set<string>(OUTLIER_REGION_PRIMARY);
+
+const OUTLIER_REGION_ISO_CODES = [
+  ...OUTLIER_REGION_PRIMARY,
+  ...OUTLIER_REGION_EXTRA.filter((c) => !PRIMARY_REGION_SET.has(c)),
+] as const;
+
 /** Só dígitos (colar texto / IME não introduz letras). */
 function sanitizeDigits(raw: string, maxLen = 14): string {
   return raw.replace(/\D/g, '').slice(0, maxLen);
@@ -936,60 +995,14 @@ export function ChannelDiscovery() {
                   value={outlierRegion}
                   onChange={(e) => setOutlierRegion(e.target.value)}
                 >
+                  {OUTLIER_REGION_ISO_CODES.map((code) => (
+                    <option key={code} value={code}>
+                      {code} - {t(`regions.${code}`, code)}
+                    </option>
+                  ))}
                   <option value="">
                     {t('pages.channelDiscovery.outliersRegionAll', 'Todos (índice completo)')}
                   </option>
-                  {[
-                    'BR',
-                    'US',
-                    'CA',
-                    'MX',
-                    'AR',
-                    'CO',
-                    'CL',
-                    'PE',
-                    'PT',
-                    'GB',
-                    'ES',
-                    'DE',
-                    'FR',
-                    'IT',
-                    'NL',
-                    'BE',
-                    'PL',
-                    'SE',
-                    'NO',
-                    'DK',
-                    'FI',
-                    'CH',
-                    'AT',
-                    'IE',
-                    'JP',
-                    'KR',
-                    'IN',
-                    'ID',
-                    'TH',
-                    'VN',
-                    'PH',
-                    'MY',
-                    'SG',
-                    'AU',
-                    'NZ',
-                    'ZA',
-                    'NG',
-                    'EG',
-                    'AE',
-                    'SA',
-                    'TR',
-                    'RU',
-                    'UA',
-                    'HK',
-                    'TW',
-                  ].map((code) => (
-                    <option key={code} value={code}>
-                      {code}
-                    </option>
-                  ))}
                 </select>
               </div>
             </div>

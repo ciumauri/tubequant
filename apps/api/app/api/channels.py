@@ -41,6 +41,7 @@ from app.pro.application.use_cases import (
     CompareChannelsUseCase,
     RunUpdateAllSnapshotsUseCase,
     RunRefreshDiscoveryCacheUseCase,
+    RunSeedDiscoveryPopularQueriesUseCase,
     RunWarmDiscoveryCacheRegionsUseCase,
 )
 from app.core.database import get_db
@@ -161,9 +162,18 @@ def warm_discovery_cache_job(
     db: Session = Depends(get_db),
 ):
     """
-    Varredura recente do YouTube por dezenas de regiões ISO (CSV em ``DISCOVERY_CACHE_WARM_REGIONS``;
-    vazio = lista interna). Persiste em ``youtube_video_discovery_cache`` como a busca live manual.
-    Consumo de rede/quota semelhante a muitas pesquisas seguidas — use agendamento com cuidado.
+    Ingestão agressiva do ``youtube_video_discovery_cache``.
+
+    - **Fase recente:** uma varredura ``recent_scan`` por cada ISO (CSV em
+      ``DISCOVERY_CACHE_WARM_REGIONS``; vazio = ~90 mercados internos).
+    - **Fase nicho (ligada por defeito):** 15 ISOs prioritários × até 10 termos
+      (default **150** buscas). Desligar: ``DISCOVERY_CACHE_WARM_ENABLE_NICHE_PASS=false``.
+      Queries: ``DISCOVERY_CACHE_WARM_NICHE_QUERIES`` (separador ``;``) ou lista interna.
+
+    **Filtro de views:** ``DISCOVERY_CACHE_WARM_MIN_VIEWS`` (default **5000**; ``0`` = sem corte).
+
+    Equivalente técnico a muitas buscas live — correr já com ``POST`` (não esperar só o cron).
+    Ver também ``/jobs/seed-discovery-popular-queries`` (métricas de uso na migração ``059_discovery_pop``).
 
     Protegido por ``JOBS_TOKEN``.
     """
@@ -173,6 +183,29 @@ def warm_discovery_cache_job(
             detail="Token inválido",
         )
     use_case = RunWarmDiscoveryCacheRegionsUseCase(db)
+    return use_case.execute()
+
+
+@router.post("/jobs/seed-discovery-popular-queries", status_code=status.HTTP_200_OK)
+def seed_discovery_popular_queries_job(
+    x_jobs_token: str = Header(..., alias="X-Jobs-Token"),
+    db: Session = Depends(get_db),
+):
+    """
+    Ingestão usando as queries mais repetidas em ``GET /api/dashboard/search-videos-live``
+    (tabela ``discovery_query_popularity``, migração ``059_discovery_pop``),
+    mais ``DISCOVERY_CACHE_SEED_QUERIES_EXTRA`` (termos extra separados por ``|``).
+    Por cada par ``(termo × região ISO prioritária)`` usa a mesma pipeline que a busca manual.
+    ``DISCOVERY_CACHE_SEED_REGIONS`` (CSV) sobrescreve as 15 regiões internas; vazio = default.
+
+    Protegido por ``JOBS_TOKEN``. Desligar agendamento: ``DISCOVERY_CACHE_SEED_JOB_ENABLED=false``.
+    """
+    if not settings.jobs_token or settings.jobs_token != x_jobs_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token inválido",
+        )
+    use_case = RunSeedDiscoveryPopularQueriesUseCase(db)
     return use_case.execute()
 
 

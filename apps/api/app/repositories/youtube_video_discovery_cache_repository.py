@@ -20,7 +20,7 @@ class YoutubeVideoDiscoveryCacheRepository:
         self,
         items: list[ScrapedVideoItem],
         *,
-        max_rows: int = 240,
+        max_rows: int = 500,
     ) -> None:
         """
         Persiste vídeos já enriquecidos (incl. subscriber_count NULL).

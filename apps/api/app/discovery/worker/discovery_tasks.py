@@ -43,6 +43,11 @@ celery_app.conf.beat_schedule = {
         "task": "tubequant.discovery.warm_discovery_cache_regions",
         "schedule": crontab(minute=12, hour=5, day_of_week="sun"),
     },
+    # Ingestão a partir das buscas mais comuns nos utilizadores (~12 em 12h, desfasado da purga/refresco).
+    "discovery-seed-popular-12h": {
+        "task": "tubequant.discovery.seed_discovery_popular_queries",
+        "schedule": crontab(minute=42, hour="*/12"),
+    },
 }
 
 
@@ -55,6 +60,19 @@ def warm_discovery_cache_regions_task() -> dict[str, Any]:
     db = SessionLocal()
     try:
         return RunWarmDiscoveryCacheRegionsUseCase(db).execute()
+    finally:
+        db.close()
+
+
+@celery_app.task(name="tubequant.discovery.seed_discovery_popular_queries")
+def seed_discovery_popular_queries_task() -> dict[str, Any]:
+    from app.pro.application.use_cases.run_seed_discovery_popular_queries import (
+        RunSeedDiscoveryPopularQueriesUseCase,
+    )
+
+    db = SessionLocal()
+    try:
+        return RunSeedDiscoveryPopularQueriesUseCase(db).execute()
     finally:
         db.close()
 

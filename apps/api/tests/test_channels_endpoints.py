@@ -328,6 +328,28 @@ class TestAdditionalChannelEndpoints:
         assert response.json()["ok"] is True
 
     @patch('app.api.channels.settings')
+    @patch('app.api.channels.RunSeedDiscoveryPopularQueriesUseCase')
+    def test_seed_discovery_popular_queries_job_success(self, mock_uc_class, mock_settings, client):
+        mock_settings.jobs_token = "test_token"
+        mock_uc = Mock()
+        mock_uc.execute.return_value = {
+            "ok": True,
+            "queries_used": 5,
+            "calls": 75,
+            "videos_returned_live": 200,
+            "errors": [],
+        }
+        mock_uc_class.return_value = mock_uc
+
+        response = client.post(
+            "/api/channels/jobs/seed-discovery-popular-queries",
+            headers={"X-Jobs-Token": "test_token"},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["ok"] is True
+
+    @patch('app.api.channels.settings')
     def test_refresh_discovery_cache_job_unauthorized(self, mock_settings, client):
         """Testa job discovery sem token válido."""
         mock_settings.jobs_token = "test_token"

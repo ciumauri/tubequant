@@ -38,7 +38,9 @@ RECENT_GLOBAL_SCAN_QUERY_SEED = "a"
 # Máximo de entradas brutas agregadas num único pedido antes de UMA passagem de
 # enriquecimento (scraping de inscritos). Chamar o pipeline completo a cada
 # página de continuação re-scrapeava todos os vídeos acumulados → latência O(n²).
-SEARCH_LIVE_MAX_RAW_AGGREGATE = 240
+SEARCH_LIVE_MAX_RAW_AGGREGATE = 500
+# recent_scan: primeira página + N continuações (~50 resultados/página na Data API / scrape).
+SEARCH_LIVE_RECENT_SCAN_MAX_EXTRA_PAGES = 9
 # Entre pedidos de continuação na mesma chamada HTTP (evita 1s × N páginas).
 SEARCH_LIVE_CONTINUATION_DELAY_SEC = 0.4
 # TTL do cache persistente de inscritos (tabela youtube_channel_subscriber_cache).
@@ -272,6 +274,7 @@ class SearchVideosLiveUseCase:
 
         ``recent_scan``: termo genérico + ordenação por data (sem palavra-chave).
         """
+        # YouTube search.list / scrape: no máx. 50 IDs por página; agregamos várias páginas com recent_scan.
         limit = min(limit, 50)
         favorited_ids = self._get_favorited_ids(launch_id, user_id)
         has_strict_post_filters = bool(
@@ -360,20 +363,31 @@ class SearchVideosLiveUseCase:
             all_raw = list(raw)
             cont_token = next_token
             extra_pages = 0
-            max_extra = 6
+            max_extra = (
+                SEARCH_LIVE_RECENT_SCAN_MAX_EXTRA_PAGES if recent_scan else 6
+            )
             need_oversample = has_strict_post_filters
-            while has_filters and cont_token and extra_pages < max_extra:
+            while (
+                (has_filters or recent_scan)
+                and cont_token
+                and extra_pages < max_extra
+            ):
                 if len(all_raw) >= SEARCH_LIVE_MAX_RAW_AGGREGATE:
                     break
-                if not need_oversample and self._basic_filtered_raw_count(
-                    all_raw,
-                    display_query,
-                    effective_country,
-                    favorited_ids,
-                    search_type,
-                    min_views,
-                    max_views,
-                ) >= limit:
+                if (
+                    not need_oversample
+                    and not recent_scan
+                    and self._basic_filtered_raw_count(
+                        all_raw,
+                        display_query,
+                        effective_country,
+                        favorited_ids,
+                        search_type,
+                        min_views,
+                        max_views,
+                    )
+                    >= limit
+                ):
                     break
                 time.sleep(SEARCH_LIVE_CONTINUATION_DELAY_SEC)
                 more, cont_token = scrape_youtube_search_continuation(
@@ -441,7 +455,8 @@ class SearchVideosLiveUseCase:
                     next_pt: Optional[str] = None
                     page_token: Optional[str] = None
                     need_oversample = has_strict_post_filters
-                    for _ in range(7):
+                    max_pages = 10 if recent_scan else 7
+                    for _ in range(max_pages):
                         raw, next_pt = search_videos_live_data_api_page(
                             api_key,
                             qstrip,
@@ -452,19 +467,26 @@ class SearchVideosLiveUseCase:
                             date_range=date_range,
                         )
                         all_raw.extend(raw)
-                        if not has_filters or not next_pt:
+                        if not next_pt:
+                            break
+                        if not recent_scan and not has_filters:
                             break
                         if len(all_raw) >= SEARCH_LIVE_MAX_RAW_AGGREGATE:
                             break
-                        if not need_oversample and self._basic_filtered_raw_count(
-                            all_raw,
-                            display_query,
-                            effective_country,
-                            favorited_ids,
-                            search_type,
-                            min_views,
-                            max_views,
-                        ) >= limit:
+                        if (
+                            not need_oversample
+                            and not recent_scan
+                            and self._basic_filtered_raw_count(
+                                all_raw,
+                                display_query,
+                                effective_country,
+                                favorited_ids,
+                                search_type,
+                                min_views,
+                                max_views,
+                            )
+                            >= limit
+                        ):
                             break
                         page_token = next_pt
                         time.sleep(0.05)
@@ -497,20 +519,31 @@ class SearchVideosLiveUseCase:
                 all_raw = list(raw)
                 cont_token = next_token
                 extra_pages = 0
-                max_extra = 6
+                max_extra = (
+                    SEARCH_LIVE_RECENT_SCAN_MAX_EXTRA_PAGES if recent_scan else 6
+                )
                 need_oversample = has_strict_post_filters
-                while has_filters and cont_token and extra_pages < max_extra:
+                while (
+                    (has_filters or recent_scan)
+                    and cont_token
+                    and extra_pages < max_extra
+                ):
                     if len(all_raw) >= SEARCH_LIVE_MAX_RAW_AGGREGATE:
                         break
-                    if not need_oversample and self._basic_filtered_raw_count(
-                        all_raw,
-                        display_query,
-                        effective_country,
-                        favorited_ids,
-                        search_type,
-                        min_views,
-                        max_views,
-                    ) >= limit:
+                    if (
+                        not need_oversample
+                        and not recent_scan
+                        and self._basic_filtered_raw_count(
+                            all_raw,
+                            display_query,
+                            effective_country,
+                            favorited_ids,
+                            search_type,
+                            min_views,
+                            max_views,
+                        )
+                        >= limit
+                    ):
                         break
                     time.sleep(SEARCH_LIVE_CONTINUATION_DELAY_SEC)
                     more, cont_token = scrape_youtube_search_continuation(

@@ -1,4 +1,4 @@
-"""Job: ingestão em massa do índice global (varredura recente por região ISO do YouTube)."""
+"""Job: ingestão em massa do índice global (varredura recente por região ISO + pass «nicho» 15×10)."""
 
 from __future__ import annotations
 
@@ -23,6 +23,38 @@ _FALLBACK_ISO_REGIONS = (
     "EG,MA,DZ,TN,LY,NG,KE,GH,ZA,UG,ZM,ZW,RW,ET,SN,CI,CM,MU,TR,RE"
 )
 
+# 15 regiões × 10 queries = 150 buscas (alto volume) quando o pass está ligado.
+_DEFAULT_NICHE_PASS_ISOS = (
+    "US",
+    "DE",
+    "FR",
+    "GB",
+    "BR",
+    "JP",
+    "KR",
+    "IN",
+    "CA",
+    "AU",
+    "MX",
+    "ES",
+    "IT",
+    "NL",
+    "PT",
+)
+
+_DEFAULT_WARM_NICHE_QUERIES: tuple[str, ...] = (
+    "gaming",
+    "investing",
+    "fitness workout",
+    "tech review",
+    "travel vlog",
+    "cooking",
+    "ai news",
+    "comedy",
+    "stock market",
+    "motivation",
+)
+
 
 def _parse_regions_csv(raw: str) -> list[str]:
     seen: set[str] = set()
@@ -38,11 +70,37 @@ def _parse_regions_csv(raw: str) -> list[str]:
     return out
 
 
+def _parse_niche_queries_csv(raw: str) -> list[str]:
+    """Separador `;` no .env (vírgulas dentro do termo são permitidas)."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for part in (raw or "").split(";"):
+        q = part.strip()
+        if len(q) < 2:
+            continue
+        key = q.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(q[:200])
+    return out
+
+
+def _niche_queries_effective() -> list[str]:
+    cfg = (settings.discovery_cache_warm_niche_queries or "").strip()
+    parsed = _parse_niche_queries_csv(cfg) if cfg else list(_DEFAULT_WARM_NICHE_QUERIES)
+    cap = max(1, min(int(settings.discovery_cache_warm_max_niches_per_job), 50))
+    return parsed[:cap]
+
+
 class RunWarmDiscoveryCacheRegionsUseCase:
     """
-    Para cada região: ``SearchVideosLiveUseCase`` com ``recent_scan=True`` (seed “a” ampla),
-    sem utilizador (fonte típica yt-dlp/playwright + chave opcional se configurada noutro fluxo).
-    Preenche ``youtube_video_discovery_cache`` até ``max_rows`` por região (herdado do aggregate).
+    Fase recente: todas as ISOs em ``DISCOVERY_CACHE_WARM_REGIONS`` ou fallback (~90 mercados).
+
+    Fase opcional «nicho» (liga por defeito): **15 mercados prioritários × N queries**
+    (~150 chamadas quando N=10) para encher índice além da varredura ``recent_scan``.
+
+    Correr já: ``POST /api/channels/jobs/warm-discovery-cache`` (não espere só o cron semanal).
     """
 
     def __init__(self, db: Session):
@@ -62,6 +120,8 @@ class RunWarmDiscoveryCacheRegionsUseCase:
         lim = int(limit_per_region if limit_per_region is not None else settings.discovery_cache_warm_limit_per_region)
         lim = max(1, min(lim, 50))
         pause = float(sleep_sec if sleep_sec is not None else settings.discovery_cache_warm_sleep_sec)
+        warm_min = int(settings.discovery_cache_warm_min_views)
+        min_views = warm_min if warm_min > 0 else None
         outlier_gate = (
             settings.discovery_cache_warm_outliers_only if outliers_only is None else outliers_only
         )
@@ -72,7 +132,11 @@ class RunWarmDiscoveryCacheRegionsUseCase:
         uc = SearchVideosLiveUseCase(self._db)
         errors: list[str] = []
         total_videos_seen = 0
+        recent_calls = 0
+        niche_calls = 0
+
         for iso in regs:
+            recent_calls += 1
             try:
                 res = uc.execute(
                     query="",
@@ -82,7 +146,7 @@ class RunWarmDiscoveryCacheRegionsUseCase:
                     user_id=None,
                     continuation=None,
                     search_type=None,
-                    min_views=None,
+                    min_views=min_views,
                     max_views=None,
                     date_range=None,
                     sort_by="outlier",
@@ -93,18 +157,60 @@ class RunWarmDiscoveryCacheRegionsUseCase:
                 )
                 n = len(res.videos) if res.videos else 0
                 total_videos_seen += n
-                logger.info("warm_discovery_cache_region: %s -> %d vídeos", iso, n)
+                logger.info("warm_discovery_cache_region recent: %s -> %d vídeos", iso, n)
             except Exception as exc:  # noqa: BLE001
-                msg = f"{iso}: {exc}"
+                msg = f"{iso} recent: {exc}"
                 logger.warning("warm_discovery_cache_region failed: %s", msg)
                 errors.append(msg)
             if pause > 0:
                 time.sleep(pause)
 
+        niche_queries: list[str] = []
+        niche_isos: list[str] = []
+        if settings.discovery_cache_warm_enable_niche_pass:
+            niche_cfg = (settings.discovery_cache_warm_niche_regions or "").strip()
+            niche_isos = _parse_regions_csv(niche_cfg) if niche_cfg else list(_DEFAULT_NICHE_PASS_ISOS)
+            niche_queries = _niche_queries_effective()
+            for iso in niche_isos:
+                for nq in niche_queries:
+                    niche_calls += 1
+                    try:
+                        res = uc.execute(
+                            query=nq,
+                            country=iso,
+                            limit=lim,
+                            launch_id=None,
+                            user_id=None,
+                            continuation=None,
+                            search_type=None,
+                            min_views=min_views,
+                            max_views=None,
+                            date_range=None,
+                            sort_by="outlier",
+                            channel_size=None,
+                            outliers_only=outlier_gate,
+                            recent_scan=False,
+                            exclude_music=False,
+                        )
+                        n = len(res.videos) if res.videos else 0
+                        total_videos_seen += n
+                        logger.info("warm_discovery_cache niche: %s q=%r -> %d", iso, nq[:40], n)
+                    except Exception as exc:  # noqa: BLE001
+                        msg = f"{iso} niche {nq[:24]}: {exc}"
+                        logger.warning("warm_discovery_cache_region niche failed: %s", msg)
+                        errors.append(msg)
+                    if pause > 0:
+                        time.sleep(pause)
+
         return {
             "ok": len(errors) == 0 or total_videos_seen > 0,
             "regions_attempted": len(regs),
+            "recent_scan_calls": recent_calls,
+            "niche_pass_calls": niche_calls,
+            "niche_pass_regions": len(niche_isos),
+            "niche_pass_queries": len(niche_queries),
             "videos_returned_live": total_videos_seen,
             "errors": errors[:50],
             "outliers_only": outlier_gate,
+            "min_views_applied": warm_min if warm_min > 0 else None,
         }

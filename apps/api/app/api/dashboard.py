@@ -25,6 +25,7 @@ from app.pro.application.use_cases import (
     GetScrapedNichesUseCase,
     GetScrapedSubnichesUseCase,
 )
+from app.core.config import settings
 from app.core.database import get_db
 from app.utils.youtube_api import get_user_youtube_api_key
 
@@ -148,7 +149,7 @@ def search_videos_live(
         effective_query = translate_text_for_user(db, str(current_user.id), effective_query, "en-US")
 
     use_case = SearchVideosLiveUseCase(db)
-    return use_case.execute(
+    result = use_case.execute(
         query=effective_query,
         country=effective_country,
         limit=min(limit, 50),
@@ -169,6 +170,13 @@ def search_videos_live(
         multiplier_min=multiplier_min,
         multiplier_max=multiplier_max,
     )
+    if settings.discovery_cache_track_search_popularity and effective_query and not recent_scan:
+        from app.repositories.discovery_query_popularity_repository import (
+            DiscoveryQueryPopularityRepository,
+        )
+
+        DiscoveryQueryPopularityRepository(db).record_use(effective_query)
+    return result
 
 
 @router.get("/trending-seeds", response_model=TrendingSeedsResponse)
