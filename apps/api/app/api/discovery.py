@@ -71,6 +71,7 @@ def get_discovery_top_outliers(
         description="Apenas vídeos com first_seen_at nas últimas N dias (ex.: 2 ≈ 48h). Omitir = sem filtro temporal.",
     ),
     limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=50_000, description="Paginação (skip)."),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -78,7 +79,12 @@ def get_discovery_top_outliers(
     Feed instantâneo a partir do índice ``youtube_video_discovery_cache`` (dados já processados
     pela busca live + worker). Não chama a API do YouTube.
     """
-    return GetDiscoveryFeedUseCase(db).execute(min_z_score=min_z_score, days_ago=days_ago, limit=limit)
+    return GetDiscoveryFeedUseCase(db).execute(
+        min_z_score=min_z_score,
+        days_ago=days_ago,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/videos")

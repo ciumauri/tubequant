@@ -10,6 +10,12 @@ class DiscoveryFeedVideoStats(BaseModel):
     is_explosive: bool = Field(False, description="Z-score acima do limiar de anomalia forte")
 
 
+class DiscoveryFeedChannelBaseline(BaseModel):
+    mean_view_count: float
+    std_view_count: float | None = None
+    sample_n: int
+
+
 class DiscoveryFeedItem(BaseModel):
     video_id: str
     title: str | None = None
@@ -17,12 +23,16 @@ class DiscoveryFeedItem(BaseModel):
     channel_id: str | None = None
     channel: str | None = None
     stats: DiscoveryFeedVideoStats
+    channel_baseline: DiscoveryFeedChannelBaseline | None = None
 
 
 class DiscoveryFeedMeta(BaseModel):
     min_z_score: float
     days_ago: float | None = None
     count: int
+    offset: int = 0
+    limit: int = 50
+    has_more: bool = False
 
 
 class DiscoveryFeedResponse(BaseModel):

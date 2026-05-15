@@ -264,16 +264,35 @@ class TestDiscoveryTopOutliersFeed:
                         "performance_multiplier": 12.0,
                         "is_explosive": False,
                     },
+                    "channel_baseline": {
+                        "mean_view_count": 5000.0,
+                        "std_view_count": 1200.0,
+                        "sample_n": 5,
+                    },
                 }
             ],
-            "meta": {"min_z_score": 2.0, "days_ago": 2.0, "count": 1},
+            "meta": {
+                "min_z_score": 2.0,
+                "days_ago": 2.0,
+                "count": 1,
+                "offset": 0,
+                "limit": 10,
+                "has_more": False,
+            },
         }
         mock_uc_class.return_value = mock_uc
 
-        response = client.get("/api/discovery/top-outliers?min_z_score=2&days_ago=2&limit=10")
+        response = client.get("/api/discovery/top-outliers?min_z_score=2&days_ago=2&limit=10&offset=20")
 
         assert response.status_code == 200
         data = response.json()
         assert data["meta"]["count"] == 1
+        assert data["meta"]["offset"] == 0
+        assert data["meta"]["limit"] == 10
+        assert data["meta"]["has_more"] is False
         assert data["items"][0]["video_id"] == "abc123"
         assert data["items"][0]["stats"]["z_score"] == 2.5
+        assert data["items"][0]["channel_baseline"]["sample_n"] == 5
+        mock_uc.execute.assert_called_once()
+        call_kw = mock_uc.execute.call_args.kwargs
+        assert call_kw.get("offset") == 20

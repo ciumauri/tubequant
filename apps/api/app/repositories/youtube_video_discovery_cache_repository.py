@@ -95,11 +95,13 @@ class YoutubeVideoDiscoveryCacheRepository:
         min_z_score: float | None,
         first_seen_within_days: float | None,
         limit: int = 50,
-    ) -> list[YoutubeVideoDiscoveryCache]:
+        offset: int = 0,
+    ) -> tuple[list[YoutubeVideoDiscoveryCache], bool]:
         """
         Leitura do índice persistido (instantâneo). Ordena por Z-score e multiplicador.
         ``min_z_score`` None ou <=0: não filtra por Z.
         ``first_seen_within_days``: ``first_seen_at`` >= agora − N dias.
+        Retorna (linhas, has_more) usando janela limit+1.
         """
         q = self._db.query(YoutubeVideoDiscoveryCache)
         if min_z_score is not None and min_z_score > 0:
@@ -111,12 +113,16 @@ class YoutubeVideoDiscoveryCacheRepository:
             cutoff = datetime.now(timezone.utc) - timedelta(days=float(first_seen_within_days))
             q = q.filter(YoutubeVideoDiscoveryCache.first_seen_at >= cutoff)
         cap = max(1, min(int(limit), 100))
-        return (
+        off = max(0, min(int(offset), 50_000))
+        batch = (
             q.order_by(
                 YoutubeVideoDiscoveryCache.outlier_z_score.desc().nulls_last(),
                 YoutubeVideoDiscoveryCache.outlier_score.desc().nulls_last(),
                 YoutubeVideoDiscoveryCache.updated_at.desc(),
             )
-            .limit(cap)
+            .offset(off)
+            .limit(cap + 1)
             .all()
         )
+        has_more = len(batch) > cap
+        return batch[:cap], has_more

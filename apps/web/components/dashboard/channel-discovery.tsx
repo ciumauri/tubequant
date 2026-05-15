@@ -53,6 +53,10 @@ type OutlierFeedCardRow = {
   outlier_ratio: number | null;
   channel_sub_count: number | null;
   z_score: number | null;
+  /** Baseline do canal no índice (só modo feed persistido). */
+  baseline_mean_views: number | null;
+  baseline_std_views: number | null;
+  baseline_sample_n: number | null;
 };
 
 function scrapedToCardRow(hit: ScrapedVideoItem): OutlierFeedCardRow {
@@ -66,6 +70,9 @@ function scrapedToCardRow(hit: ScrapedVideoItem): OutlierFeedCardRow {
     outlier_ratio: hit.outlier_ratio ?? null,
     channel_sub_count: hit.channel_sub_count ?? null,
     z_score: null,
+    baseline_mean_views: null,
+    baseline_std_views: null,
+    baseline_sample_n: null,
   };
 }
 
@@ -152,6 +159,8 @@ export function ChannelDiscovery() {
   const [feedMinZStr, setFeedMinZStr] = useState('2');
   const [feedDaysStr, setFeedDaysStr] = useState('2');
   const [feedRows, setFeedRows] = useState<OutlierFeedCardRow[]>([]);
+  const [feedHasMore, setFeedHasMore] = useState(false);
+  const feedNextOffsetRef = useRef(0);
 
   const outlierFiltersRef = useRef({
     minSubs: OUTLIER_FORM_DEFAULTS.minChannelSubs,
@@ -271,22 +280,28 @@ export function ChannelDiscovery() {
     }
   }, [buildOutlierLiveRequest, outlierNextToken, outlierLoadingMore, outlierLoading, t]);
 
-  const loadDiscoveryFeed = useCallback(async () => {
-    setOutlierLoading(true);
-    setOutlierError(null);
-    setOutlierNextToken(null);
-    try {
-      const minZ = feedMinZStr.trim() === '' ? 0 : Number.parseFloat(feedMinZStr.replace(',', '.'));
-      const minZScore = Number.isFinite(minZ) ? minZ : 2;
-      const dRaw = feedDaysStr.trim();
-      const daysAgo = dRaw === '' ? null : Number.parseFloat(dRaw.replace(',', '.'));
-      const res = await getDiscoveryTopOutliers({
-        min_z_score: minZScore,
-        days_ago: daysAgo !== null && Number.isFinite(daysAgo) && daysAgo > 0 ? daysAgo : null,
-        limit: 50,
-      });
-      setFeedRows(
-        res.items.map((it) => ({
+  const loadDiscoveryFeed = useCallback(
+    async (append: boolean = false) => {
+      if (append) {
+        setOutlierLoadingMore(true);
+      } else {
+        setOutlierLoading(true);
+        setOutlierNextToken(null);
+      }
+      setOutlierError(null);
+      try {
+        const minZ = feedMinZStr.trim() === '' ? 0 : Number.parseFloat(feedMinZStr.replace(',', '.'));
+        const minZScore = Number.isFinite(minZ) ? minZ : 2;
+        const dRaw = feedDaysStr.trim();
+        const daysAgo = dRaw === '' ? null : Number.parseFloat(dRaw.replace(',', '.'));
+        const offset = append ? feedNextOffsetRef.current : 0;
+        const res = await getDiscoveryTopOutliers({
+          min_z_score: minZScore,
+          days_ago: daysAgo !== null && Number.isFinite(daysAgo) && daysAgo > 0 ? daysAgo : null,
+          limit: 50,
+          offset,
+        });
+        const rows: OutlierFeedCardRow[] = res.items.map((it) => ({
           video_id: it.video_id,
           title: it.title,
           thumbnail_url: it.thumbnail,
@@ -296,23 +311,51 @@ export function ChannelDiscovery() {
           outlier_ratio: it.stats.performance_multiplier,
           channel_sub_count: null,
           z_score: it.stats.z_score,
-        })),
-      );
-      setOutlierHits([]);
-    } catch (e) {
-      const raw = (e instanceof Error ? e.message : String(e ?? '')).trim();
-      setOutlierError(
-        raw ||
-          t(
-            'pages.channelDiscovery.feedLoadUnavailable',
-            'Não foi possível carregar o feed em cache. Tenta mais tarde.',
-          ),
-      );
-      setFeedRows([]);
-    } finally {
-      setOutlierLoading(false);
-    }
-  }, [feedMinZStr, feedDaysStr, t]);
+          baseline_mean_views: it.channel_baseline?.mean_view_count ?? null,
+          baseline_std_views: it.channel_baseline?.std_view_count ?? null,
+          baseline_sample_n: it.channel_baseline?.sample_n ?? null,
+        }));
+        if (append) {
+          setFeedRows((prev) => {
+            const seen = new Set(prev.map((r) => r.video_id));
+            const add = rows.filter((r) => !seen.has(r.video_id));
+            return [...prev, ...add];
+          });
+        } else {
+          setFeedRows(rows);
+        }
+        feedNextOffsetRef.current = (res.meta.offset ?? 0) + res.meta.count;
+        setFeedHasMore(Boolean(res.meta.has_more));
+        setOutlierHits([]);
+      } catch (e) {
+        const raw = (e instanceof Error ? e.message : String(e ?? '')).trim();
+        setOutlierError(
+          raw ||
+            t(
+              'pages.channelDiscovery.feedLoadUnavailable',
+              'Não foi possível carregar o feed em cache. Tenta mais tarde.',
+            ),
+        );
+        if (!append) {
+          setFeedRows([]);
+          setFeedHasMore(false);
+          feedNextOffsetRef.current = 0;
+        }
+      } finally {
+        if (append) {
+          setOutlierLoadingMore(false);
+        } else {
+          setOutlierLoading(false);
+        }
+      }
+    },
+    [feedMinZStr, feedDaysStr, t],
+  );
+
+  const loadMoreDiscoveryFeed = useCallback(async () => {
+    if (!feedHasMore || outlierLoadingMore || outlierLoading) return;
+    await loadDiscoveryFeed(true);
+  }, [feedHasMore, outlierLoadingMore, outlierLoading, loadDiscoveryFeed]);
 
   useEffect(() => {
     if (activeTab !== 'outliers' || outlierSource !== 'live') return;
@@ -1020,7 +1063,11 @@ export function ChannelDiscovery() {
                     {t('pages.channelDiscovery.feedDaysHint', 'Vazio = sem limite temporal')}
                   </p>
                 </div>
-                <Button type="button" onClick={() => void loadDiscoveryFeed()} disabled={outlierLoading}>
+                <Button
+                  type="button"
+                  onClick={() => void loadDiscoveryFeed(false)}
+                  disabled={outlierLoading || outlierLoadingMore}
+                >
                   {outlierLoading ? (
                     <span className="inline-flex items-center gap-2">
                       <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -1217,6 +1264,21 @@ export function ChannelDiscovery() {
                         · {formatNumber(viewsNum)} {t('pages.channelDiscovery.outliersViews', 'views')}
                       </span>
                     </div>
+                    {outlierSource === 'feed' &&
+                      hit.baseline_sample_n != null &&
+                      hit.baseline_mean_views != null && (
+                        <p className="text-xs leading-snug text-muted-foreground">
+                          {t(
+                            'pages.channelDiscovery.feedChannelBaseline',
+                            'Média de views no índice (canal): {{mean}} · n={{n}}',
+                          )
+                            .replace('{{mean}}', formatNumber(Math.round(hit.baseline_mean_views)))
+                            .replace('{{n}}', String(hit.baseline_sample_n))}
+                          {hit.baseline_std_views != null && hit.baseline_std_views > 0
+                            ? ` · σ≈${formatNumber(Math.round(hit.baseline_std_views))}`
+                            : ''}
+                        </p>
+                      )}
                     <div className="flex gap-2 pt-1">
                       <a
                         href={`${YOUTUBE_WATCH}${hit.video_id}`}
@@ -1233,12 +1295,16 @@ export function ChannelDiscovery() {
               );
             })}
           </div>
-          {outlierSource === 'live' && outlierNextToken ? (
+          {(outlierSource === 'live' && outlierNextToken) || (outlierSource === 'feed' && feedHasMore) ? (
             <div className="flex justify-center pt-2">
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => void loadMoreOutliers()}
+                onClick={() =>
+                  outlierSource === 'live'
+                    ? void loadMoreOutliers()
+                    : void loadMoreDiscoveryFeed()
+                }
                 disabled={outlierLoadingMore || outlierLoading}
               >
                 {outlierLoadingMore ? (

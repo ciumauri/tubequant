@@ -353,6 +353,12 @@ export interface DiscoveryFeedVideoStats {
   is_explosive: boolean;
 }
 
+export interface DiscoveryFeedChannelBaseline {
+  mean_view_count: number;
+  std_view_count: number | null;
+  sample_n: number;
+}
+
 export interface DiscoveryFeedItem {
   video_id: string;
   title: string | null;
@@ -360,11 +366,19 @@ export interface DiscoveryFeedItem {
   channel_id: string | null;
   channel: string | null;
   stats: DiscoveryFeedVideoStats;
+  channel_baseline?: DiscoveryFeedChannelBaseline | null;
 }
 
 export interface DiscoveryFeedResponse {
   items: DiscoveryFeedItem[];
-  meta: { min_z_score: number; days_ago: number | null; count: number };
+  meta: {
+    min_z_score: number;
+    days_ago: number | null;
+    count: number;
+    offset: number;
+    limit: number;
+    has_more: boolean;
+  };
 }
 
 /** GET /api/discovery/top-outliers — índice persistido (instantâneo). */
@@ -372,6 +386,7 @@ export async function getDiscoveryTopOutliers(params: {
   min_z_score?: number;
   days_ago?: number | null;
   limit?: number;
+  offset?: number;
 }): Promise<DiscoveryFeedResponse> {
   const token = getStoredToken();
   if (!token) throw new Error('Faça login para ver o feed de discovery');
@@ -384,6 +399,7 @@ export async function getDiscoveryTopOutliers(params: {
     sp.set('days_ago', String(params.days_ago));
   }
   if (params.limit != null && params.limit > 0) sp.set('limit', String(params.limit));
+  if (params.offset != null && params.offset > 0) sp.set('offset', String(params.offset));
 
   const response = await fetch(`${getApiBaseUrl()}/api/discovery/top-outliers?${sp}`, {
     headers: {
