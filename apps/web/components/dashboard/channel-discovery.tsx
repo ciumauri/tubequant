@@ -130,7 +130,7 @@ export function ChannelDiscovery() {
   const [outlierMultMax, setOutlierMultMax] = useState(OUTLIER_FORM_DEFAULTS.maxMultiplierStr);
   const [outlierRecency, setOutlierRecency] = useState<OutlierRecency>(OUTLIER_FORM_DEFAULTS.recency);
   const [outlierContentType, setOutlierContentType] = useState<'all' | 'video' | 'short'>('all');
-  const [outlierRegion, setOutlierRegion] = useState('BR');
+  const [outlierRegion, setOutlierRegion] = useState('');
   const [outlierExcludeMusic, setOutlierExcludeMusic] = useState(true);
 
   const [feedMinZStr, setFeedMinZStr] = useState('');
@@ -148,7 +148,7 @@ export function ChannelDiscovery() {
     multMax: OUTLIER_FORM_DEFAULTS.maxMultiplierStr,
     recency: OUTLIER_FORM_DEFAULTS.recency,
     contentType: 'all' as 'all' | 'video' | 'short',
-    region: 'BR',
+    region: '',
     excludeMusic: true,
   });
   outlierFiltersRef.current = {
@@ -188,6 +188,8 @@ export function ChannelDiscovery() {
       daysAgo = recencyToDaysAgo(f.recency);
     }
 
+    const regionIso = (f.region || '').trim().toUpperCase();
+
     return {
       min_z_score: minZScore,
       days_ago: daysAgo,
@@ -198,7 +200,7 @@ export function ChannelDiscovery() {
       views_max: Number.isFinite(viewsMaxNum) && viewsMaxNum > 0 ? viewsMaxNum : undefined,
       multiplier_min: Number.isFinite(multMinNum) && multMinNum > 0 ? multMinNum : undefined,
       multiplier_max: Number.isFinite(multMaxNum) && multMaxNum > 0 ? multMaxNum : undefined,
-      country: f.region,
+      ...(regionIso.length === 2 ? { country: regionIso } : {}),
       content_type: f.contentType,
       exclude_music: f.excludeMusic,
       limit: 50,
@@ -934,7 +936,56 @@ export function ChannelDiscovery() {
                   value={outlierRegion}
                   onChange={(e) => setOutlierRegion(e.target.value)}
                 >
-                  {['BR', 'US', 'PT', 'GB', 'ES', 'MX', 'DE', 'FR', 'IT', 'JP', 'KR', 'IN', 'CA', 'AU'].map((code) => (
+                  <option value="">
+                    {t('pages.channelDiscovery.outliersRegionAll', 'Todos (índice completo)')}
+                  </option>
+                  {[
+                    'BR',
+                    'US',
+                    'CA',
+                    'MX',
+                    'AR',
+                    'CO',
+                    'CL',
+                    'PE',
+                    'PT',
+                    'GB',
+                    'ES',
+                    'DE',
+                    'FR',
+                    'IT',
+                    'NL',
+                    'BE',
+                    'PL',
+                    'SE',
+                    'NO',
+                    'DK',
+                    'FI',
+                    'CH',
+                    'AT',
+                    'IE',
+                    'JP',
+                    'KR',
+                    'IN',
+                    'ID',
+                    'TH',
+                    'VN',
+                    'PH',
+                    'MY',
+                    'SG',
+                    'AU',
+                    'NZ',
+                    'ZA',
+                    'NG',
+                    'EG',
+                    'AE',
+                    'SA',
+                    'TR',
+                    'RU',
+                    'UA',
+                    'HK',
+                    'TW',
+                  ].map((code) => (
                     <option key={code} value={code}>
                       {code}
                     </option>

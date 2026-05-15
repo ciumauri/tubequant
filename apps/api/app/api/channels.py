@@ -41,6 +41,7 @@ from app.pro.application.use_cases import (
     CompareChannelsUseCase,
     RunUpdateAllSnapshotsUseCase,
     RunRefreshDiscoveryCacheUseCase,
+    RunWarmDiscoveryCacheRegionsUseCase,
 )
 from app.core.database import get_db
 from app.core.config import settings
@@ -151,6 +152,27 @@ def refresh_discovery_cache_job(
             detail="Token inválido",
         )
     use_case = RunRefreshDiscoveryCacheUseCase(db)
+    return use_case.execute()
+
+
+@router.post("/jobs/warm-discovery-cache", status_code=status.HTTP_200_OK)
+def warm_discovery_cache_job(
+    x_jobs_token: str = Header(..., alias="X-Jobs-Token"),
+    db: Session = Depends(get_db),
+):
+    """
+    Varredura recente do YouTube por dezenas de regiões ISO (CSV em ``DISCOVERY_CACHE_WARM_REGIONS``;
+    vazio = lista interna). Persiste em ``youtube_video_discovery_cache`` como a busca live manual.
+    Consumo de rede/quota semelhante a muitas pesquisas seguidas — use agendamento com cuidado.
+
+    Protegido por ``JOBS_TOKEN``.
+    """
+    if not settings.jobs_token or settings.jobs_token != x_jobs_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token inválido",
+        )
+    use_case = RunWarmDiscoveryCacheRegionsUseCase(db)
     return use_case.execute()
 
 

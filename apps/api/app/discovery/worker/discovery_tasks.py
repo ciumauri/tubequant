@@ -38,7 +38,25 @@ celery_app.conf.beat_schedule = {
         "task": "tubequant.discovery.refresh_discovery_cache",
         "schedule": crontab(minute=12, hour="*/12"),
     },
+    # Ingestão multi-região (domingos 05:12 UTC). Consome rede como dezenas de buscas live — ajuste ou desligue no beat.
+    "discovery-warm-regions-weekly": {
+        "task": "tubequant.discovery.warm_discovery_cache_regions",
+        "schedule": crontab(minute=12, hour=5, day_of_week="sun"),
+    },
 }
+
+
+@celery_app.task(name="tubequant.discovery.warm_discovery_cache_regions")
+def warm_discovery_cache_regions_task() -> dict[str, Any]:
+    from app.pro.application.use_cases.run_warm_discovery_cache_regions import (
+        RunWarmDiscoveryCacheRegionsUseCase,
+    )
+
+    db = SessionLocal()
+    try:
+        return RunWarmDiscoveryCacheRegionsUseCase(db).execute()
+    finally:
+        db.close()
 
 
 @celery_app.task(name="tubequant.discovery.refresh_discovery_cache")

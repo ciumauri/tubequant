@@ -38,7 +38,7 @@ RECENT_GLOBAL_SCAN_QUERY_SEED = "a"
 # Máximo de entradas brutas agregadas num único pedido antes de UMA passagem de
 # enriquecimento (scraping de inscritos). Chamar o pipeline completo a cada
 # página de continuação re-scrapeava todos os vídeos acumulados → latência O(n²).
-SEARCH_LIVE_MAX_RAW_AGGREGATE = 80
+SEARCH_LIVE_MAX_RAW_AGGREGATE = 240
 # Entre pedidos de continuação na mesma chamada HTTP (evita 1s × N páginas).
 SEARCH_LIVE_CONTINUATION_DELAY_SEC = 0.4
 # TTL do cache persistente de inscritos (tabela youtube_channel_subscriber_cache).

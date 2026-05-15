@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     # Discovery cache (youtube_video_discovery_cache) — job refresco / purga
     discovery_cache_purge_days: int = 7
     discovery_cache_max_refresh_per_run: int = 200
+    # Ingestão em massa (/jobs/warm-discovery-cache): CSV ISO 3166-1 alpha-2; vazio = lista interna (~90 mercados).
+    discovery_cache_warm_regions: str = ""
+    discovery_cache_warm_limit_per_region: int = 48
+    discovery_cache_warm_sleep_sec: float = 0.85
+    # False = mais linhas por região (uploads recentes); True = apenas gate outliers na busca live.
+    discovery_cache_warm_outliers_only: bool = False
 
     # Google OAuth 2.0 (login com Google)
     google_oauth_client_id: str = ""
