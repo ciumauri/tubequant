@@ -636,6 +636,12 @@ export function VideoSearchLive({
           {t('pages.videos.searchLabel', 'Buscar')}
         </button>
       </div>
+      <p className="text-xs text-muted-foreground">
+        {t(
+          'pages.videos.explorerIndexHint',
+          'Cada busca bem-sucedida pode gravar ou atualizar entradas no índice global de Descoberta → Outliers (visível para todos os usuários).',
+        )}
+      </p>
 
       {error && (
         <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" role="alert">

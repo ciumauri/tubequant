@@ -1,15 +1,17 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Search, TrendingUp, Globe, BarChart3, Users, Eye, ExternalLink, Zap } from 'lucide-react';
+import { Search, TrendingUp, Globe, BarChart3, Users, Eye, ExternalLink, Zap, Info } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Link } from '@/components/link';
 import { searchChannels, getRecommendations, getDiscoveryTopOutliers, getDiscoveryIndexCountryCounts } from '@/lib/api/discovery';
 import { getNiches, getSubnichesByNicheId, type NicheWithScore, type SubnicheWithScore } from '@/lib/api/starter';
 import { addChannel, analyzeChannel, listChannels } from '@/lib/api/channels';
 import { useDiscovery } from '@/contexts/DiscoveryContext';
+import { useAuth } from '@/lib/contexts/auth-context';
 import { toast } from '@/lib/utils/toast';
 import { autoCategorizeChannel } from '@/lib/utils/category-auto';
 import { translateNicheName } from '@/lib/i18n/translate';
@@ -123,6 +125,8 @@ function recencyToDaysAgo(r: OutlierRecency): number | null {
 
 export function ChannelDiscovery() {
   const { locale } = useLocale();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
   const [selectedNiche, setSelectedNiche] = useState('');
   const [minSubscribers, setMinSubscribers] = useState(10000);
   const [maxSubscribers, setMaxSubscribers] = useState(OUTLIER_FORM_DEFAULTS.maxChannelSubsStr);
@@ -792,13 +796,60 @@ export function ChannelDiscovery() {
 
         {activeTab === 'outliers' && (
           <div className="space-y-4">
+            <div className="rounded-lg border border-border border-l-4 border-l-brand bg-muted/25 p-4">
+              <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Info className="size-4 shrink-0 text-brand" aria-hidden />
+                {t('pages.channelDiscovery.outliersIndexHowTitle', 'Como aumentar o índice (e o que cada botão faz)')}
+              </h3>
+              <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
+                <li>
+                  {t(
+                    'pages.channelDiscovery.outliersIndexHowStep1',
+                    '«Recarregar lista» só lê de novo o que já está no banco. Não abre o YouTube nem acrescenta vídeos.',
+                  )}
+                </li>
+                <li>
+                  {t(
+                    'pages.channelDiscovery.outliersIndexHowStep2',
+                    'Para gravar vídeos novos no índice global: use o Explorador de vídeo — escolha o país, busque termos; cada busca pode atualizar o cache compartilhado.',
+                  )}
+                </li>
+                <li>
+                  {isAdmin
+                    ? t(
+                        'pages.channelDiscovery.outliersIndexHowStep3Admin',
+                        'Administrador: em Admin → Monitor Discovery, «Warm-up regional» enfileira ingestão em massa (worker Celery + YOUTUBE_API_KEY no servidor).',
+                      )
+                    : t(
+                        'pages.channelDiscovery.outliersIndexHowStep3User',
+                        'Para encher o índice em massa de uma vez, a instalação precisa do job no servidor — fale com quem administra o TubeQuant.',
+                      )}
+                </li>
+              </ol>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Link
+                  href="/dashboard/video-explorer"
+                  className="inline-flex items-center rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground hover:border-brand/40 hover:bg-muted/50"
+                >
+                  {t('pages.channelDiscovery.outliersLinkOpenExplorer', 'Abrir Explorador de vídeo')}
+                </Link>
+                {isAdmin ? (
+                  <Link
+                    href="/dashboard/admin-discovery"
+                    className="inline-flex items-center rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground hover:border-brand/40 hover:bg-muted/50"
+                  >
+                    {t('pages.channelDiscovery.outliersLinkOpenAdminMonitor', 'Monitor Discovery (admin)')}
+                  </Link>
+                ) : null}
+              </div>
+            </div>
             <p className="text-sm text-muted-foreground">
               {t(
                 'pages.channelDiscovery.feedHelp',
                 'Índice global TubeQuant: qualquer usuário logado vê os mesmos outliers aqui (cache compartilhado). No Explorador de vídeo, só você vê os resultados das suas buscas; favoritos ficam no seu lançamento. Para outliers só dos seus canais rastreados, use o Rastreador de Canais.',
               )}
             </p>
-            <div className="flex flex-col gap-3 md:flex-row md:items-end">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
               <div className="min-w-0 flex-1">
                 <label className="mb-2 block text-sm font-medium text-foreground">
                   {t('pages.channelDiscovery.outliersKeywordLabel', 'Filtrar por palavra no título (opcional)')}
@@ -811,16 +862,24 @@ export function ChannelDiscovery() {
                   className="w-full"
                 />
               </div>
-              <Button type="button" onClick={() => void loadDiscoveryFeed()} disabled={outlierLoading}>
-                {outlierLoading ? (
-                  <span className="inline-flex items-center gap-2">
-                    <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                    {t('pages.channelDiscovery.outliersLoading', 'Carregando…')}
-                  </span>
-                ) : (
-                  t('pages.channelDiscovery.outliersRefresh', 'Atualizar')
-                )}
-              </Button>
+              <div className="flex shrink-0 flex-col gap-1">
+                <Button type="button" onClick={() => void loadDiscoveryFeed()} disabled={outlierLoading} className="w-full sm:w-auto">
+                  {outlierLoading ? (
+                    <span className="inline-flex items-center gap-2">
+                      <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                      {t('pages.channelDiscovery.outliersLoading', 'Carregando…')}
+                    </span>
+                  ) : (
+                    t('pages.channelDiscovery.outliersReloadList', 'Recarregar lista')
+                  )}
+                </Button>
+                <p className="max-w-xs text-xs text-muted-foreground sm:text-right">
+                  {t(
+                    'pages.channelDiscovery.outliersReloadListHint',
+                    'Só atualiza a leitura do cache no servidor.',
+                  )}
+                </p>
+              </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
