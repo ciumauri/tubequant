@@ -30,3 +30,12 @@ class AdminDiscoveryQueueJobResponse(BaseModel):
     queued: bool = True
     task_id: str | None = None
     detail: str | None = None
+
+
+class AdminDiscoveryTaskStatusResponse(BaseModel):
+    """Estado da tarefa no broker (útil quando job-logs está vazio = worker não correu)."""
+
+    task_id: str
+    state: str
+    ready: bool
+    error_message: str | None = None

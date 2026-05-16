@@ -74,6 +74,7 @@ from app.schemas.admin_discovery_monitor import (
     AdminDiscoveryJobLogsResponse,
     AdminDiscoveryQueueJobResponse,
     AdminDiscoveryStatsByCountryResponse,
+    AdminDiscoveryTaskStatusResponse,
 )
 
 
@@ -852,4 +853,40 @@ def admin_queue_discovery_job(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=f"Fila Celery indisponível ou erro ao enfileirar: {exc}",
+        ) from exc
+
+
+@router.get(
+    "/discovery/tasks/{task_id}/status",
+    response_model=AdminDiscoveryTaskStatusResponse,
+    summary="Estado Celery de uma tarefa discovery (PENDING = sem worker, etc.)",
+)
+def admin_discovery_task_status(
+    task_id: str,
+    current_user: User = Depends(get_current_admin_user),
+):
+    """Consulta o backend de resultados Redis — não lê discovery_job_logs."""
+    _ = current_user
+    tid = (task_id or "").strip()
+    if not tid or len(tid) > 128:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="task_id inválido")
+    try:
+        from app.discovery.worker import discovery_tasks as discovery_tasks_mod
+
+        async_res = discovery_tasks_mod.celery_app.AsyncResult(tid)
+        state = async_res.state or "UNKNOWN"
+        ready = bool(async_res.ready())
+        err: str | None = None
+        if async_res.failed():
+            try:
+                err = str(async_res.result)[:1200]
+            except Exception:
+                err = "FAILURE"
+        return AdminDiscoveryTaskStatusResponse(task_id=tid, state=state, ready=ready, error_message=err)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Não foi possível consultar o estado da tarefa: {exc}",
         ) from exc

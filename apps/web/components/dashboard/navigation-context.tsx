@@ -138,8 +138,8 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
     subtitle: 'Exibir ou ocultar itens do sidebar (modo teste ou ativo)',
   },
   'admin-discovery': {
-    title: 'Discovery (monitor)',
-    subtitle: 'Volume por país, logs do worker e disparo manual de jobs',
+    title: 'Monitor Discovery',
+    subtitle: 'Índice global no servidor, fila Celery e histórico de jobs',
   },
   'admin-config': {
     title: 'Configurações gerais',

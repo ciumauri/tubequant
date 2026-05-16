@@ -22,15 +22,21 @@ logger = logging.getLogger(__name__)
 
 DISCOVERY_QUEUE = "discovery"
 
+_broker = (settings.redis_url or "redis://localhost:6379/0").strip()
+
 celery_app = Celery(
     "tubequant_discovery",
-    broker=(settings.redis_url or "redis://localhost:6379/0"),
+    broker=_broker,
 )
 
 celery_app.conf.update(
     task_track_started=True,
     task_default_queue=DISCOVERY_QUEUE,
     worker_prefetch_multiplier=1,
+    # Sem result_backend o log mostra ``results: disabled`` e AsyncResult (ex. admin
+    # GET /discovery/tasks/{id}/status) não vê SUCCESS/FAILURE após o worker terminar.
+    result_backend=_broker,
+    result_expires=86400,
 )
 
 celery_app.conf.beat_schedule = {

@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import { Link } from '@/components/link'
 import { ExternalLink, Globe, Loader2, Search, Sparkles, Star, X } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
-import { searchVideosLive, type ScrapedVideoItem } from '@/lib/api/dashboard'
+import { searchVideosLive, type ScrapedVideoItem, type SearchVideosLiveResponse } from '@/lib/api/dashboard'
 import { getOutlierFavorites, incrementValidationSearch, listLaunches, toggleOutlierFavorite, type OutlierFavoriteItem, type LaunchListItem } from '@/lib/api/starter'
 import { cn } from '@/lib/utils'
 import { LaunchSelector } from '@/components/dashboard/launch-selector'
@@ -13,6 +13,7 @@ import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
 import { YOUTUBE_REGION_ISO_CODES } from '@/lib/youtube-region-codes'
 import { getLastSearch, setLastSearch } from '@/lib/utils/last-search-storage'
+import { toast } from '@/lib/utils/toast'
 
 const YOUTUBE_WATCH = 'https://www.youtube.com/watch?v='
 const DEFAULT_THUMB = (videoId: string) => `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`
@@ -21,6 +22,29 @@ function liveSearchRegionCode(globalMode: boolean, country: string): string {
   if (globalMode) return 'US'
   const c = (country || 'BR').trim().toUpperCase().slice(0, 2)
   return c.length === 2 && /^[A-Z]{2}$/.test(c) ? c : 'BR'
+}
+
+function toastDiscoveryIndexWrite(res: SearchVideosLiveResponse, opts?: { short?: boolean }) {
+  const c = res.discovery_index_candidates
+  if (c === undefined || c === null) return
+  if (res.discovery_index_write_ok === false) {
+    toast.error(
+      t('pages.videos.discoveryIndexWriteFailedTitle', 'Índice global'),
+      {
+        description:
+          (res.discovery_index_write_error && res.discovery_index_write_error.trim()) ||
+          t('pages.videos.discoveryIndexWriteFailedDesc', 'Falha ao gravar no cache. Veja os logs da API.'),
+      },
+    )
+    return
+  }
+  toast.success(
+    t(
+      'pages.videos.discoveryIndexWriteOk',
+      '{{n}} vídeos desta busca foram gravados ou atualizados no índice global. O total no banco só aumenta com vídeos novos; repetidos só atualizam.',
+    ).replace('{{n}}', String(c)),
+    { duration: opts?.short ? 4500 : 7000 },
+  )
 }
 
 function formatSubCount(n: number): string {
@@ -329,6 +353,7 @@ export function VideoSearchLive({
       })
       setVideos(res.videos)
       setNextToken(res.next_token)
+      toastDiscoveryIndexWrite(res)
     } catch (e) {
       setError(e instanceof Error ? e.message : t('common.error', 'Erro'))
       setVideos([])
@@ -355,6 +380,7 @@ export function VideoSearchLive({
       .then((res) => {
         setVideos(res.videos)
         setNextToken(res.next_token)
+        toastDiscoveryIndexWrite(res)
         if (launchId) incrementValidationSearch(launchId).catch(() => {})
       })
       .catch((e) => {
@@ -388,6 +414,7 @@ export function VideoSearchLive({
       })
       setVideos(res.videos)
       setNextToken(res.next_token)
+      toastDiscoveryIndexWrite(res)
       if (launchId) {
         try {
           await incrementValidationSearch(launchId)
@@ -422,6 +449,7 @@ export function VideoSearchLive({
         return [...prev, ...newOnes]
       })
       setNextToken(res.next_token)
+      toastDiscoveryIndexWrite(res, { short: true })
     } catch (e) {
       setError(e instanceof Error ? e.message : t('common.error', 'Erro'))
     } finally {

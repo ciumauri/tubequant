@@ -68,6 +68,18 @@ class SearchVideosLiveResponse(BaseModel):
 
     videos: list[ScrapedVideoItem]
     next_token: str | None = None
+    discovery_index_candidates: int | None = Field(
+        default=None,
+        description="Quantos vídeos enriquecidos foram enviados ao upsert do índice global; None se a resposta não passou pelo pipeline de persistência.",
+    )
+    discovery_index_write_ok: bool | None = Field(
+        default=None,
+        description="Se o upsert/recompute do índice global concluiu sem exceção.",
+    )
+    discovery_index_write_error: str | None = Field(
+        default=None,
+        description="Mensagem curta quando discovery_index_write_ok é false.",
+    )
 
 
 class KeywordSuggestionItem(BaseModel):

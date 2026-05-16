@@ -21,7 +21,7 @@ help:
 	@echo "Comandos disponíveis:"
 	@echo ""
 	@echo "Desenvolvimento:"
-	@echo "  make dev          - Dev + PicoClaw (api, web, redis, workers, picoclaw-gateway)"
+	@echo "  make dev          - Dev + PicoClaw (api, web, redis, video_worker, discovery_worker, meta_ai, picoclaw-gateway)"
 	@echo "  make dev-up       - Sobe o stack dev (inclui PicoClaw)"
 	@echo "  make dev-down     - Para os containers em modo desenvolvimento"
 	@echo "  make dev-logs     - Mostra logs dos containers em desenvolvimento"
@@ -30,7 +30,7 @@ help:
 	@echo "  (dev-picoclaw* são aliases dos targets dev* — PicoClaw já vem no dev)"
 	@echo ""
 	@echo "Produção:"
-	@echo "  make prod         - Produção completa + PicoClaw (docker-compose.tubequant + picoclaw)"
+	@echo "  make prod         - Produção + PicoClaw (api, nginx, workers, video_worker, discovery_worker, meta_ai, picoclaw, …)"
 	@echo "  make prod-up      - Sobe os containers em modo produção"
 	@echo "  make prod-down    - Para os containers em modo produção"
 	@echo "  make prod-logs    - Mostra logs dos containers em produção"
@@ -59,7 +59,7 @@ dev: dev-build dev-up
 
 dev-up:
 	@mkdir -p generated_videos picoclaw_data
-	@$(COMPOSE_DEV) up -d --force-recreate --remove-orphans api web redis video_worker meta_ai_worker picoclaw-gateway
+	@$(COMPOSE_DEV) up -d --force-recreate --remove-orphans api web redis video_worker discovery_worker meta_ai_worker picoclaw-gateway
 	@echo "⏳ Aguardando serviços iniciarem..."
 	@sleep 3
 	@$(COMPOSE_DEV) ps
@@ -72,7 +72,7 @@ dev-down:
 dev-fresh: dev-down
 	@mkdir -p picoclaw_data
 	@$(COMPOSE_DEV) build --no-cache api web
-	@$(COMPOSE_DEV) up -d --force-recreate --remove-orphans api web redis video_worker meta_ai_worker picoclaw-gateway
+	@$(COMPOSE_DEV) up -d --force-recreate --remove-orphans api web redis video_worker discovery_worker meta_ai_worker picoclaw-gateway
 	@echo "✅ Stack dev recriada (build --no-cache + up --force-recreate)"
 	@$(COMPOSE_DEV) ps
 
@@ -99,7 +99,7 @@ prod: prod-build prod-up
 
 prod-up:
 	@mkdir -p picoclaw_data
-	$(COMPOSE_PROD) up -d
+	$(COMPOSE_PROD) up -d postgres redis api workers snapshots-job video_worker discovery_worker meta_ai_worker nginx picoclaw-gateway
 	@echo "⏳ Aguardando serviços iniciarem..."
 	@sleep 5
 	$(COMPOSE_PROD) ps

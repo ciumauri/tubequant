@@ -98,6 +98,10 @@ export interface ScrapedVideosFilters {
 export interface SearchVideosLiveResponse {
   videos: ScrapedVideoItem[];
   next_token: string | null;
+  /** Quantos vídeos enriquecidos foram enviados ao upsert do índice global (undefined se não aplicável). */
+  discovery_index_candidates?: number | null;
+  discovery_index_write_ok?: boolean | null;
+  discovery_index_write_error?: string | null;
 }
 
 /** Nicho extraído do scraper (source + contagem de vídeos). */
@@ -207,11 +211,6 @@ export async function getScrapedVideos(
   });
   if (!res.ok) throw new Error('Erro ao carregar vídeos em alta');
   return res.json();
-}
-
-export interface SearchVideosLiveResponse {
-  videos: ScrapedVideoItem[]
-  next_token: string | null
 }
 
 export interface KeywordSuggestionItem {

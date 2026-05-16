@@ -213,7 +213,7 @@ class SearchVideosLiveUseCase:
         enriched = self._enrich_with_channel_subs(enriched, data_api_key=data_api_key)
         # Índice global: persiste tudo que foi enriquecido pela busca, antes dos filtros
         # da UI (outliers_only, multiplicador, excluir música, etc.) — senão o cache mal cresce.
-        self._persist_discovery_cache(enriched)
+        write_ok, write_err = self._persist_discovery_cache(enriched)
         items = self._items_full_pipeline(
             enriched,
             search_type,
@@ -228,12 +228,18 @@ class SearchVideosLiveUseCase:
             multiplier_max=multiplier_max,
             exclude_music=exclude_music,
         )
-        return SearchVideosLiveResponse(videos=items[:result_limit], next_token=next_token)
+        return SearchVideosLiveResponse(
+            videos=items[:result_limit],
+            next_token=next_token,
+            discovery_index_candidates=len(enriched),
+            discovery_index_write_ok=write_ok,
+            discovery_index_write_error=write_err,
+        )
 
-    def _persist_discovery_cache(self, items: list[ScrapedVideoItem]) -> None:
-        """Grava/atualiza índice global de discovery (não bloqueia resposta em caso de falha)."""
+    def _persist_discovery_cache(self, items: list[ScrapedVideoItem]) -> tuple[bool, str | None]:
+        """Grava/atualiza índice global de discovery. Retorna (ok, mensagem de erro ou None)."""
         if not items:
-            return
+            return True, None
         try:
             from app.repositories.youtube_video_discovery_cache_repository import (
                 YoutubeVideoDiscoveryCacheRepository,
@@ -250,8 +256,10 @@ class SearchVideosLiveUseCase:
                 from app.services.discovery_cache_refresh_service import DiscoveryCacheRefreshService
 
                 DiscoveryCacheRefreshService(self._db).recompute_baselines_for_channels(channel_ids)
+            return True, None
         except Exception as exc:
             logger.warning("Discovery cache (youtube_video_discovery_cache) ignorado: %s", exc)
+            return False, str(exc)[:240]
 
     def execute(
         self,

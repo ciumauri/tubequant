@@ -1,14 +1,16 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Globe, Loader2, RefreshCw, TrendingUp, Activity } from 'lucide-react'
+import { Globe, Loader2, RefreshCw, TrendingUp, Activity, Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { toast } from '@/lib/utils/toast'
 import {
   getAdminDiscoveryIndexCountryCounts,
   getAdminDiscoveryJobLogs,
+  getAdminDiscoveryTaskStatus,
   queueAdminDiscoveryJob,
   type AdminDiscoveryJobLogItem,
   type AdminDiscoveryQueueableJob,
@@ -29,8 +31,17 @@ export function AdminDiscoveryMonitorPage() {
   useLocale()
   const [stats, setStats] = useState<AdminDiscoveryStatsByCountry | null>(null)
   const [logs, setLogs] = useState<AdminDiscoveryJobLogItem[]>([])
+  const [logsError, setLogsError] = useState<string | null>(null)
+  const [logsUpdatedAt, setLogsUpdatedAt] = useState<number | null>(null)
   const [loadingStats, setLoadingStats] = useState(true)
   const [queueing, setQueueing] = useState<AdminDiscoveryQueueableJob | null>(null)
+  const [trackedTaskId, setTrackedTaskId] = useState<string | null>(null)
+  const [celeryStatus, setCeleryStatus] = useState<{
+    state: string
+    ready: boolean
+    error_message: string | null
+  } | null>(null)
+  const [longPending, setLongPending] = useState(false)
   const logBoxRef = useRef<HTMLDivElement>(null)
 
   const loadStats = useCallback(async () => {
@@ -50,8 +61,12 @@ export function AdminDiscoveryMonitorPage() {
     try {
       const res = await getAdminDiscoveryJobLogs({ limit: 40 })
       setLogs(res.items)
-    } catch {
-      /* polling silencioso */
+      setLogsError(null)
+      setLogsUpdatedAt(Date.now())
+    } catch (e) {
+      const msg =
+        e instanceof Error ? e.message : t('adminDiscovery.logsErrorUnknown', 'Erro desconhecido')
+      setLogsError(msg)
     }
   }, [])
 
@@ -71,14 +86,71 @@ export function AdminDiscoveryMonitorPage() {
     el.scrollTop = el.scrollHeight
   }, [logs])
 
+  useEffect(() => {
+    if (!trackedTaskId) {
+      setCeleryStatus(null)
+      setLongPending(false)
+      return
+    }
+    let cancelled = false
+    const poll = async () => {
+      try {
+        const s = await getAdminDiscoveryTaskStatus(trackedTaskId)
+        if (cancelled) return
+        setCeleryStatus({
+          state: s.state,
+          ready: s.ready,
+          error_message: s.error_message,
+        })
+        if (s.ready) {
+          if (s.state === 'SUCCESS') {
+            toast.success(t('adminDiscovery.celeryDone', 'Tarefa Celery concluída'), {
+              description: t('adminDiscovery.celeryDoneDesc', 'A atualizar contagens e logs.'),
+            })
+            await Promise.all([fetchLogs(), loadStats()])
+          } else if (s.state === 'FAILURE') {
+            toast.error(t('adminDiscovery.celeryFailed', 'Tarefa Celery falhou'), {
+              description: s.error_message || undefined,
+            })
+            fetchLogs()
+          }
+          setTrackedTaskId(null)
+          setCeleryStatus(null)
+          setLongPending(false)
+        }
+      } catch {
+        /* manter polling */
+      }
+    }
+    void poll()
+    const iv = setInterval(poll, 3000)
+    return () => {
+      cancelled = true
+      clearInterval(iv)
+    }
+  }, [trackedTaskId, fetchLogs, loadStats])
+
+  useEffect(() => {
+    if (!trackedTaskId || celeryStatus?.state !== 'PENDING') {
+      setLongPending(false)
+      return
+    }
+    const t = window.setTimeout(() => setLongPending(true), 14000)
+    return () => window.clearTimeout(t)
+  }, [trackedTaskId, celeryStatus?.state])
+
   const trigger = async (job: AdminDiscoveryQueueableJob) => {
     setQueueing(job)
     try {
       const out = await queueAdminDiscoveryJob(job)
-      toast.success(
-        t('adminDiscovery.queueOk', 'Job enfileirado'),
-        out.task_id ? { description: `task_id: ${out.task_id}` } : undefined
-      )
+      const descParts = [t('adminDiscovery.queueOkDesc', 'Os logs abaixo atualizam quando o worker executar a tarefa.')]
+      if (out.task_id) descParts.push(`task_id: ${out.task_id}`)
+      toast.success(t('adminDiscovery.queueOk', 'Job enfileirado'), { description: descParts.join(' ') })
+      if (out.task_id) {
+        setCeleryStatus(null)
+        setLongPending(false)
+        setTrackedTaskId(out.task_id)
+      }
       fetchLogs()
     } catch (e) {
       toast.error(t('adminDiscovery.queueError', 'Erro ao enfileirar'), {
@@ -93,8 +165,103 @@ export function AdminDiscoveryMonitorPage() {
     stats &&
     Object.entries(stats.by_country).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
 
+  const logsTimeLabel =
+    logsUpdatedAt !== null
+      ? new Date(logsUpdatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      : null
+
   return (
     <div data-slot="admin-discovery-monitor-page" className="flex flex-col gap-6">
+      <Alert className="card-neon border border-border bg-muted/25">
+        <div className="flex gap-3">
+          <Info className="mt-0.5 size-5 shrink-0 text-brand" aria-hidden />
+          <div className="min-w-0 space-y-2">
+            <AlertTitle className="text-foreground">
+              {t('adminDiscovery.introTitle', 'Como esta página se encaixa')}
+            </AlertTitle>
+            <AlertDescription className="space-y-2 text-muted-foreground">
+              <p className="text-sm leading-relaxed">
+                {t(
+                  'adminDiscovery.introP1',
+                  'Mostra contagens do índice global na base de dados e enfileira tarefas Celery para o servidor ingerir vídeos. Não substitui uma pesquisa no Explorador.'
+                )}
+              </p>
+              <ul className="list-disc space-y-1.5 pl-4 text-sm leading-relaxed">
+                <li>
+                  {t(
+                    'adminDiscovery.introLi1',
+                    'O número total só sobe com vídeos novos (IDs novos); repetir os mesmos resultados só atualiza linhas.'
+                  )}
+                </li>
+                <li>
+                  {t(
+                    'adminDiscovery.introLi2',
+                    'É necessário um worker Celery a consumir a fila discovery e Redis acessível pela API.'
+                  )}
+                </li>
+                <li>
+                  {t(
+                    'adminDiscovery.introLi3',
+                    'A variável YOUTUBE_API_KEY no ambiente da API é usada pelos jobs no servidor.'
+                  )}
+                </li>
+                <li>
+                  {t(
+                    'adminDiscovery.introLi4',
+                    '«Job enfileirado» confirma a fila; as linhas abaixo só aparecem depois do worker executar e escrever em discovery_job_logs.'
+                  )}
+                </li>
+              </ul>
+            </AlertDescription>
+          </div>
+        </div>
+      </Alert>
+
+      {trackedTaskId ? (
+        <Alert
+          variant={longPending && celeryStatus?.state === 'PENDING' ? 'destructive' : 'default'}
+          className="card-neon border border-border"
+        >
+          <div className="flex gap-3">
+            {celeryStatus?.state === 'PENDING' && !longPending ? (
+              <Loader2 className="mt-0.5 size-5 shrink-0 animate-spin text-muted-foreground" aria-hidden />
+            ) : (
+              <Activity className="mt-0.5 size-5 shrink-0 text-brand" aria-hidden />
+            )}
+            <div className="min-w-0 space-y-1.5">
+              <AlertTitle className="text-foreground">
+                {t('adminDiscovery.celeryBannerTitle', 'Estado da tarefa no Celery')}
+              </AlertTitle>
+              <AlertDescription className="space-y-2 text-muted-foreground">
+                <p className="font-mono text-[11px] leading-relaxed break-all text-foreground/90">{trackedTaskId}</p>
+                <p className="text-sm">
+                  <span className="text-muted-foreground">{t('adminDiscovery.celeryStateLabel', 'Estado')}:</span>{' '}
+                  <span className="font-semibold text-foreground">{celeryStatus?.state ?? '…'}</span>
+                </p>
+                {celeryStatus?.state === 'PENDING' && !longPending ? (
+                  <p className="text-xs leading-relaxed">
+                    {t(
+                      'adminDiscovery.celeryPendingShort',
+                      'PENDING = tarefa na fila Redis à espera de um worker na fila discovery.'
+                    )}
+                  </p>
+                ) : null}
+                {longPending && celeryStatus?.state === 'PENDING' ? (
+                  <div className="space-y-2 text-sm leading-relaxed text-destructive-foreground">
+                    <p>
+                      {t(
+                        'adminDiscovery.celeryPendingLong',
+                        'Continua PENDING: não há worker a consumir a fila discovery (ou Redis/broker diferente do da API). Com Docker Compose na raiz do projeto, suba o serviço discovery_worker ou execute no host: celery -A app.discovery.worker.discovery_tasks worker -l info -Q discovery'
+                      )}
+                    </p>
+                  </div>
+                ) : null}
+              </AlertDescription>
+            </div>
+          </div>
+        </Alert>
+      ) : null}
+
       <Card className="card-neon border bg-surface-raised">
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
           <div>
@@ -163,48 +330,72 @@ export function AdminDiscoveryMonitorPage() {
             )}
           </CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <Button
-            type="button"
-            className="justify-start gap-2"
-            disabled={queueing !== null}
-            onClick={() => trigger('warm_discovery_cache_regions')}
-          >
-            {queueing === 'warm_discovery_cache_regions' ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <Globe className="size-4" />
-            )}
-            {t('adminDiscovery.btnWarm', 'Warm-up regional')}
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            className="justify-start gap-2"
-            disabled={queueing !== null}
-            onClick={() => trigger('seed_discovery_popular_queries')}
-          >
-            {queueing === 'seed_discovery_popular_queries' ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <TrendingUp className="size-4" />
-            )}
-            {t('adminDiscovery.btnSeed', 'Seed queries populares')}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="justify-start gap-2 sm:col-span-2 lg:col-span-1"
-            disabled={queueing !== null}
-            onClick={() => trigger('refresh_discovery_cache')}
-          >
-            {queueing === 'refresh_discovery_cache' ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <Activity className="size-4" />
-            )}
-            {t('adminDiscovery.btnRefresh', 'Refresh métricas / purge')}
-          </Button>
+        <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Button
+              type="button"
+              className="justify-start gap-2"
+              disabled={queueing !== null}
+              onClick={() => trigger('warm_discovery_cache_regions')}
+            >
+              {queueing === 'warm_discovery_cache_regions' ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Globe className="size-4" />
+              )}
+              {t('adminDiscovery.btnWarm', 'Warm-up regional')}
+            </Button>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {t(
+                'adminDiscovery.descWarm',
+                'Muitas regiões e buscas amplas — consome bastante quota; use quando o worker estiver estável.'
+              )}
+            </p>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Button
+              type="button"
+              variant="secondary"
+              className="justify-start gap-2"
+              disabled={queueing !== null}
+              onClick={() => trigger('seed_discovery_popular_queries')}
+            >
+              {queueing === 'seed_discovery_popular_queries' ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <TrendingUp className="size-4" />
+              )}
+              {t('adminDiscovery.btnSeed', 'Seed queries populares')}
+            </Button>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {t(
+                'adminDiscovery.descSeed',
+                'Queries mais usadas na plataforma + seeds da configuração; menos abrangente que o warm.'
+              )}
+            </p>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-2 lg:col-span-1">
+            <Button
+              type="button"
+              variant="outline"
+              className="justify-start gap-2"
+              disabled={queueing !== null}
+              onClick={() => trigger('refresh_discovery_cache')}
+            >
+              {queueing === 'refresh_discovery_cache' ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Activity className="size-4" />
+              )}
+              {t('adminDiscovery.btnRefresh', 'Refresh métricas / purge')}
+            </Button>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {t(
+                'adminDiscovery.descRefresh',
+                'Recalcula métricas / purge; sem YOUTUBE_API_KEY válida o job regista aviso e termina cedo.'
+              )}
+            </p>
+          </div>
         </CardContent>
       </Card>
 
@@ -215,19 +406,34 @@ export function AdminDiscoveryMonitorPage() {
           </CardTitle>
           <CardDescription>{t('adminDiscovery.logHint', 'Polling a cada 3s — mais recente em baixo.')}</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-3">
+          {logsError ? (
+            <Alert variant="destructive">
+              <AlertTitle>{t('adminDiscovery.logsErrorTitle', 'Não foi possível carregar os logs')}</AlertTitle>
+              <AlertDescription className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <span className="font-mono text-xs">{logsError}</span>
+                <Button type="button" size="sm" variant="secondary" className="shrink-0" onClick={() => fetchLogs()}>
+                  {t('adminDiscovery.logsRetry', 'Tentar de novo')}
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : null}
           <div
             ref={logBoxRef}
             className="max-h-72 overflow-y-auto rounded-lg border border-border bg-[#0f172a] p-4 font-mono text-xs text-emerald-400"
           >
-            <div className="mb-2 flex justify-between border-b border-slate-800 pb-1 text-slate-400">
-              <span>WORKER_LOGS_STREAM</span>
-              <span className="animate-pulse">● LIVE</span>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-1 text-slate-400">
+              <span>{t('adminDiscovery.logStreamLabel', 'Histórico (discovery_job_logs)')}</span>
+              <span className="text-[10px] font-sans normal-case tracking-normal text-slate-500">
+                {logsTimeLabel
+                  ? `${t('adminDiscovery.logLastOkPrefix', 'Última leitura')}: ${logsTimeLabel}`
+                  : t('adminDiscovery.logPolling', 'A ler…')}
+              </span>
             </div>
             {logs.map((log) => {
               const extra = payloadVideosAdded(log.payload)
               return (
-                <div key={log.id} className="mb-1 break-words">
+                <div key={log.id} className="mb-1 wrap-break-word">
                   <span className="text-slate-500">
                     [{new Date(log.created_at).toLocaleTimeString('pt-BR')}]
                   </span>{' '}
@@ -239,8 +445,16 @@ export function AdminDiscoveryMonitorPage() {
                 </div>
               )
             })}
-            {logs.length === 0 ? (
-              <div className="text-slate-500">{t('adminDiscovery.noLogs', 'Nenhuma linha ainda.')}</div>
+            {logs.length === 0 && !logsError ? (
+              <div className="space-y-2 text-slate-500">
+                <p>{t('adminDiscovery.noLogs', 'Nenhuma linha ainda.')}</p>
+                <p className="text-[11px] leading-relaxed text-slate-600">
+                  {t(
+                    'adminDiscovery.noLogsHint',
+                    'Dispare um job acima. Se continuar vazio, confirme o worker Celery (fila discovery) e os logs da API.'
+                  )}
+                </p>
+              </div>
             ) : null}
           </div>
         </CardContent>

@@ -263,6 +263,32 @@ services:
       - tubequant-network
     mem_limit: ${VIDEO_WORKER_MEM_LIMIT:-4096m}
 
+  # Índice global Discovery (fila ``discovery``): warm/seed/refresh escrevem em discovery_job_logs.
+  # Sem este serviço, POST /api/admin/discovery/jobs/* devolve task_id mas job-logs fica vazio (tarefa PENDING).
+  discovery_worker:
+    build:
+      <<: *tubequant_api_build
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    container_name: tubequant-discovery-worker
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
+      - REDIS_URL=redis://redis:6379/0
+      - YOUTUBE_API_KEY=${YOUTUBE_API_KEY:-}
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ./apps/api:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    command: celery -A app.discovery.worker.discovery_tasks worker -l info -Q discovery --concurrency=1
+    networks:
+      - tubequant-network
+    mem_limit: ${DISCOVERY_WORKER_MEM_LIMIT:-1024m}
+
   # Meta AI (Playwright/Chromium): fila Celery ``meta_ai``, --concurrency=1 (não misturar com video_worker).
   # Sobe com o stack (make dev / compose up); precisa de Postgres para actualizar ImageGenerationTask.
   meta_ai_worker:

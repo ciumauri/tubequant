@@ -188,6 +188,31 @@ services:
       - tubequant-network
     mem_limit: ${VIDEO_WORKER_MEM_LIMIT:-4096m}
 
+  # Fila Celery ``discovery`` (índice global / admin monitor). Sem isto, jobs discovery ficam PENDING.
+  discovery_worker:
+    build:
+      <<: *tubequant_api_build
+    image: tubequant-api
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    container_name: tubequant-discovery-worker
+    restart: always
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-tubequant_user}:${POSTGRES_PASSWORD:-tubequant_password}@postgres:5432/${POSTGRES_DB:-tubequant}
+      - REDIS_URL=redis://redis:6379/0
+      - YOUTUBE_API_KEY=${YOUTUBE_API_KEY:-}
+      - PYTHONUNBUFFERED=1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    command: celery -A app.discovery.worker.discovery_tasks worker -l info -Q discovery --concurrency=1
+    networks:
+      - tubequant-network
+    mem_limit: ${DISCOVERY_WORKER_MEM_LIMIT:-1024m}
+
   # Meta AI (Playwright): fila ``meta_ai``, concorrência 1. Sobe com ``docker compose -f docker-compose.tubequant.yml up``.
   meta_ai_worker:
     build:

@@ -76,3 +76,23 @@ export async function queueAdminDiscoveryJob(job: AdminDiscoveryQueueableJob): P
   }
   return res.json()
 }
+
+export interface AdminDiscoveryTaskStatus {
+  task_id: string
+  state: string
+  ready: boolean
+  error_message: string | null
+}
+
+export async function getAdminDiscoveryTaskStatus(taskId: string): Promise<AdminDiscoveryTaskStatus> {
+  const tid = encodeURIComponent(taskId.trim())
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/discovery/tasks/${tid}/status`, {
+    headers: authHeaders(),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    const detail = typeof err.detail === 'string' ? err.detail : 'Erro ao consultar estado da tarefa'
+    throw new Error(detail)
+  }
+  return res.json()
+}

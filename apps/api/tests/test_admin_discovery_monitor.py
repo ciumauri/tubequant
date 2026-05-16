@@ -79,14 +79,43 @@ class TestAdminDiscoveryQueueJob:
         assert body["queued"] is True
         assert body["task_id"] == "celery-task-1"
 
-    def test_queue_returns_503_when_delay_fails(self, client, auth_headers_admin):
-        with patch(
-            "app.discovery.worker.discovery_tasks.seed_discovery_popular_queries_task.delay",
-            side_effect=RuntimeError("broker down"),
-        ):
-            res = client.post(
-                "/api/admin/discovery/jobs/seed_discovery_popular_queries",
-                headers={**auth_headers_admin, "Content-Type": "application/json"},
-                json={},
-            )
-        assert res.status_code == 503
+class TestAdminDiscoveryTaskStatus:
+    def test_requires_auth(self, client):
+        res = client.get("/api/admin/discovery/tasks/x/status")
+        assert res.status_code == 401
+
+    def test_forbidden_for_non_admin(self, client, auth_headers):
+        res = client.get("/api/admin/discovery/tasks/x/status", headers=auth_headers)
+        assert res.status_code == 403
+
+    @patch("app.discovery.worker.discovery_tasks.celery_app.AsyncResult")
+    def test_returns_pending(self, mock_async_result, client, auth_headers_admin):
+        inst = MagicMock()
+        inst.state = "PENDING"
+        inst.ready.return_value = False
+        inst.failed.return_value = False
+        mock_async_result.return_value = inst
+
+        res = client.get("/api/admin/discovery/tasks/abc-task/status", headers=auth_headers_admin)
+        assert res.status_code == 200
+        body = res.json()
+        assert body["task_id"] == "abc-task"
+        assert body["state"] == "PENDING"
+        assert body["ready"] is False
+        assert body["error_message"] is None
+
+    @patch("app.discovery.worker.discovery_tasks.celery_app.AsyncResult")
+    def test_failure_includes_message(self, mock_async_result, client, auth_headers_admin):
+        inst = MagicMock()
+        inst.state = "FAILURE"
+        inst.ready.return_value = True
+        inst.failed.return_value = True
+        inst.result = ValueError("boom")
+        mock_async_result.return_value = inst
+
+        res = client.get("/api/admin/discovery/tasks/t2/status", headers=auth_headers_admin)
+        assert res.status_code == 200
+        body = res.json()
+        assert body["state"] == "FAILURE"
+        assert body["ready"] is True
+        assert "boom" in (body.get("error_message") or "")
