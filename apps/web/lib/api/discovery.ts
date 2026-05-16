@@ -380,6 +380,7 @@ export interface DiscoveryFeedResponse {
     offset: number;
     limit: number;
     has_more: boolean;
+    published_at_missing_in_index?: number | null;
   };
 }
 

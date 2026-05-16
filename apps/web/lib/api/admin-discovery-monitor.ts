@@ -22,6 +22,7 @@ export type AdminDiscoveryQueueableJob =
   | 'warm_discovery_cache_regions'
   | 'seed_discovery_popular_queries'
   | 'refresh_discovery_cache'
+  | 'backfill_discovery_published_at'
 
 function authHeaders(): HeadersInit {
   const token = getStoredToken()

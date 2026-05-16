@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Globe, Loader2, RefreshCw, TrendingUp, Activity, Info } from 'lucide-react'
+import { Globe, Loader2, RefreshCw, TrendingUp, Activity, Info, Calendar } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -393,6 +393,28 @@ export function AdminDiscoveryMonitorPage() {
               {t(
                 'adminDiscovery.descRefresh',
                 'Recalcula métricas / purge; sem YOUTUBE_API_KEY válida o job regista aviso e termina cedo.'
+              )}
+            </p>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-2 lg:col-span-1">
+            <Button
+              type="button"
+              variant="outline"
+              className="justify-start gap-2"
+              disabled={queueing !== null}
+              onClick={() => trigger('backfill_discovery_published_at')}
+            >
+              {queueing === 'backfill_discovery_published_at' ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Calendar className="size-4" />
+              )}
+              {t('adminDiscovery.btnBackfillPublished', 'Backfill datas publicação')}
+            </Button>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {t(
+                'adminDiscovery.descBackfillPublished',
+                'Raspa published_at no índice (filtro de período na Descoberta). Não precisa de quota Data API.'
               )}
             </p>
           </div>

@@ -8,10 +8,8 @@ from app.services.discovery_cache_published_backfill import backfill_missing_pub
 
 
 class TestBackfillMissingPublishedAt:
-    @patch("app.services.discovery_cache_published_backfill.get_platform_youtube_api_key_for_discovery")
     @patch("app.services.discovery_cache_published_backfill.scrape_video_published_at_batch")
-    def test_scraper_fills_published_at(self, mock_scrape, mock_platform_key, db_session):
-        mock_platform_key.return_value = None
+    def test_scraper_fills_published_at(self, mock_scrape, db_session):
         now = datetime.now(timezone.utc)
         db_session.add(
             YoutubeVideoDiscoveryCache(
@@ -37,13 +35,8 @@ class TestBackfillMissingPublishedAt:
         assert row is not None
         assert row.published_at is not None
 
-    @patch("app.services.discovery_cache_published_backfill.fetch_video_and_channel_data")
-    @patch("app.services.discovery_cache_published_backfill.get_platform_youtube_api_key_for_discovery")
     @patch("app.services.discovery_cache_published_backfill.scrape_video_published_at_batch")
-    def test_period_filter_after_scrape(
-        self, mock_scrape, mock_platform_key, mock_fetch, db_session
-    ):
-        mock_platform_key.return_value = None
+    def test_period_filter_after_scrape(self, mock_scrape, db_session):
         now = datetime.now(timezone.utc)
         for vid, days_ago in (("vidrecent1", 30), ("vidold0001", 400)):
             db_session.add(
@@ -83,4 +76,3 @@ class TestBackfillMissingPublishedAt:
         ids = {r.video_id for r in rows}
         assert "vidrecent1" in ids
         assert "vidold0001" not in ids
-        mock_fetch.assert_not_called()

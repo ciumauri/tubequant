@@ -17,8 +17,14 @@ from app.models.youtube_video_discovery_cache import YoutubeVideoDiscoveryCache
 from app.repositories.youtube_channel_subscriber_cache_repository import (
     YoutubeChannelSubscriberCacheRepository,
 )
+from app.repositories.youtube_video_discovery_cache_repository import (
+    YoutubeVideoDiscoveryCacheRepository,
+)
 from app.services.youtube_search_live_data_api import fetch_channels_subscriber_counts_batch
-from app.services.discovery_cache_published_backfill import backfill_missing_published_at
+from app.services.discovery_cache_published_backfill import (
+    backfill_missing_published_at,
+    compute_backfill_limit,
+)
 from app.services.youtube_videos import fetch_video_and_channel_data
 
 logger = logging.getLogger(__name__)
@@ -53,12 +59,21 @@ class DiscoveryCacheRefreshService:
         )
         key = (youtube_api_key or "").strip()
         if not key or len(key) < 10:
+            repo = YoutubeVideoDiscoveryCacheRepository(self._db)
+            missing = repo.count_missing_published_at()
+            pub_n = 0
+            if missing > 0:
+                pub_n = backfill_missing_published_at(
+                    self._db, limit=compute_backfill_limit(missing)
+                )
             return {
-                "ok": False,
-                "error": "youtube_api_key inválida ou ausente",
+                "ok": True,
+                "error": "youtube_api_key inválida ou ausente — só backfill published_at",
                 "purged": 0,
                 "videos_refreshed": 0,
                 "channels_baseline_updated": 0,
+                "published_backfill": pub_n,
+                "published_at_missing": repo.count_missing_published_at(),
                 "errors": [],
             }
 
@@ -67,12 +82,14 @@ class DiscoveryCacheRefreshService:
         rows = self._select_refresh_candidates(max_video_refreshes)
         if not rows:
             self._db.commit()
-            backfill_missing_published_at(self._db, limit=300)
+            miss = YoutubeVideoDiscoveryCacheRepository(self._db).count_missing_published_at()
+            pub_n = backfill_missing_published_at(self._db, limit=compute_backfill_limit(miss)) if miss else 0
             return {
                 "ok": True,
                 "purged": purged,
                 "videos_refreshed": 0,
                 "channels_baseline_updated": 0,
+                "published_backfill": pub_n,
                 "errors": errors,
             }
 
@@ -122,7 +139,9 @@ class DiscoveryCacheRefreshService:
             distinct_channels = sorted({c for c in channel_by_video.values() if c})
             baseline_n = self._recompute_baselines_and_z_scores(distinct_channels, errors)
             self._db.commit()
-            backfill_missing_published_at(self._db, limit=300)
+            miss = YoutubeVideoDiscoveryCacheRepository(self._db).count_missing_published_at()
+            if miss > 0:
+                backfill_missing_published_at(self._db, limit=compute_backfill_limit(miss))
         except Exception as exc:
             self._db.rollback()
             logger.exception("discovery_cache_refresh: falha")

@@ -64,6 +64,19 @@ class TestAdminDiscoveryIndexCountryCounts:
 
 class TestAdminDiscoveryQueueJob:
     @patch(
+        "app.discovery.worker.discovery_tasks.backfill_discovery_published_at_task.delay",
+        return_value=MagicMock(id="celery-task-backfill"),
+    )
+    def test_queue_backfill_published_ok(self, _mock_delay, client, auth_headers_admin):
+        res = client.post(
+            "/api/admin/discovery/jobs/backfill_discovery_published_at",
+            headers={**auth_headers_admin, "Content-Type": "application/json"},
+            json={},
+        )
+        assert res.status_code == 200
+        assert res.json()["task_id"] == "celery-task-backfill"
+
+    @patch(
         "app.discovery.worker.discovery_tasks.warm_discovery_cache_regions_task.delay",
         return_value=MagicMock(id="celery-task-1"),
     )

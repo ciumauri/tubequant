@@ -523,24 +523,32 @@ def scrape_video_published_at(video_id: str) -> "datetime | None":
     vid = (video_id or "").strip()
     if not vid:
         return None
-    try:
-        resp = requests.get(
-            WATCH_URL.format(video_id=vid),
-            headers={"User-Agent": USER_AGENT},
-            timeout=10,
-        )
-        resp.raise_for_status()
-        return parse_publish_date_from_watch_html(resp.text)
-    except Exception:
-        return None
+    url = WATCH_URL.format(video_id=vid)
+    headers = {"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"}
+    for attempt in range(3):
+        try:
+            resp = requests.get(url, headers=headers, timeout=12)
+            if resp.status_code == 429:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            if resp.status_code != 200:
+                return None
+            return parse_publish_date_from_watch_html(resp.text)
+        except Exception:
+            if attempt < 2:
+                time.sleep(0.8 * (attempt + 1))
+            continue
+    return None
 
 
 def scrape_video_published_at_batch(
     video_ids: list[str],
     *,
-    max_workers: int = 12,
+    max_workers: int = 4,
+    delay_sec: float = 0.35,
 ) -> dict[str, "datetime | None"]:
-    """Raspa published_at de vários vídeos em paralelo."""
+    """Raspa published_at de vários vídeos (poucos workers + pausa — evita HTTP 429 do YouTube)."""
+    import time
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from datetime import datetime
 
@@ -557,6 +565,8 @@ def scrape_video_published_at_batch(
                 out[vid] = future.result()
             except Exception:
                 out[vid] = None
+            if delay_sec > 0:
+                time.sleep(delay_sec)
     return out
 
 # Cache TTL para inscritos: evita re-raspar o mesmo canal a cada busca.

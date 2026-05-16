@@ -54,6 +54,11 @@ celery_app.conf.beat_schedule = {
         "task": "tubequant.discovery.seed_discovery_popular_queries",
         "schedule": crontab(minute=42, hour="*/12"),
     },
+    # published_at no índice (scraper) — necessário para filtro de período na UI.
+    "discovery-backfill-published-6h": {
+        "task": "tubequant.discovery.backfill_discovery_published_at",
+        "schedule": crontab(minute=27, hour="*/6"),
+    },
 }
 
 
@@ -79,6 +84,47 @@ def seed_discovery_popular_queries_task() -> dict[str, Any]:
     db = SessionLocal()
     try:
         return RunSeedDiscoveryPopularQueriesUseCase(db).execute()
+    finally:
+        db.close()
+
+
+@celery_app.task(name="tubequant.discovery.backfill_discovery_published_at")
+def backfill_discovery_published_at_task() -> dict[str, Any]:
+    from app.services.discovery_cache_published_backfill import run_published_backfill_batches
+    from app.services.discovery_job_log_service import append_discovery_job_log
+
+    job_name = "backfill_discovery_published_at"
+    db = SessionLocal()
+    try:
+        append_discovery_job_log(
+            db,
+            job_name=job_name,
+            level="INFO",
+            message="Backfill published_at: início",
+            payload=None,
+        )
+        result = run_published_backfill_batches(db, batch_size=500, max_batches=8)
+        result["ok"] = True
+        lvl = "INFO"
+        msg = (
+            f"Backfill published_at: {result.get('updated', 0)} atualizados; "
+            f"faltam {result.get('missing_end', 0)} no índice"
+        )
+        append_discovery_job_log(db, job_name=job_name, level=lvl, message=msg, payload=result)
+        return result
+    except Exception as exc:
+        logger.exception("backfill_discovery_published_at_task")
+        try:
+            append_discovery_job_log(
+                db,
+                job_name=job_name,
+                level="ERROR",
+                message="Backfill published_at: exceção",
+                payload={"error": str(exc)[:500]},
+            )
+        except Exception:
+            pass
+        return {"ok": False, "error": str(exc)}
     finally:
         db.close()
 

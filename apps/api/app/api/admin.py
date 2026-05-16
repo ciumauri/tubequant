@@ -82,6 +82,7 @@ class AdminDiscoveryQueueableJob(str, Enum):
     warm_discovery_cache_regions = "warm_discovery_cache_regions"
     seed_discovery_popular_queries = "seed_discovery_popular_queries"
     refresh_discovery_cache = "refresh_discovery_cache"
+    backfill_discovery_published_at = "backfill_discovery_published_at"
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -845,6 +846,7 @@ def admin_queue_discovery_job(
             AdminDiscoveryQueueableJob.warm_discovery_cache_regions: discovery_tasks_mod.warm_discovery_cache_regions_task,
             AdminDiscoveryQueueableJob.seed_discovery_popular_queries: discovery_tasks_mod.seed_discovery_popular_queries_task,
             AdminDiscoveryQueueableJob.refresh_discovery_cache: discovery_tasks_mod.refresh_discovery_cache_task,
+            AdminDiscoveryQueueableJob.backfill_discovery_published_at: discovery_tasks_mod.backfill_discovery_published_at_task,
         }
         celery_task = mapping[job]
         async_result = celery_task.delay()

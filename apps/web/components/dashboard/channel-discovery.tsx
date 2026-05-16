@@ -280,6 +280,23 @@ export function ChannelDiscovery() {
         }
         feedNextOffsetRef.current = (res.meta.offset ?? 0) + (res.meta.count ?? items.length);
         setFeedHasMore(Boolean(res.meta.has_more));
+        const missingPub = res.meta.published_at_missing_in_index;
+        const periodDays = base.days_ago;
+        if (
+          !append &&
+          rows.length === 0 &&
+          periodDays != null &&
+          periodDays > 0 &&
+          typeof missingPub === 'number' &&
+          missingPub > 0
+        ) {
+          setOutlierError(
+            t(
+              'pages.channelDiscovery.periodIndexBackfillPending',
+              'O filtro de período usa a data de publicação no YouTube. Ainda há {{count}} vídeos no índice sem essa data — o servidor está a preencher em segundo plano; tenta de novo em alguns minutos ou usa «Qualquer data».',
+            ).replace('{{count}}', String(missingPub)),
+          );
+        }
       } catch (e) {
         if (signal?.aborted) return;
         const raw = (e instanceof Error ? e.message : String(e ?? '')).trim();
