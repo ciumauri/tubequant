@@ -58,7 +58,8 @@ class ScrapedVideoItem(BaseModel):
     is_short: bool = False  # YouTube Shorts (≤60s)
     channel_id: str | None = None  # ID do canal (UCxxxx), extraído via scraping
     channel_sub_count: int | None = None  # Inscritos do canal, obtido via scraping da página do canal
-    published_time_text: str | None = None  # Texto relativo de publicação (ex: "5 days ago")
+    published_time_text: str | None = None  # Texto relativo ou ISO (Data API)
+    published_at: datetime | None = None  # Data de publicação no YouTube quando conhecida
     outlier_ratio: float | None = None  # views/inscritos (ex: 15.0 = 15x); para badge SUPER OUTLIER / OUTLIER
     category_id: str | None = None  # YouTube categoryId (ex.: 10 = Música), quando vem da Data API
 

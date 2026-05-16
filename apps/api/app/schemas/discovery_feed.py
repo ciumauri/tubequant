@@ -1,5 +1,7 @@
 """Resposta do feed de discovery persistido — índice global (sem escopo por usuário)."""
 
+from datetime import datetime
+
 from pydantic import BaseModel, Field
 
 
@@ -22,6 +24,11 @@ class DiscoveryFeedItem(BaseModel):
     thumbnail: str | None = None
     channel_id: str | None = None
     channel: str | None = None
+    published_at: datetime | None = None
+    channel_subscriber_count: int | None = Field(
+        None,
+        description="Inscritos do canal no índice (para validar views÷inscritos).",
+    )
     stats: DiscoveryFeedVideoStats
     channel_baseline: DiscoveryFeedChannelBaseline | None = None
 
@@ -33,6 +40,10 @@ class DiscoveryFeedMeta(BaseModel):
     offset: int = 0
     limit: int = 50
     has_more: bool = False
+    published_at_missing_in_index: int | None = Field(
+        None,
+        description="Com filtro de período: vídeos no índice sem published_at (excluídos do filtro).",
+    )
 
 
 class DiscoveryFeedResponse(BaseModel):

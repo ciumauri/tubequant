@@ -513,6 +513,52 @@ DEFAULT_COUNTRIES = ["BR", "US"]
 CHANNEL_URL = "https://www.youtube.com/channel/{channel_id}"
 WATCH_URL = "https://www.youtube.com/watch?v={video_id}"
 
+
+def scrape_video_published_at(video_id: str) -> "datetime | None":
+    """Data de publicação via HTML da watch page (sem Data API / sem BYOK de utilizador)."""
+    from datetime import datetime
+
+    from app.utils.discovery_published_at import parse_publish_date_from_watch_html
+
+    vid = (video_id or "").strip()
+    if not vid:
+        return None
+    try:
+        resp = requests.get(
+            WATCH_URL.format(video_id=vid),
+            headers={"User-Agent": USER_AGENT},
+            timeout=10,
+        )
+        resp.raise_for_status()
+        return parse_publish_date_from_watch_html(resp.text)
+    except Exception:
+        return None
+
+
+def scrape_video_published_at_batch(
+    video_ids: list[str],
+    *,
+    max_workers: int = 12,
+) -> dict[str, "datetime | None"]:
+    """Raspa published_at de vários vídeos em paralelo."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from datetime import datetime
+
+    unique = list(dict.fromkeys(v for v in video_ids if (v or "").strip()))
+    if not unique:
+        return {}
+    out: dict[str, datetime | None] = {}
+    workers = min(max(1, max_workers), len(unique))
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        futures = {executor.submit(scrape_video_published_at, vid): vid for vid in unique}
+        for future in as_completed(futures):
+            vid = futures[future]
+            try:
+                out[vid] = future.result()
+            except Exception:
+                out[vid] = None
+    return out
+
 # Cache TTL para inscritos: evita re-raspar o mesmo canal a cada busca.
 # Inscritos raramente mudam em minutos — 2 horas é seguro e elimina ~95% das requests.
 _SUB_CACHE_TTL_SEC = 7_200  # 2 horas

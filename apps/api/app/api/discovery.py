@@ -69,7 +69,13 @@ def get_discovery_top_outliers(
         None,
         ge=0,
         le=730,
-        description="Apenas vídeos com first_seen_at nas últimas N dias (ex.: 2 ≈ 48h). Omitir = sem filtro temporal.",
+        description="Apenas vídeos publicados nos últimos N dias (published_at no índice). Omitir = sem filtro.",
+    ),
+    discovered_within_days: Optional[float] = Query(
+        None,
+        ge=0,
+        le=730,
+        description="Opcional: entrou no índice (first_seen_at) nos últimos N dias.",
     ),
     q: Optional[str] = Query(None, max_length=200, description="Substring no título (case-insensitive)."),
     subscribers_min: Optional[int] = Query(None, ge=0),
@@ -109,6 +115,7 @@ def get_discovery_top_outliers(
     return GetDiscoveryFeedUseCase(db).execute(
         min_z_score=min_z_score,
         days_ago=days_ago,
+        discovered_within_days=discovered_within_days,
         limit=limit,
         offset=offset,
         q=q,

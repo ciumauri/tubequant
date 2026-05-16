@@ -56,6 +56,7 @@ from app.models import (  # noqa: F401 - registra modelos no Base
     CPMConfig, CountryInfo, UserAudioConfig, NarrationTask, ScrapedAsset,
 )
 from app.models.discovery_job_log import DiscoveryJobLog  # noqa: F401
+from app.models.youtube_video_discovery_cache import YoutubeVideoDiscoveryCache  # noqa: F401
 
 
 @pytest.fixture

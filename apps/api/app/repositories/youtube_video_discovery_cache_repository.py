@@ -10,6 +10,13 @@ from sqlalchemy.orm import Session
 
 from app.models.youtube_video_discovery_cache import YoutubeVideoDiscoveryCache
 from app.schemas.dashboard import ScrapedVideoItem
+from app.utils.discovery_published_at import parse_video_published_at
+
+
+def _views_per_subscriber_score(views: int | None, subs: int | None) -> float | None:
+    if views is None or subs is None or subs <= 0:
+        return None
+    return float(views) / float(subs)
 
 
 class YoutubeVideoDiscoveryCacheRepository:
@@ -38,11 +45,11 @@ class YoutubeVideoDiscoveryCacheRepository:
                 continue
             subs = it.channel_sub_count
             views = it.view_count
-            score: float | None = None
-            if it.outlier_ratio is not None:
-                score = float(it.outlier_ratio)
-            elif views is not None and subs is not None and subs > 0:
-                score = float(views) / float(subs)
+            score = _views_per_subscriber_score(views, subs)
+            pub_at = parse_video_published_at(
+                published_at=getattr(it, "published_at", None),
+                published_time_text=it.published_time_text,
+            )
             ch = (it.channel_id or "").strip() or None
             ct = it.channel_title
             if ct and len(ct) > 256:
@@ -63,6 +70,7 @@ class YoutubeVideoDiscoveryCacheRepository:
                     "category_id": cat,
                     "country": (it.country or "").strip()[:8] or None,
                     "last_query_label": label,
+                    "published_at": pub_at,
                     "first_seen_at": now,
                     "updated_at": now,
                 }
@@ -85,6 +93,7 @@ class YoutubeVideoDiscoveryCacheRepository:
                 # Não apagar mercado com NULL (ex.: outra fonte/scrape sem ISO)
                 "country": func.coalesce(stmt.excluded.country, tbl.c.country),
                 "last_query_label": stmt.excluded.last_query_label,
+                "published_at": func.coalesce(stmt.excluded.published_at, tbl.c.published_at),
                 "updated_at": stmt.excluded.updated_at,
             },
         )
@@ -95,7 +104,8 @@ class YoutubeVideoDiscoveryCacheRepository:
         self,
         *,
         min_z_score: float | None,
-        first_seen_within_days: float | None,
+        published_within_days: float | None = None,
+        first_seen_within_days: float | None = None,
         limit: int = 50,
         offset: int = 0,
         title_contains: str | None = None,
@@ -112,7 +122,8 @@ class YoutubeVideoDiscoveryCacheRepository:
         """
         Leitura do índice persistido (instantâneo). Ordena por Z-score e multiplicador.
         ``min_z_score`` None ou <=0: não filtra por Z.
-        ``first_seen_within_days``: ``first_seen_at`` >= agora − N dias.
+        ``published_within_days``: ``published_at`` >= agora − N dias (ex.: recência 6 meses).
+        ``first_seen_within_days``: opcional — ``first_seen_at`` >= agora − N dias (entrou no índice).
         Retorna (linhas, has_more) usando janela limit+1.
         """
         q = self._db.query(YoutubeVideoDiscoveryCache)
@@ -121,9 +132,15 @@ class YoutubeVideoDiscoveryCacheRepository:
                 YoutubeVideoDiscoveryCache.outlier_z_score.isnot(None),
                 YoutubeVideoDiscoveryCache.outlier_z_score >= min_z_score,
             )
+        if published_within_days is not None and published_within_days > 0:
+            pub_cutoff = datetime.now(timezone.utc) - timedelta(days=float(published_within_days))
+            q = q.filter(
+                YoutubeVideoDiscoveryCache.published_at.isnot(None),
+                YoutubeVideoDiscoveryCache.published_at >= pub_cutoff,
+            )
         if first_seen_within_days is not None and first_seen_within_days > 0:
-            cutoff = datetime.now(timezone.utc) - timedelta(days=float(first_seen_within_days))
-            q = q.filter(YoutubeVideoDiscoveryCache.first_seen_at >= cutoff)
+            seen_cutoff = datetime.now(timezone.utc) - timedelta(days=float(first_seen_within_days))
+            q = q.filter(YoutubeVideoDiscoveryCache.first_seen_at >= seen_cutoff)
         needle = (title_contains or "").strip()
         if needle:
             q = q.filter(YoutubeVideoDiscoveryCache.title.ilike(f"%{needle}%"))
@@ -186,6 +203,28 @@ class YoutubeVideoDiscoveryCacheRepository:
         )
         has_more = len(batch) > cap
         return batch[:cap], has_more
+
+    def count_missing_published_at(self) -> int:
+        tbl = YoutubeVideoDiscoveryCache
+        return int(
+            self._db.query(func.count())
+            .select_from(tbl)
+            .filter(tbl.published_at.is_(None))
+            .scalar()
+            or 0
+        )
+
+    def list_video_ids_missing_published_at(self, *, limit: int = 500) -> list[str]:
+        """IDs no índice sem data de publicação (prioriza linhas mais recentes no cache)."""
+        cap = max(1, min(int(limit), 2000))
+        rows = (
+            self._db.query(YoutubeVideoDiscoveryCache.video_id)
+            .filter(YoutubeVideoDiscoveryCache.published_at.is_(None))
+            .order_by(YoutubeVideoDiscoveryCache.updated_at.desc())
+            .limit(cap)
+            .all()
+        )
+        return [str(r[0]) for r in rows if r and r[0]]
 
     def count_index_by_country(self) -> tuple[int, dict[str, int]]:
         """Total de linhas no índice e contagens por ``country`` (ISO quando preenchido)."""

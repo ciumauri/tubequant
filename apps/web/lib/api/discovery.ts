@@ -365,6 +365,8 @@ export interface DiscoveryFeedItem {
   thumbnail: string | null;
   channel_id: string | null;
   channel: string | null;
+  published_at?: string | null;
+  channel_subscriber_count?: number | null;
   stats: DiscoveryFeedVideoStats;
   channel_baseline?: DiscoveryFeedChannelBaseline | null;
 }
@@ -385,6 +387,7 @@ export interface DiscoveryFeedResponse {
 export async function getDiscoveryTopOutliers(params: {
   min_z_score?: number;
   days_ago?: number | null;
+  discovered_within_days?: number;
   q?: string;
   subscribers_min?: number;
   subscribers_max?: number;
@@ -407,6 +410,9 @@ export async function getDiscoveryTopOutliers(params: {
   }
   if (params.days_ago !== undefined && params.days_ago !== null) {
     sp.set('days_ago', String(params.days_ago));
+  }
+  if (params.discovered_within_days != null && params.discovered_within_days > 0) {
+    sp.set('discovered_within_days', String(params.discovered_within_days));
   }
   const q = params.q?.trim();
   if (q) sp.set('q', q);

@@ -9,6 +9,7 @@ import httpx
 
 from app.core.config import settings
 from app.services.youtube_resolve import is_channel_id
+from app.utils.discovery_published_at import parse_video_published_at
 
 SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
 VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
@@ -185,7 +186,13 @@ def fetch_video_and_channel_data(
                 except (TypeError, ValueError):
                     vc = 0
                 ch_id = (snippet.get("channelId") or "").strip() or None
-                result[vid] = {"view_count": vc, "channel_id": ch_id}
+                pub_raw = snippet.get("publishedAt") or ""
+                published_at = parse_video_published_at(published_time_text=pub_raw)
+                result[vid] = {
+                    "view_count": vc,
+                    "channel_id": ch_id,
+                    "published_at": published_at,
+                }
         except Exception:
             continue
     return result

@@ -18,7 +18,8 @@ from app.repositories.youtube_channel_subscriber_cache_repository import (
     YoutubeChannelSubscriberCacheRepository,
 )
 from app.services.youtube_search_live_data_api import fetch_channels_subscriber_counts_batch
-from app.services.youtube_videos import fetch_video_statistics
+from app.services.discovery_cache_published_backfill import backfill_missing_published_at
+from app.services.youtube_videos import fetch_video_and_channel_data
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +67,7 @@ class DiscoveryCacheRefreshService:
         rows = self._select_refresh_candidates(max_video_refreshes)
         if not rows:
             self._db.commit()
+            backfill_missing_published_at(self._db, limit=300)
             return {
                 "ok": True,
                 "purged": purged,
@@ -81,31 +83,37 @@ class DiscoveryCacheRefreshService:
         try:
             for i in range(0, len(video_ids), 50):
                 batch = video_ids[i : i + 50]
-                stats_map = fetch_video_statistics(batch, key)
+                video_map = fetch_video_and_channel_data(batch, key)
                 ch_ids = list(
                     {
-                        channel_by_video[vid]
+                        (video_map.get(vid) or {}).get("channel_id") or channel_by_video.get(vid)
                         for vid in batch
-                        if channel_by_video.get(vid)
                     }
                 )
+                ch_ids = [c for c in ch_ids if c]
                 subs_map = self._resolve_subscriber_counts(ch_ids, key, errors)
 
                 now = datetime.now(timezone.utc)
                 for vid in batch:
-                    if vid not in stats_map:
+                    info = video_map.get(vid)
+                    if not info:
                         continue
-                    vc = int(stats_map[vid])
+                    vc = int(info.get("view_count") or 0)
                     row = self._db.get(YoutubeVideoDiscoveryCache, vid)
                     if not row:
                         continue
-                    cid = channel_by_video.get(vid)
+                    cid = (info.get("channel_id") or channel_by_video.get(vid) or "").strip() or None
+                    if cid and not row.channel_id:
+                        row.channel_id = cid
                     sub = subs_map.get(cid) if cid else None
                     ratio = (float(vc) / float(sub)) if (sub is not None and sub > 0) else None
                     row.view_count = vc
                     if sub is not None:
                         row.subscriber_count = sub
                     row.outlier_score = ratio
+                    pub = info.get("published_at")
+                    if pub is not None:
+                        row.published_at = pub
                     row.last_metrics_refresh_at = now
                     row.updated_at = now
                     refreshed += 1
@@ -114,6 +122,7 @@ class DiscoveryCacheRefreshService:
             distinct_channels = sorted({c for c in channel_by_video.values() if c})
             baseline_n = self._recompute_baselines_and_z_scores(distinct_channels, errors)
             self._db.commit()
+            backfill_missing_published_at(self._db, limit=300)
         except Exception as exc:
             self._db.rollback()
             logger.exception("discovery_cache_refresh: falha")

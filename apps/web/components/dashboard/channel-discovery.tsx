@@ -59,6 +59,7 @@ type OutlierFeedCardRow = {
   baseline_mean_views: number | null;
   baseline_std_views: number | null;
   baseline_sample_n: number | null;
+  published_at: string | null;
 };
 
 function youtubeVideoThumb(videoId: string, thumbnailUrl: string | null) {
@@ -75,9 +76,9 @@ const OUTLIER_FORM_DEFAULTS = {
   maxChannelSubsStr: '500000',
   minVideoViewsStr: '1000',
   maxVideoViewsStr: '5000000',
-  minMultiplierStr: '10',
+  minMultiplierStr: '',
   maxMultiplierStr: '100',
-  recency: '6months' as OutlierRecency,
+  recency: 'all_time' as OutlierRecency,
 } as const;
 
 function localeTagForCounts(locale: string): string {
@@ -111,7 +112,7 @@ function sanitizeDecimalInput(raw: string, maxLen = 12): string {
   return (frac ? `${intPart}.${frac}` : intPart).slice(0, maxLen);
 }
 
-/** Janela em dias (first_seen_at no índice) quando o campo explícito de dias está vazio. */
+/** Janela em dias por data de publicação no YouTube (published_at no índice). */
 function recencyToDaysAgo(r: OutlierRecency): number | null {
   const m: Record<OutlierRecency, number | null> = {
     all_time: null,
@@ -208,16 +209,19 @@ export function ChannelDiscovery() {
     const minZ = feedMinZStr.trim() === '' ? 0 : Number.parseFloat(feedMinZStr.replace(',', '.'));
     const minZScore = Number.isFinite(minZ) && minZ >= 0 ? minZ : 0;
     const dRaw = feedDaysStr.trim();
-    let daysAgo = dRaw === '' ? null : Number.parseFloat(dRaw.replace(',', '.'));
-    if (daysAgo === null || !Number.isFinite(daysAgo) || daysAgo <= 0) {
-      daysAgo = recencyToDaysAgo(f.recency);
+    let discoveredWithinDays: number | null = null;
+    if (dRaw !== '') {
+      const parsed = Number.parseFloat(dRaw.replace(',', '.'));
+      if (Number.isFinite(parsed) && parsed > 0) discoveredWithinDays = parsed;
     }
+    const publishedWithinDays = recencyToDaysAgo(f.recency);
 
     const regionIso = (f.region || '').trim().toUpperCase();
 
     return {
       min_z_score: minZScore,
-      days_ago: daysAgo,
+      days_ago: publishedWithinDays,
+      discovered_within_days: discoveredWithinDays ?? undefined,
       q: outlierQuery.trim() || undefined,
       subscribers_min: f.minSubs > 0 ? f.minSubs : undefined,
       subscribers_max: Number.isFinite(maxSubsNum) && maxSubsNum > 0 ? maxSubsNum : undefined,
@@ -258,11 +262,12 @@ export function ChannelDiscovery() {
           channel_title: it.channel,
           view_count: it.stats.views,
           outlier_ratio: it.stats.performance_multiplier,
-          channel_sub_count: null,
+          channel_sub_count: it.channel_subscriber_count ?? null,
           z_score: it.stats.z_score,
           baseline_mean_views: it.channel_baseline?.mean_view_count ?? null,
           baseline_std_views: it.channel_baseline?.std_view_count ?? null,
           baseline_sample_n: it.channel_baseline?.sample_n ?? null,
+          published_at: it.published_at ?? null,
         }));
         if (append) {
           setFeedRows((prev) => {
@@ -1201,8 +1206,14 @@ export function ChannelDiscovery() {
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {feedRows.map((hit) => {
+              const ratioLive =
+                hit.view_count != null &&
+                hit.channel_sub_count != null &&
+                hit.channel_sub_count > 0
+                  ? hit.view_count / hit.channel_sub_count
+                  : hit.outlier_ratio;
               const mult =
-                hit.outlier_ratio != null ? hit.outlier_ratio.toFixed(1) : null;
+                ratioLive != null && Number.isFinite(ratioLive) ? ratioLive.toFixed(1) : null;
               const pill = mult
                 ? t('pages.channelDiscovery.outliersMultiplier', '{{value}}× vs. inscritos').replace('{{value}}', mult)
                 : t('pages.channelDiscovery.outliersNoRatio', 'Destaque');
@@ -1268,6 +1279,16 @@ export function ChannelDiscovery() {
                       <span>
                         · {formatNumber(viewsNum)} {t('pages.channelDiscovery.outliersViews', 'views')}
                       </span>
+                      {hit.published_at ? (
+                        <span>
+                          ·{' '}
+                          {new Date(hit.published_at).toLocaleDateString(localeTagForCounts(locale), {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                          })}
+                        </span>
+                      ) : null}
                     </div>
                     {hit.baseline_sample_n != null &&
                       hit.baseline_mean_views != null && (

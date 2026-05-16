@@ -3,7 +3,9 @@
 from sqlalchemy.orm import Session
 
 from app.models.youtube_channel_discovery_baseline import YoutubeChannelDiscoveryBaseline
-from app.repositories.youtube_video_discovery_cache_repository import YoutubeVideoDiscoveryCacheRepository
+from app.repositories.youtube_video_discovery_cache_repository import (
+    YoutubeVideoDiscoveryCacheRepository,
+)
 from app.schemas.discovery_feed import (
     DiscoveryFeedChannelBaseline,
     DiscoveryFeedItem,
@@ -11,8 +13,6 @@ from app.schemas.discovery_feed import (
     DiscoveryFeedResponse,
     DiscoveryFeedVideoStats,
 )
-
-
 class GetDiscoveryFeedUseCase:
     """Lê ``youtube_video_discovery_cache`` + baselines de canal — dados compartilhados na plataforma."""
 
@@ -24,6 +24,7 @@ class GetDiscoveryFeedUseCase:
         *,
         min_z_score: float = 0.0,
         days_ago: float | None = None,
+        discovered_within_days: float | None = None,
         limit: int = 50,
         offset: int = 0,
         q: str | None = None,
@@ -39,9 +40,16 @@ class GetDiscoveryFeedUseCase:
     ) -> DiscoveryFeedResponse:
         repo = YoutubeVideoDiscoveryCacheRepository(self._db)
         z_min = float(min_z_score) if min_z_score > 0 else None
+
+        period_days = float(days_ago) if days_ago is not None and float(days_ago) > 0 else None
+        missing_pub = (
+            repo.count_missing_published_at() if period_days is not None else None
+        )
+
         rows, has_more = repo.list_discovery_feed(
             min_z_score=z_min,
-            first_seen_within_days=days_ago,
+            published_within_days=period_days,
+            first_seen_within_days=discovered_within_days,
             limit=limit,
             offset=offset,
             title_contains=q,
@@ -69,8 +77,13 @@ class GetDiscoveryFeedUseCase:
         items: list[DiscoveryFeedItem] = []
         for r in rows:
             z = float(r.outlier_z_score) if r.outlier_z_score is not None else None
-            mult = float(r.outlier_score) if r.outlier_score is not None else None
             vc = int(r.view_count) if r.view_count is not None else None
+            subs = int(r.subscriber_count) if r.subscriber_count is not None else None
+            mult = None
+            if vc is not None and subs is not None and subs > 0:
+                mult = round(float(vc) / float(subs), 1)
+            elif r.outlier_score is not None:
+                mult = round(float(r.outlier_score), 1)
             cb_model = None
             if r.channel_id and r.channel_id in baseline_map:
                 bb = baseline_map[r.channel_id]
@@ -86,10 +99,12 @@ class GetDiscoveryFeedUseCase:
                     thumbnail=r.thumbnail_url,
                     channel_id=r.channel_id,
                     channel=r.channel_title,
+                    published_at=r.published_at,
+                    channel_subscriber_count=subs,
                     stats=DiscoveryFeedVideoStats(
                         views=vc,
                         z_score=round(z, 2) if z is not None else None,
-                        performance_multiplier=round(mult, 1) if mult is not None else None,
+                        performance_multiplier=mult,
                         is_explosive=bool(z is not None and z > 3.5),
                     ),
                     channel_baseline=cb_model,
@@ -99,10 +114,11 @@ class GetDiscoveryFeedUseCase:
             items=items,
             meta=DiscoveryFeedMeta(
                 min_z_score=float(min_z_score),
-                days_ago=float(days_ago) if days_ago is not None else None,
+                days_ago=period_days,
                 count=len(items),
                 offset=int(offset),
                 limit=int(limit),
                 has_more=has_more,
+                published_at_missing_in_index=missing_pub,
             ),
         )

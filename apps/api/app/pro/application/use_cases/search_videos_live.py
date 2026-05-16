@@ -29,6 +29,7 @@ from app.utils.hybrid_discovery_order import (
     get_resolved_youtube_data_api_key_for_discovery,
 )
 from app.utils.view_count_parser import parse_view_count_text
+from app.utils.discovery_published_at import parse_video_published_at
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -77,6 +78,8 @@ def _raw_to_items(
         magic = calculate_magic_score(view_count, channel_sub_count) if view_count else None
         outlier = is_outlier(view_count, channel_sub_count) if (view_count and channel_sub_count) else False
         ratio = (view_count / channel_sub_count) if (view_count and channel_sub_count and channel_sub_count > 0) else None
+        pub_text = v.get("published_time_text")
+        pub_at = parse_video_published_at(published_time_text=pub_text)
         result.append(
             ScrapedVideoItem(
                 video_id=video_id,
@@ -93,7 +96,8 @@ def _raw_to_items(
                 is_favorited=video_id in favorited_ids,
                 view_count=view_count,
                 is_short=v.get("is_short", False),
-                published_time_text=v.get("published_time_text"),
+                published_time_text=pub_text,
+                published_at=pub_at,
                 outlier_ratio=ratio,
                 category_id=(str(v.get("category_id") or "").strip() or None) if v.get("category_id") else None,
             )
