@@ -7,7 +7,7 @@ import statistics
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import and_, or_
+from sqlalchemy import Float, and_, cast, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -81,6 +81,11 @@ class DiscoveryCacheRefreshService:
         purged = self._purge_stale(purge_days)
         rows = self._select_refresh_candidates(max_video_refreshes)
         if not rows:
+            sub_repair = self._refresh_subscribers_across_index(key, errors)
+            repair_channels = sub_repair.get("channels", []) or []
+            baseline_n = (
+                self._recompute_baselines_and_z_scores(repair_channels, errors) if repair_channels else 0
+            )
             self._db.commit()
             miss = YoutubeVideoDiscoveryCacheRepository(self._db).count_missing_published_at()
             pub_n = backfill_missing_published_at(self._db, limit=compute_backfill_limit(miss)) if miss else 0
@@ -88,7 +93,9 @@ class DiscoveryCacheRefreshService:
                 "ok": True,
                 "purged": purged,
                 "videos_refreshed": 0,
-                "channels_baseline_updated": 0,
+                "channels_sub_repaired": sub_repair.get("channels_repaired", 0),
+                "videos_sub_updated": sub_repair.get("videos_updated", 0),
+                "channels_baseline_updated": baseline_n,
                 "published_backfill": pub_n,
                 "errors": errors,
             }
@@ -108,7 +115,18 @@ class DiscoveryCacheRefreshService:
                     }
                 )
                 ch_ids = [c for c in ch_ids if c]
-                subs_map = self._resolve_subscriber_counts(ch_ids, key, errors)
+                ch_video_map: dict[str, str] = {}
+                for vid in batch:
+                    cid = (
+                        (video_map.get(vid) or {}).get("channel_id")
+                        or channel_by_video.get(vid)
+                        or ""
+                    ).strip()
+                    if cid and vid:
+                        ch_video_map[cid] = vid
+                subs_map = self._resolve_subscriber_counts(
+                    ch_ids, key, errors, channel_video_map=ch_video_map
+                )
 
                 now = datetime.now(timezone.utc)
                 for vid in batch:
@@ -137,7 +155,10 @@ class DiscoveryCacheRefreshService:
 
             self._db.flush()
             distinct_channels = sorted({c for c in channel_by_video.values() if c})
-            baseline_n = self._recompute_baselines_and_z_scores(distinct_channels, errors)
+            sub_repair = self._refresh_subscribers_across_index(key, errors)
+            repair_channels = sub_repair.get("channels", []) or []
+            baseline_ids = sorted(set(distinct_channels) | set(repair_channels))
+            baseline_n = self._recompute_baselines_and_z_scores(baseline_ids, errors)
             self._db.commit()
             miss = YoutubeVideoDiscoveryCacheRepository(self._db).count_missing_published_at()
             if miss > 0:
@@ -150,6 +171,8 @@ class DiscoveryCacheRefreshService:
                 "ok": False,
                 "purged": purged,
                 "videos_refreshed": refreshed,
+                "channels_sub_repaired": 0,
+                "videos_sub_updated": 0,
                 "channels_baseline_updated": 0,
                 "errors": errors,
             }
@@ -158,6 +181,8 @@ class DiscoveryCacheRefreshService:
             "ok": True,
             "purged": purged,
             "videos_refreshed": refreshed,
+            "channels_sub_repaired": sub_repair.get("channels_repaired", 0),
+            "videos_sub_updated": sub_repair.get("videos_updated", 0),
             "channels_baseline_updated": baseline_n,
             "errors": errors,
         }
@@ -221,41 +246,136 @@ class DiscoveryCacheRefreshService:
             .all()
         )
 
+    def _select_channels_for_subscriber_repair(self, limit: int) -> list[tuple[str, str | None]]:
+        """
+        Canais com vídeos antigos sem métricas ou sem inscritos.
+        Retorna (channel_id, video_id amostra para scrape na watch page).
+        """
+        need = or_(
+            YoutubeVideoDiscoveryCache.subscriber_count.is_(None),
+            YoutubeVideoDiscoveryCache.last_metrics_refresh_at.is_(None),
+        )
+        ranked = (
+            self._db.query(
+                YoutubeVideoDiscoveryCache.channel_id,
+                func.max(YoutubeVideoDiscoveryCache.video_id).label("sample_vid"),
+                func.count().label("n"),
+            )
+            .filter(YoutubeVideoDiscoveryCache.channel_id.isnot(None))
+            .filter(need)
+            .group_by(YoutubeVideoDiscoveryCache.channel_id)
+            .order_by(func.count().desc())
+            .limit(max(1, limit))
+            .all()
+        )
+        return [(str(r.channel_id), r.sample_vid) for r in ranked if r.channel_id]
+
+    def _refresh_subscribers_across_index(
+        self,
+        api_key: str,
+        errors: list[str],
+    ) -> dict[str, Any]:
+        """
+        Atualiza inscritos (e ratio views/inscritos) em **todos** os vídeos de cada canal reparado.
+        Cobre vídeos antigos que nunca entram no lote de 200 refrescos de views.
+        """
+        cap = max(
+            1,
+            int(getattr(settings, "discovery_cache_max_channels_sub_refresh_per_run", 300) or 300),
+        )
+        pairs = self._select_channels_for_subscriber_repair(cap)
+        if not pairs:
+            return {"channels_repaired": 0, "videos_updated": 0, "channels": []}
+
+        videos_updated = 0
+        channels_repaired = 0
+        repaired_ids: list[str] = []
+
+        for i in range(0, len(pairs), 50):
+            batch = pairs[i : i + 50]
+            cids = [cid for cid, _ in batch]
+            ch_video_map = {cid: vid for cid, vid in batch if vid}
+            subs_map = self._resolve_subscriber_counts(
+                cids, api_key, errors, channel_video_map=ch_video_map
+            )
+            for cid in cids:
+                sub = subs_map.get(cid)
+                if sub is None or sub <= 0:
+                    continue
+                ratio_expr = cast(YoutubeVideoDiscoveryCache.view_count, Float) / float(sub)
+                n = (
+                    self._db.query(YoutubeVideoDiscoveryCache)
+                    .filter(YoutubeVideoDiscoveryCache.channel_id == cid)
+                    .update(
+                        {
+                            YoutubeVideoDiscoveryCache.subscriber_count: int(sub),
+                            YoutubeVideoDiscoveryCache.outlier_score: ratio_expr,
+                        },
+                        synchronize_session=False,
+                    )
+                )
+                if n:
+                    videos_updated += int(n)
+                    channels_repaired += 1
+                    repaired_ids.append(cid)
+
+        return {
+            "channels_repaired": channels_repaired,
+            "videos_updated": videos_updated,
+            "channels": repaired_ids,
+        }
+
     def _resolve_subscriber_counts(
         self,
         channel_ids: list[str],
         api_key: str,
         errors: list[str],
+        *,
+        channel_video_map: dict[str, str] | None = None,
     ) -> dict[str, int | None]:
         if not channel_ids:
             return {}
         uniq = list(dict.fromkeys(channel_ids))
-        subs: dict[str, int | None] = {}
-        rows = (
-            self._db.query(YoutubeChannelSubscriberCache)
-            .filter(YoutubeChannelSubscriberCache.channel_id.in_(uniq))
-            .all()
-        )
-        for r in rows:
-            subs[r.channel_id] = int(r.subscriber_count) if r.subscriber_count is not None else None
+        subs: dict[str, int | None] = {cid: None for cid in uniq}
+        to_persist: dict[str, int | None] = {}
 
-        missing = [c for c in uniq if c not in subs]
-        if not missing:
-            return subs
+        cvmap = channel_video_map or {}
+        scrape_map = {cid: cvmap[cid] for cid in uniq if cvmap.get(cid)}
+        if scrape_map:
+            from app.services.youtube_scraper import (
+                clear_subscriber_scrape_memory_cache,
+                scrape_channel_subscriber_counts,
+            )
 
-        try:
-            fresh = fetch_channels_subscriber_counts_batch(api_key, missing)
-            to_persist: dict[str, int | None] = {}
-            for cid in missing:
-                if cid in fresh:
-                    subs[cid] = fresh[cid]
-                    to_persist[cid] = fresh[cid]
-                elif cid not in subs:
-                    subs[cid] = None
-            if to_persist:
+            try:
+                clear_subscriber_scrape_memory_cache()
+                scraped = scrape_channel_subscriber_counts(
+                    scrape_map, max_workers=4, bypass_memory_cache=True
+                )
+                for cid, n in scraped.items():
+                    if n is not None:
+                        subs[cid] = n
+                        to_persist[cid] = n
+            except Exception as exc:
+                errors.append(f"scrape inscritos: {exc}")
+
+        # Refresh: não reutilizar cache BD com 109K do sidebar — scrape falhou → Data API.
+        missing = [c for c in uniq if subs.get(c) is None]
+        if missing and api_key:
+            try:
+                fresh = fetch_channels_subscriber_counts_batch(api_key, missing)
+                for cid in missing:
+                    if cid in fresh:
+                        subs[cid] = fresh[cid]
+                        to_persist[cid] = fresh[cid]
+            except Exception as exc:
+                errors.append(f"channels.list batch: {exc}")
+
+        if to_persist:
+            try:
                 YoutubeChannelSubscriberCacheRepository(self._db).upsert_counts(to_persist, commit=False)
-        except Exception as exc:
-            errors.append(f"channels.list batch: {exc}")
+            except Exception as exc:
+                errors.append(f"persist inscritos: {exc}")
         return subs
 
     def _recompute_baselines_and_z_scores(self, channel_ids: list[str], errors: list[str]) -> int:

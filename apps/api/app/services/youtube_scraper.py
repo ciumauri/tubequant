@@ -575,6 +575,11 @@ _SUB_CACHE_TTL_SEC = 7_200  # 2 horas
 _sub_cache: dict[str, tuple[int | None, float]] = {}  # {channel_id: (count, expires_at)}
 
 
+def clear_subscriber_scrape_memory_cache() -> None:
+    """Invalida cache in-process (ex.: após corrigir parser ou refresh forçado)."""
+    _sub_cache.clear()
+
+
 def _parse_subscriber_count_text(text: str) -> int | None:
     """
     Converte texto de inscritos do YouTube para inteiro.
@@ -629,38 +634,107 @@ def _parse_subscriber_count_text(text: str) -> int | None:
     return round(num * mult)
 
 
-def _extract_sub_count_from_html(html: str) -> int | None:
-    """
-    Extrai subscriberCountText de qualquer página do YouTube via regex.
-    Cobre watch pages, channel pages (layout antigo e novo).
-
-    Ordem de prioridade:
-    1. subscriberCountText → simpleText (lazy — funciona com ou sem campo accessibility antes)
-    2. subscriberCountText → runs → text
-    3. subscriberCount numérico direto (string)
-    """
-    import re as _re
-
-    patterns = [
-        # Lazy: encontra o primeiro simpleText dentro do objeto subscriberCountText,
-        # independente de outros campos (accessibility, etc.) virem antes.
-        # Limita em 400 chars para não vazar para o próximo objeto.
-        r'"subscriberCountText".{0,400}?"simpleText"\s*:\s*"([^"]+)"',
-        # runs: {"text":"2,03 mi de inscritos"}
-        r'"subscriberCountText".{0,400}?"runs"\s*:\s*\[.{0,200}?"text"\s*:\s*"([^"]+)"',
-        # subscriberCount numérico direto (string) — menos preciso mas último recurso
-        r'"subscriberCount"\s*:\s*"(\d+)"',
-    ]
-    for pattern in patterns:
-        m = _re.search(pattern, html, _re.DOTALL)
-        if m:
-            result = _parse_subscriber_count_text(m.group(1))
-            if result is not None:
-                return result
+def _sub_count_from_renderer_block(block: str) -> int | None:
+    """Dentro de um bloco JSON (owner/metadata): runs antes de simpleText (PT-BR completo)."""
+    runs = re.search(
+        r'"subscriberCountText"[\s\S]{0,500}?"runs"\s*:\s*\[[\s\S]{0,250}?"text"\s*:\s*"([^"]+)"',
+        block,
+    )
+    if runs:
+        n = _parse_subscriber_count_text(runs.group(1))
+        if n is not None:
+            return n
+    simple = re.search(
+        r'"subscriberCountText"[\s\S]{0,500}?"simpleText"\s*:\s*"([^"]+)"',
+        block,
+    )
+    if simple:
+        return _parse_subscriber_count_text(simple.group(1))
     return None
 
 
-def _scrape_subs_for_channel(channel_id: str, video_id: str | None) -> int | None:
+def _extract_sub_count_from_watch_html(html: str, channel_id: str | None = None) -> int | None:
+    """
+    Inscritos do canal dono do vídeo na watch page.
+    Não usa o primeiro subscriberCountText da página (sidebar/recomendados).
+    """
+    cid = (channel_id or "").strip() or None
+    if not cid:
+        m = re.search(r'"videoDetails"\s*:\s*\{[^}]*"channelId"\s*:\s*"(UC[^"]+)"', html)
+        if not m:
+            m = re.search(r'"channelId"\s*:\s*"(UC[^"]+)"', html)
+        if m:
+            cid = m.group(1)
+
+    owner = re.search(r'"videoOwnerRenderer"\s*:\s*\{', html)
+    if owner:
+        chunk = html[owner.start() : owner.start() + 6000]
+        n = _sub_count_from_renderer_block(chunk)
+        if n is not None:
+            return n
+
+    micro = re.search(r'"playerMicroformatRenderer"\s*:\s*\{', html)
+    if micro:
+        chunk = html[micro.start() : micro.start() + 8000]
+        n = _sub_count_from_renderer_block(chunk)
+        if n is not None:
+            return n
+
+    if cid:
+        esc = re.escape(cid)
+        for pattern in (
+            rf'"{esc}"[\s\S]{{0,3500}}?"subscriberCount"\s*:\s*"(\d+)"',
+            rf'"channelId"\s*:\s*"{esc}"[\s\S]{{0,3500}}?"subscriberCount"\s*:\s*"(\d+)"',
+        ):
+            m = re.search(pattern, html)
+            if m:
+                try:
+                    return int(m.group(1))
+                except ValueError:
+                    pass
+        for pattern in (
+            rf'"{esc}"[\s\S]{{0,3500}}?"subscriberCountText"[\s\S]{{0,500}}?"runs"\s*:\s*\[[\s\S]{{0,250}}?"text"\s*:\s*"([^"]+)"',
+            rf'"{esc}"[\s\S]{{0,3500}}?"subscriberCountText"[\s\S]{{0,500}}?"simpleText"\s*:\s*"([^"]+)"',
+        ):
+            m = re.search(pattern, html)
+            if m:
+                n = _parse_subscriber_count_text(m.group(1))
+                if n is not None:
+                    return n
+
+    return None
+
+
+def _extract_sub_count_from_channel_html(html: str) -> int | None:
+    """Inscritos na página /channel/ — metadata do canal, não vídeos sugeridos."""
+    for anchor in (
+        r'"channelMetadataRenderer"\s*:\s*\{',
+        r'"c4TabbedHeaderRenderer"\s*:\s*\{',
+        r'"channelHeaderRenderer"\s*:\s*\{',
+    ):
+        m = re.search(anchor, html)
+        if m:
+            chunk = html[m.start() : m.start() + 6000]
+            n = _sub_count_from_renderer_block(chunk)
+            if n is not None:
+                return n
+    return None
+
+
+def _extract_sub_count_from_html(html: str) -> int | None:
+    """Compat: tenta watch (owner) e depois channel layout."""
+    n = _extract_sub_count_from_watch_html(html)
+    if n is not None:
+        return n
+    return _extract_sub_count_from_channel_html(html)
+
+
+def _scrape_subs_for_channel(
+    channel_id: str,
+    video_id: str | None,
+    *,
+    bypass_memory_cache: bool = False,
+) -> int | None:
     """
     Obtém inscritos do canal priorizando a watch page do vídeo (número preciso,
     ex: "2,03 mi") com fallback na página do canal.
@@ -668,50 +742,60 @@ def _scrape_subs_for_channel(channel_id: str, video_id: str | None) -> int | Non
     """
     import time as _time
 
-    # Cache hit: retorna imediatamente sem request HTTP
-    cached = _sub_cache.get(channel_id)
-    if cached is not None:
-        count, expires_at = cached
-        if _time.monotonic() < expires_at:
-            return count
+    if not bypass_memory_cache:
+        cached = _sub_cache.get(channel_id)
+        if cached is not None:
+            count, expires_at = cached
+            if _time.monotonic() < expires_at:
+                return count
 
     result: int | None = None
+    headers = {"User-Agent": USER_AGENT, "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.9"}
 
     # 1) watch page — número exato como aparece na interface do vídeo
     if video_id:
-        try:
-            resp = requests.get(
-                WATCH_URL.format(video_id=video_id),
-                headers={"User-Agent": USER_AGENT},
-                timeout=8,
-            )
-            resp.raise_for_status()
-            result = _extract_sub_count_from_html(resp.text)
-        except Exception:
-            pass
+        url = WATCH_URL.format(video_id=video_id)
+        for attempt in range(3):
+            try:
+                resp = requests.get(url, headers=headers, timeout=12)
+                if resp.status_code == 429:
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
+                if resp.status_code != 200:
+                    break
+                result = _extract_sub_count_from_watch_html(resp.text, channel_id=channel_id)
+                break
+            except Exception:
+                if attempt < 2:
+                    time.sleep(0.8 * (attempt + 1))
 
     # 2) fallback: página do canal
     if result is None:
-        try:
-            resp = requests.get(
-                CHANNEL_URL.format(channel_id=channel_id),
-                headers={"User-Agent": USER_AGENT},
-                timeout=8,
-            )
-            resp.raise_for_status()
-            result = _extract_sub_count_from_html(resp.text)
-        except Exception:
-            pass
+        ch_url = CHANNEL_URL.format(channel_id=channel_id)
+        for attempt in range(3):
+            try:
+                resp = requests.get(ch_url, headers=headers, timeout=12)
+                if resp.status_code == 429:
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
+                if resp.status_code != 200:
+                    break
+                result = _extract_sub_count_from_channel_html(resp.text)
+                break
+            except Exception:
+                if attempt < 2:
+                    time.sleep(0.8 * (attempt + 1))
 
-    # Armazena no cache independente do resultado (None também é cacheado
-    # para evitar re-tentar canais que falharam repetidamente)
-    _sub_cache[channel_id] = (result, _time.monotonic() + _SUB_CACHE_TTL_SEC)
+    if not bypass_memory_cache:
+        _sub_cache[channel_id] = (result, _time.monotonic() + _SUB_CACHE_TTL_SEC)
     return result
 
 
 def scrape_channel_subscriber_counts(
     channel_video_map: dict[str, str | None],
     max_workers: int = 16,
+    *,
+    bypass_memory_cache: bool = False,
 ) -> dict[str, int | None]:
     """
     Raspa inscritos de múltiplos canais em paralelo (sem API, sem cota).
@@ -730,21 +814,25 @@ def scrape_channel_subscriber_counts(
 
     # Separa canais já em cache (resposta imediata) dos que precisam de request
     now = _time.monotonic()
-    to_fetch: dict[str, str | None] = {}
-    for cid, vid in unique.items():
-        cached = _sub_cache.get(cid)
-        if cached is not None and now < cached[1]:
-            results[cid] = cached[0]
-        else:
-            to_fetch[cid] = vid
+    to_fetch: dict[str, str | None] = dict(unique)
+    if not bypass_memory_cache:
+        to_fetch = {}
+        for cid, vid in unique.items():
+            cached = _sub_cache.get(cid)
+            if cached is not None and now < cached[1]:
+                results[cid] = cached[0]
+            else:
+                to_fetch[cid] = vid
 
     if not to_fetch:
         return results
 
-    # Raspa apenas os canais sem cache, em paralelo
-    with ThreadPoolExecutor(max_workers=min(max_workers, len(to_fetch))) as executor:
+    workers = min(max_workers, len(to_fetch))
+    with ThreadPoolExecutor(max_workers=workers) as executor:
         future_to_id = {
-            executor.submit(_scrape_subs_for_channel, cid, vid): cid
+            executor.submit(
+                _scrape_subs_for_channel, cid, vid, bypass_memory_cache=bypass_memory_cache
+            ): cid
             for cid, vid in to_fetch.items()
         }
         for future in as_completed(future_to_id):

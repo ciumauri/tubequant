@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     # Discovery cache (youtube_video_discovery_cache) — job refresco / purga
     discovery_cache_purge_days: int = 7
     discovery_cache_max_refresh_per_run: int = 200
+    # Por run: canais com vídeos sem inscritos / sem refresh de métricas → atualiza TODOS os vídeos do canal.
+    discovery_cache_max_channels_sub_refresh_per_run: int = 300
     # Ingestão em massa (/jobs/warm-discovery-cache): CSV ISO 3166-1 alpha-2; vazio = lista interna (~90 mercados).
     discovery_cache_warm_regions: str = ""
     discovery_cache_warm_limit_per_region: int = 50

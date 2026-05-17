@@ -613,8 +613,9 @@ class SearchVideosLiveUseCase:
         data_api_key: Optional[str] = None,
     ) -> list[ScrapedVideoItem]:
         """
-        Preenche channel_sub_count: 1) cache em BD (TTL); 2) Data API channels.list em lote;
-        3) scrape HTML só para buracos (limite). Persiste novos valores no BD.
+        Preenche channel_sub_count: 1) scrape watch page (dono do vídeo);
+        2) Data API plataforma se ainda faltar; 3) cache BD só como último recurso.
+        Não começa pelo cache BD (evita reutilizar 109K do sidebar).
         """
         from app.repositories.youtube_channel_subscriber_cache_repository import (
             YoutubeChannelSubscriberCacheRepository,
@@ -630,48 +631,45 @@ class SearchVideosLiveUseCase:
             return items
 
         all_ids = list(channel_video_map.keys())
-        db_map: dict[str, Optional[int]] = {}
-        try:
-            db_map = YoutubeChannelSubscriberCacheRepository(self._db).get_fresh_map(
-                all_ids,
-                max_age_hours=SUBSCRIBER_DB_CACHE_MAX_AGE_HOURS,
+        sub_counts: dict[str, Optional[int]] = {cid: None for cid in all_ids}
+
+        to_scrape = {
+            cid: channel_video_map[cid]
+            for cid in all_ids
+            if channel_video_map.get(cid)
+        }
+        if to_scrape:
+            scraped = scrape_channel_subscriber_counts(
+                to_scrape,
+                max_workers=min(8, max(1, len(to_scrape))),
+                bypass_memory_cache=True,
             )
-        except Exception as exc:
-            logger.warning("Cache DB de inscritos ignorado: %s", exc)
+            for cid, n in scraped.items():
+                if n is not None:
+                    sub_counts[cid] = n
 
-        need_fetch = [cid for cid in all_ids if cid not in db_map]
-        sub_counts: dict[str, Optional[int]] = dict(db_map)
+        missing = [c for c in all_ids if sub_counts.get(c) is None]
+        if missing and data_api_key:
+            api_counts = fetch_channels_subscriber_counts_batch(data_api_key, missing)
+            for cid in missing:
+                if cid in api_counts:
+                    sub_counts[cid] = api_counts[cid]
 
-        if need_fetch:
-            if data_api_key:
-                api_counts = fetch_channels_subscriber_counts_batch(data_api_key, need_fetch)
-                for cid in need_fetch:
-                    if cid in api_counts:
-                        sub_counts[cid] = api_counts[cid]
-                    else:
-                        sub_counts[cid] = None
-                missing_for_scrape = [cid for cid in need_fetch if sub_counts.get(cid) is None]
-                _max_fb = 20
-                to_scrape = {
-                    cid: channel_video_map[cid]
-                    for cid in missing_for_scrape[:_max_fb]
-                    if channel_video_map.get(cid)
-                }
-                if to_scrape:
-                    scraped = scrape_channel_subscriber_counts(to_scrape, max_workers=8)
-                    for cid, n in scraped.items():
-                        sub_counts[cid] = n
-            else:
-                to_scrape = {cid: channel_video_map[cid] for cid in need_fetch if channel_video_map.get(cid)}
-                scraped = scrape_channel_subscriber_counts(
-                    to_scrape,
-                    max_workers=min(16, max(1, len(to_scrape))),
+        missing = [c for c in all_ids if sub_counts.get(c) is None]
+        if missing:
+            try:
+                db_map = YoutubeChannelSubscriberCacheRepository(self._db).get_fresh_map(
+                    missing,
+                    max_age_hours=SUBSCRIBER_DB_CACHE_MAX_AGE_HOURS,
                 )
-                for cid in need_fetch:
-                    sub_counts[cid] = scraped.get(cid)
+                for cid, n in db_map.items():
+                    if n is not None:
+                        sub_counts[cid] = n
+            except Exception as exc:
+                logger.warning("Cache DB de inscritos ignorado: %s", exc)
 
-        if need_fetch:
-            to_persist = {cid: sub_counts.get(cid) for cid in need_fetch}
+        to_persist = {cid: sub_counts.get(cid) for cid in all_ids if sub_counts.get(cid) is not None}
+        if to_persist:
             try:
                 YoutubeChannelSubscriberCacheRepository(self._db).upsert_counts(to_persist)
             except Exception as exc:
