@@ -575,6 +575,56 @@ _SUB_CACHE_TTL_SEC = 7_200  # 2 horas
 _sub_cache: dict[str, tuple[int | None, float]] = {}  # {channel_id: (count, expires_at)}
 
 
+def scrape_channel_country(channel_id: str) -> str | None:
+    """País do canal na página /channel/ (fallback sem Data API)."""
+    cid = (channel_id or "").strip()
+    if not cid:
+        return None
+    try:
+        resp = requests.get(
+            CHANNEL_URL.format(channel_id=cid),
+            headers={"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"},
+            timeout=12,
+        )
+        if resp.status_code != 200:
+            return None
+        html = resp.text
+        for pattern in (
+            r'"countryCode"\s*:\s*"([A-Z]{2})"',
+            r'"country"\s*:\s*"([A-Z]{2})"',
+        ):
+            m = re.search(pattern, html)
+            if m:
+                return m.group(1).upper()
+    except Exception:
+        return None
+    return None
+
+
+def scrape_channel_countries_batch(
+    channel_ids: list[str],
+    *,
+    max_workers: int = 6,
+) -> dict[str, str | None]:
+    """Raspa país do canal em paralelo (sem quota Data API)."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    unique = list(dict.fromkeys(c for c in channel_ids if (c or "").strip()))
+    if not unique:
+        return {}
+    out: dict[str, str | None] = {}
+    workers = min(max(1, max_workers), len(unique))
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        futures = {executor.submit(scrape_channel_country, cid): cid for cid in unique}
+        for future in as_completed(futures):
+            cid = futures[future]
+            try:
+                out[cid] = future.result()
+            except Exception:
+                out[cid] = None
+    return out
+
+
 def clear_subscriber_scrape_memory_cache() -> None:
     """Invalida cache in-process (ex.: após corrigir parser ou refresh forçado)."""
     _sub_cache.clear()

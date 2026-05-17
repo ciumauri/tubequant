@@ -20,7 +20,10 @@ from app.repositories.youtube_channel_subscriber_cache_repository import (
 from app.repositories.youtube_video_discovery_cache_repository import (
     YoutubeVideoDiscoveryCacheRepository,
 )
-from app.services.youtube_search_live_data_api import fetch_channels_subscriber_counts_batch
+from app.services.youtube_search_live_data_api import (
+    fetch_channels_country_batch,
+    fetch_channels_subscriber_counts_batch,
+)
 from app.services.discovery_cache_published_backfill import (
     backfill_missing_published_at,
     compute_backfill_limit,
@@ -83,6 +86,7 @@ class DiscoveryCacheRefreshService:
         if not rows:
             sub_repair = self._refresh_subscribers_across_index(key, errors)
             repair_channels = sub_repair.get("channels", []) or []
+            country_n = self._refresh_channel_countries_across_index(key, errors)
             baseline_n = (
                 self._recompute_baselines_and_z_scores(repair_channels, errors) if repair_channels else 0
             )
@@ -95,6 +99,7 @@ class DiscoveryCacheRefreshService:
                 "videos_refreshed": 0,
                 "channels_sub_repaired": sub_repair.get("channels_repaired", 0),
                 "videos_sub_updated": sub_repair.get("videos_updated", 0),
+                "videos_country_updated": country_n,
                 "channels_baseline_updated": baseline_n,
                 "published_backfill": pub_n,
                 "errors": errors,
@@ -157,6 +162,7 @@ class DiscoveryCacheRefreshService:
             distinct_channels = sorted({c for c in channel_by_video.values() if c})
             sub_repair = self._refresh_subscribers_across_index(key, errors)
             repair_channels = sub_repair.get("channels", []) or []
+            country_n = self._refresh_channel_countries_across_index(key, errors)
             baseline_ids = sorted(set(distinct_channels) | set(repair_channels))
             baseline_n = self._recompute_baselines_and_z_scores(baseline_ids, errors)
             self._db.commit()
@@ -183,6 +189,7 @@ class DiscoveryCacheRefreshService:
             "videos_refreshed": refreshed,
             "channels_sub_repaired": sub_repair.get("channels_repaired", 0),
             "videos_sub_updated": sub_repair.get("videos_updated", 0),
+            "videos_country_updated": country_n,
             "channels_baseline_updated": baseline_n,
             "errors": errors,
         }
@@ -324,6 +331,61 @@ class DiscoveryCacheRefreshService:
             "videos_updated": videos_updated,
             "channels": repaired_ids,
         }
+
+    def _select_channels_for_country_refresh(self, limit: int) -> list[str]:
+        rows = (
+            self._db.query(YoutubeVideoDiscoveryCache.channel_id)
+            .filter(YoutubeVideoDiscoveryCache.channel_id.isnot(None))
+            .group_by(YoutubeVideoDiscoveryCache.channel_id)
+            .order_by(func.max(YoutubeVideoDiscoveryCache.updated_at).desc())
+            .limit(max(1, limit))
+            .all()
+        )
+        return [str(r[0]) for r in rows if r[0]]
+
+    def _refresh_channel_countries_across_index(
+        self,
+        api_key: str,
+        errors: list[str],
+    ) -> int:
+        """Reclassifica país pelo canal (corrige índice gravado com gl= da busca warm)."""
+        cap = max(
+            1,
+            int(getattr(settings, "discovery_cache_max_channels_sub_refresh_per_run", 300) or 300),
+        )
+        channel_ids = self._select_channels_for_country_refresh(cap)
+        if not channel_ids or not api_key:
+            return 0
+
+        from app.services.youtube_scraper import scrape_channel_countries_batch
+
+        country_map: dict[str, str | None] = {}
+        try:
+            country_map = fetch_channels_country_batch(api_key, channel_ids)
+        except Exception as exc:
+            errors.append(f"channels.country refresh: {exc}")
+
+        missing = [c for c in channel_ids if not country_map.get(c)]
+        if missing:
+            try:
+                scraped = scrape_channel_countries_batch(missing, max_workers=4)
+                for cid, cc in scraped.items():
+                    if cc:
+                        country_map[cid] = cc
+            except Exception as exc:
+                errors.append(f"scrape channel country refresh: {exc}")
+
+        videos_updated = 0
+        for cid, cc in country_map.items():
+            if not cc:
+                continue
+            n = (
+                self._db.query(YoutubeVideoDiscoveryCache)
+                .filter(YoutubeVideoDiscoveryCache.channel_id == cid)
+                .update({YoutubeVideoDiscoveryCache.country: cc}, synchronize_session=False)
+            )
+            videos_updated += int(n)
+        return videos_updated
 
     def _resolve_subscriber_counts(
         self,

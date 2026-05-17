@@ -84,7 +84,12 @@ def get_discovery_top_outliers(
     views_max: Optional[int] = Query(None, ge=0),
     multiplier_min: Optional[float] = Query(None, ge=0),
     multiplier_max: Optional[float] = Query(None, ge=0),
-    country: Optional[str] = Query(None, min_length=2, max_length=8, description="Código país (ex.: BR)."),
+    country: Optional[str] = Query(
+        None,
+        min_length=2,
+        max_length=8,
+        description="País do canal (origem do criador, snippet.country). Não é a região gl= da busca warm.",
+    ),
     content_type: IndexedVideoContentType = Query(
         IndexedVideoContentType.all,
         description="Filtrar por Shorts vs vídeo longo.",

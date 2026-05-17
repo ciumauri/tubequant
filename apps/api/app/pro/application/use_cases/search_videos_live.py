@@ -17,6 +17,7 @@ from app.services.youtube_scraper import (
     scrape_youtube_search_first_page,
 )
 from app.services.youtube_search_live_data_api import (
+    fetch_channels_country_batch,
     fetch_channels_subscriber_counts_batch,
     is_live_search_data_api_continuation,
     pack_live_search_page_token,
@@ -89,7 +90,7 @@ def _raw_to_items(
                 channel_id=v.get("channel_id"),
                 thumbnail_url=_thumbnail_url(video_id, v.get("thumbnail_url")),
                 source=query[:64],
-                country=country,
+                country=None,
                 scraped_at=None,
                 magic_score=magic,
                 is_outlier=outlier,
@@ -215,6 +216,7 @@ class SearchVideosLiveUseCase:
         q = (query or "").strip()
         enriched = _raw_to_items(all_raw, q, effective_country, favorited_ids)
         enriched = self._enrich_with_channel_subs(enriched, data_api_key=data_api_key)
+        enriched = self._enrich_with_channel_country(enriched, data_api_key=data_api_key)
         # Índice global: persiste tudo que foi enriquecido pela busca, antes dos filtros
         # da UI (outliers_only, multiplicador, excluir música, etc.) — senão o cache mal cresce.
         write_ok, write_err = self._persist_discovery_cache(enriched)
@@ -694,6 +696,45 @@ class SearchVideosLiveUseCase:
                     }
                 )
             )
+        return out
+
+    def _enrich_with_channel_country(
+        self,
+        items: list[ScrapedVideoItem],
+        *,
+        data_api_key: Optional[str] = None,
+    ) -> list[ScrapedVideoItem]:
+        """País do canal (origem), não a região gl= da busca — evita NDTV IN aparecer em filtro BR."""
+        from app.services.youtube_scraper import scrape_channel_countries_batch
+
+        channel_ids = list({it.channel_id for it in items if it.channel_id})
+        if not channel_ids:
+            return items
+
+        country_map: dict[str, str | None] = {}
+        if data_api_key:
+            try:
+                country_map = fetch_channels_country_batch(data_api_key, channel_ids)
+            except Exception as exc:
+                logger.warning("channels.country batch ignorado: %s", exc)
+
+        missing = [cid for cid in channel_ids if not country_map.get(cid)]
+        if missing:
+            try:
+                scraped = scrape_channel_countries_batch(missing, max_workers=6)
+                for cid, cc in scraped.items():
+                    if cc and not country_map.get(cid):
+                        country_map[cid] = cc
+            except Exception as exc:
+                logger.warning("scrape channel country ignorado: %s", exc)
+
+        out: list[ScrapedVideoItem] = []
+        for it in items:
+            cc = country_map.get(it.channel_id) if it.channel_id else None
+            if cc:
+                out.append(it.model_copy(update={"country": cc}))
+            else:
+                out.append(it.model_copy(update={"country": None}))
         return out
 
     def _apply_filters(

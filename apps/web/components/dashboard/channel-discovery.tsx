@@ -1051,7 +1051,7 @@ export function ChannelDiscovery() {
               </div>
               <div className="sm:col-span-2 lg:col-span-1 xl:col-span-2">
                 <label className="mb-2 block text-sm font-medium text-foreground">
-                  {t('pages.channelDiscovery.outliersFilterRegion', 'Região')}
+                  {t('pages.channelDiscovery.outliersFilterRegion', 'País do canal')}
                 </label>
                 <select
                   className={selectFieldClass}

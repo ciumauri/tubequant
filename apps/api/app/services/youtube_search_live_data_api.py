@@ -215,6 +215,35 @@ def search_videos_live_data_api_page(
     return raw, next_pt
 
 
+def fetch_channels_country_batch(api_key: str, channel_ids: list[str]) -> dict[str, str | None]:
+    """
+    País de origem do canal (snippet.country), não a região ``gl`` da busca.
+    Vídeos com dublagem automática continuam associados ao canal (ex.: IN), não ao BR da pesquisa.
+    """
+    out: dict[str, str | None] = {}
+    ids = list(dict.fromkeys(str(x).strip() for x in channel_ids if str(x).strip()))
+    if not ids or not api_key:
+        return out
+    with httpx.Client(timeout=22.0) as client:
+        for i in range(0, len(ids), 50):
+            batch = ids[i : i + 50]
+            r = client.get(
+                CHANNELS_LIST_URL,
+                params={"part": "snippet", "id": ",".join(batch), "key": api_key},
+            )
+            if r.status_code != 200:
+                continue
+            data = r.json() if r.content else {}
+            for it in data.get("items") or []:
+                cid = str(it.get("id") or "").strip()
+                if not cid:
+                    continue
+                cc = (it.get("snippet") or {}).get("country")
+                if cc and len(str(cc).strip()) == 2:
+                    out[cid] = str(cc).strip().upper()
+    return out
+
+
 def fetch_channels_subscriber_counts_batch(
     api_key: str, channel_ids: list[str]
 ) -> dict[str, int | None]:
