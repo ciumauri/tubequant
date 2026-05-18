@@ -85,6 +85,71 @@ export interface AdminDiscoveryTaskStatus {
   error_message: string | null
 }
 
+export interface AdminDiscoveryIndexVideoItem {
+  video_id: string
+  title: string | null
+  thumbnail: string | null
+  channel_id: string | null
+  channel: string | null
+  country: string | null
+  published_at: string | null
+  channel_subscriber_count: number | null
+  stats: {
+    views: number | null
+    z_score: number | null
+    performance_multiplier: number | null
+    is_explosive: boolean
+  }
+}
+
+export interface AdminDiscoveryIndexVideosResponse {
+  items: AdminDiscoveryIndexVideoItem[]
+  meta: {
+    count: number
+    offset: number
+    limit: number
+    has_more: boolean
+  }
+}
+
+export async function getAdminDiscoveryIndexVideos(params: {
+  country?: string
+  q?: string
+  min_z_score?: number
+  limit?: number
+  offset?: number
+}): Promise<AdminDiscoveryIndexVideosResponse> {
+  const sp = new URLSearchParams()
+  sp.set('min_z_score', String(params.min_z_score ?? 0))
+  if (params.country?.trim()) sp.set('country', params.country.trim().toUpperCase())
+  if (params.q?.trim()) sp.set('q', params.q.trim())
+  if (params.limit != null) sp.set('limit', String(params.limit))
+  if (params.offset != null) sp.set('offset', String(params.offset))
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/discovery/index-videos?${sp}`, {
+    headers: authHeaders(),
+  })
+  if (!res.ok) {
+    throw new Error(res.status === 403 ? 'Acesso restrito a administradores' : 'Erro ao listar vídeos do índice')
+  }
+  return res.json()
+}
+
+export async function excludeAdminDiscoveryIndexVideo(
+  videoId: string,
+): Promise<{ ok: boolean; video_id: string; excluded_total: number }> {
+  const vid = encodeURIComponent(videoId.trim())
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/discovery/index-videos/${vid}`, {
+    method: 'DELETE',
+    headers: authHeaders(),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    const detail = typeof err.detail === 'string' ? err.detail : 'Erro ao excluir vídeo'
+    throw new Error(detail)
+  }
+  return res.json()
+}
+
 export async function getAdminDiscoveryTaskStatus(taskId: string): Promise<AdminDiscoveryTaskStatus> {
   const tid = encodeURIComponent(taskId.trim())
   const res = await fetch(`${getApiBaseUrl()}/api/admin/discovery/tasks/${tid}/status`, {

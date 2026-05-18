@@ -1,23 +1,30 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Globe, Loader2, RefreshCw, TrendingUp, Activity, Info, Calendar } from 'lucide-react'
+import { Globe, Loader2, RefreshCw, TrendingUp, Activity, Info, Calendar, Trash2, Search, ExternalLink } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { toast } from '@/lib/utils/toast'
 import {
   getAdminDiscoveryIndexCountryCounts,
+  getAdminDiscoveryIndexVideos,
   getAdminDiscoveryJobLogs,
   getAdminDiscoveryTaskStatus,
+  excludeAdminDiscoveryIndexVideo,
   queueAdminDiscoveryJob,
+  type AdminDiscoveryIndexVideoItem,
   type AdminDiscoveryJobLogItem,
   type AdminDiscoveryQueueableJob,
   type AdminDiscoveryStatsByCountry,
 } from '@/lib/api/admin-discovery-monitor'
+import { YOUTUBE_REGION_ISO_CODES } from '@/lib/youtube-region-codes'
 import { useLocale } from '@/lib/contexts/locale-context'
 import { t } from '@/lib/i18n/translate'
+
+const YOUTUBE_WATCH = 'https://www.youtube.com/watch?v='
 
 const POLL_MS = 3000
 
@@ -43,6 +50,14 @@ export function AdminDiscoveryMonitorPage() {
   } | null>(null)
   const [longPending, setLongPending] = useState(false)
   const logBoxRef = useRef<HTMLDivElement>(null)
+
+  const [curateCountry, setCurateCountry] = useState('BR')
+  const [curateQuery, setCurateQuery] = useState('')
+  const [curateVideos, setCurateVideos] = useState<AdminDiscoveryIndexVideoItem[]>([])
+  const [curateHasMore, setCurateHasMore] = useState(false)
+  const [curateOffset, setCurateOffset] = useState(0)
+  const [curateLoading, setCurateLoading] = useState(false)
+  const [excludingVideoId, setExcludingVideoId] = useState<string | null>(null)
 
   const loadStats = useCallback(async () => {
     try {
@@ -138,6 +153,53 @@ export function AdminDiscoveryMonitorPage() {
     const t = window.setTimeout(() => setLongPending(true), 14000)
     return () => window.clearTimeout(t)
   }, [trackedTaskId, celeryStatus?.state])
+
+  const loadCurateVideos = useCallback(
+    async (append: boolean) => {
+      setCurateLoading(true)
+      try {
+        const offset = append ? curateOffset : 0
+        const res = await getAdminDiscoveryIndexVideos({
+          country: curateCountry || undefined,
+          q: curateQuery.trim() || undefined,
+          min_z_score: 0,
+          limit: 48,
+          offset,
+        })
+        setCurateVideos((prev) => (append ? [...prev, ...res.items] : res.items))
+        setCurateHasMore(Boolean(res.meta?.has_more))
+        setCurateOffset(offset + res.items.length)
+      } catch (e) {
+        toast.error(t('adminDiscovery.curateLoadError', 'Erro ao carregar vídeos'), {
+          description: e instanceof Error ? e.message : undefined,
+        })
+      } finally {
+        setCurateLoading(false)
+      }
+    },
+    [curateCountry, curateQuery, curateOffset],
+  )
+
+  const handleExcludeVideo = async (videoId: string) => {
+    const msg = t(
+      'adminDiscovery.curateExcludeConfirm',
+      'Remover este vídeo do índice global? Não volta pelo warm automaticamente.',
+    )
+    if (!window.confirm(msg)) return
+    setExcludingVideoId(videoId)
+    try {
+      await excludeAdminDiscoveryIndexVideo(videoId)
+      setCurateVideos((prev) => prev.filter((v) => v.video_id !== videoId))
+      await loadStats()
+      toast.success(t('adminDiscovery.curateExcluded', 'Vídeo excluído do índice'))
+    } catch (e) {
+      toast.error(t('adminDiscovery.curateExcludeError', 'Erro ao excluir'), {
+        description: e instanceof Error ? e.message : undefined,
+      })
+    } finally {
+      setExcludingVideoId(null)
+    }
+  }
 
   const trigger = async (job: AdminDiscoveryQueueableJob) => {
     setQueueing(job)
@@ -314,6 +376,154 @@ export function AdminDiscoveryMonitorPage() {
                   ))}
               </div>
             </>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <Card className="card-neon border bg-surface-raised">
+        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
+          <div>
+            <CardTitle className="text-base font-semibold">
+              {t('adminDiscovery.curateTitle', 'Curadoria do índice')}
+            </CardTitle>
+            <CardDescription>
+              {t(
+                'adminDiscovery.curateHint',
+                'Liste vídeos errados (país errado, dublagem, etc.) e exclua do índice global. Afeta todos os utilizadores.',
+              )}
+            </CardDescription>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="gap-2"
+            disabled={curateLoading}
+            onClick={() => {
+              setCurateOffset(0)
+              void loadCurateVideos(false)
+            }}
+          >
+            {curateLoading ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
+            {t('adminDiscovery.curateSearch', 'Carregar lista')}
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap gap-3">
+            <div className="min-w-[140px] flex-1 sm:max-w-[200px]">
+              <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                {t('adminDiscovery.curateCountry', 'País no índice')}
+              </label>
+              <select
+                className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
+                value={curateCountry}
+                onChange={(e) => setCurateCountry(e.target.value)}
+              >
+                <option value="">{t('adminDiscovery.curateCountryAll', 'Todos')}</option>
+                {YOUTUBE_REGION_ISO_CODES.map((code) => (
+                  <option key={code} value={code}>
+                    {code}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="min-w-[200px] flex-[2]">
+              <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                {t('adminDiscovery.curateQuery', 'Título contém')}
+              </label>
+              <Input
+                value={curateQuery}
+                onChange={(e) => setCurateQuery(e.target.value)}
+                placeholder={t('adminDiscovery.curateQueryPh', 'opcional')}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    setCurateOffset(0)
+                    void loadCurateVideos(false)
+                  }
+                }}
+              />
+            </div>
+          </div>
+
+          {curateVideos.length > 0 ? (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {curateVideos.map((v) => {
+                const thumb =
+                  v.thumbnail ||
+                  (v.video_id ? `https://img.youtube.com/vi/${v.video_id}/mqdefault.jpg` : '')
+                return (
+                  <div
+                    key={v.video_id}
+                    className="flex flex-col overflow-hidden rounded-lg border border-border bg-surface"
+                  >
+                    <a
+                      href={`${YOUTUBE_WATCH}${v.video_id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="relative aspect-video bg-muted"
+                    >
+                      {thumb ? (
+                        <img src={thumb} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
+                      ) : null}
+                      {v.country ? (
+                        <span className="absolute left-2 top-2 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-white">
+                          {v.country}
+                        </span>
+                      ) : null}
+                    </a>
+                    <div className="flex flex-1 flex-col gap-2 p-2">
+                      <p className="line-clamp-2 text-xs font-medium leading-snug">{v.title || v.video_id}</p>
+                      <p className="truncate text-[11px] text-muted-foreground">{v.channel || v.channel_id || '—'}</p>
+                      <div className="mt-auto flex gap-1.5">
+                        <a
+                          href={`${YOUTUBE_WATCH}${v.video_id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-md border border-border text-[11px] hover:bg-muted"
+                        >
+                          <ExternalLink className="size-3" />
+                          YouTube
+                        </a>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          className="size-8 shrink-0 text-destructive hover:bg-destructive/10"
+                          disabled={excludingVideoId === v.video_id}
+                          title={t('adminDiscovery.curateExclude', 'Excluir do índice')}
+                          onClick={() => void handleExcludeVideo(v.video_id)}
+                        >
+                          {excludingVideoId === v.video_id ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="size-3.5" />
+                          )}
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {t('adminDiscovery.curateEmpty', 'Escolha o país e carregue a lista para excluir vídeos errados.')}
+            </p>
+          )}
+
+          {curateHasMore ? (
+            <div className="flex justify-center">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={curateLoading}
+                onClick={() => void loadCurateVideos(true)}
+              >
+                {curateLoading ? <Loader2 className="size-4 animate-spin" /> : null}
+                {t('adminDiscovery.curateMore', 'Carregar mais')}
+              </Button>
+            </div>
           ) : null}
         </CardContent>
       </Card>

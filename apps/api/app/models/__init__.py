@@ -4,6 +4,7 @@ from app.models.video import Video, MetricsHistory
 from app.models.youtube_cache import YouTubeCache
 from app.models.youtube_channel_subscriber_cache import YoutubeChannelSubscriberCache
 from app.models.youtube_video_discovery_cache import YoutubeVideoDiscoveryCache
+from app.models.youtube_video_discovery_excluded import YoutubeVideoDiscoveryExcluded
 from app.models.youtube_channel_discovery_baseline import YoutubeChannelDiscoveryBaseline
 from app.models.discovery_query_popularity import DiscoveryQueryPopularity
 from app.models.discovery_job_log import DiscoveryJobLog
@@ -33,6 +34,7 @@ __all__ = [
     "User", "UserRole", "Channel", "ChannelMetricsSnapshot", "UserChannel",
     "Video", "MetricsHistory", "YouTubeCache", "YoutubeChannelSubscriberCache",
     "YoutubeVideoDiscoveryCache",
+    "YoutubeVideoDiscoveryExcluded",
     "YoutubeChannelDiscoveryBaseline",
     "DiscoveryQueryPopularity",
     "DiscoveryJobLog",

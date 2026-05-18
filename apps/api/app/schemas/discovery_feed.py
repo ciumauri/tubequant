@@ -31,6 +31,7 @@ class DiscoveryFeedItem(BaseModel):
     )
     stats: DiscoveryFeedVideoStats
     channel_baseline: DiscoveryFeedChannelBaseline | None = None
+    country: str | None = Field(None, description="País do canal (ISO) no índice")
 
 
 class DiscoveryFeedMeta(BaseModel):

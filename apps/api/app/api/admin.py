@@ -12,7 +12,7 @@ from uuid import UUID
 
 from app.core.database import get_db
 from app.api.dependencies import get_current_user, get_current_admin_user
-from typing import Literal
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 from app.models.user import User, UserRole, SubscriptionPlan
@@ -70,12 +70,15 @@ from app.services.plan_pricing_service import PlanPricingService
 from app.repositories.youtube_video_discovery_cache_repository import YoutubeVideoDiscoveryCacheRepository
 from app.services.discovery_job_log_service import list_discovery_job_logs
 from app.schemas.admin_discovery_monitor import (
+    AdminDiscoveryExcludeVideoResponse,
     AdminDiscoveryJobLogItem,
     AdminDiscoveryJobLogsResponse,
     AdminDiscoveryQueueJobResponse,
     AdminDiscoveryStatsByCountryResponse,
     AdminDiscoveryTaskStatusResponse,
 )
+from app.schemas.discovery_feed import DiscoveryFeedResponse
+from app.pro.application.use_cases.get_discovery_feed import GetDiscoveryFeedUseCase
 
 
 class AdminDiscoveryQueueableJob(str, Enum):
@@ -808,6 +811,57 @@ def admin_discovery_index_country_counts(
     _ = current_user
     total, by_country = YoutubeVideoDiscoveryCacheRepository(db).count_index_by_country()
     return AdminDiscoveryStatsByCountryResponse(total_indexed=total, by_country=by_country)
+
+
+@router.get(
+    "/discovery/index-videos",
+    response_model=DiscoveryFeedResponse,
+    summary="Lista vídeos do índice global (curadoria admin)",
+)
+def admin_discovery_index_videos(
+    min_z_score: float = Query(0.0, ge=0),
+    days_ago: Optional[float] = Query(None, ge=0, le=730),
+    q: Optional[str] = Query(None, max_length=200),
+    country: Optional[str] = Query(None, min_length=2, max_length=8),
+    limit: int = Query(48, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=50_000),
+    exclude_music: bool = Query(True),
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    _ = current_user
+    return GetDiscoveryFeedUseCase(db).execute(
+        min_z_score=min_z_score,
+        days_ago=days_ago,
+        limit=limit,
+        offset=offset,
+        q=q,
+        country=(country or "").strip().upper() or None,
+        exclude_music=exclude_music,
+    )
+
+
+@router.delete(
+    "/discovery/index-videos/{video_id}",
+    response_model=AdminDiscoveryExcludeVideoResponse,
+    summary="Remove vídeo do índice global (blocklist)",
+)
+def admin_exclude_discovery_index_video(
+    video_id: str,
+    current_user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+):
+    vid = (video_id or "").strip()
+    if not vid or len(vid) > 32:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="video_id inválido")
+    repo = YoutubeVideoDiscoveryCacheRepository(db)
+    if not repo.exclude_video_from_index(vid, excluded_by_user_id=str(current_user.id)):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="video_id inválido")
+    return AdminDiscoveryExcludeVideoResponse(
+        ok=True,
+        video_id=vid[:32],
+        excluded_total=repo.count_excluded(),
+    )
 
 
 @router.get(

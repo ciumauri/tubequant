@@ -32,6 +32,12 @@ class AdminDiscoveryQueueJobResponse(BaseModel):
     detail: str | None = None
 
 
+class AdminDiscoveryExcludeVideoResponse(BaseModel):
+    ok: bool = True
+    video_id: str
+    excluded_total: int = Field(..., ge=0, description="Total na blocklist após esta exclusão")
+
+
 class AdminDiscoveryTaskStatusResponse(BaseModel):
     """Estado da tarefa no broker (útil quando job-logs está vazio = worker não correu)."""
 

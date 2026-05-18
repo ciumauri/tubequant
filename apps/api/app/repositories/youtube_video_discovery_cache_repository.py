@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.models.youtube_video_discovery_cache import YoutubeVideoDiscoveryCache
+from app.models.youtube_video_discovery_excluded import YoutubeVideoDiscoveryExcluded
 from app.schemas.dashboard import ScrapedVideoItem
 from app.utils.discovery_published_at import parse_video_published_at
 
@@ -36,6 +37,19 @@ class YoutubeVideoDiscoveryCacheRepository:
         if not items:
             return
         slice_items: list[ScrapedVideoItem] = list(items[:max_rows])
+        candidate_ids = [(it.video_id or "").strip()[:32] for it in slice_items]
+        candidate_ids = [v for v in candidate_ids if v]
+        if candidate_ids:
+            blocked = {
+                str(r[0])
+                for r in self._db.query(YoutubeVideoDiscoveryExcluded.video_id)
+                .filter(YoutubeVideoDiscoveryExcluded.video_id.in_(candidate_ids))
+                .all()
+            }
+            if blocked:
+                slice_items = [it for it in slice_items if (it.video_id or "").strip() not in blocked]
+        if not slice_items:
+            return
         now = datetime.now(timezone.utc)
         tbl = YoutubeVideoDiscoveryCache.__table__
         rows: list[dict] = []
@@ -246,3 +260,29 @@ class YoutubeVideoDiscoveryCacheRepository:
                 continue
             by_country[cc] = int(cnt)
         return total, by_country
+
+    def exclude_video_from_index(
+        self,
+        video_id: str,
+        *,
+        excluded_by_user_id: str | None = None,
+    ) -> bool:
+        """Remove do índice e impede re-ingestão automática (warm). Idempotente."""
+        vid = (video_id or "").strip()[:32]
+        if not vid:
+            return False
+        row = self._db.get(YoutubeVideoDiscoveryCache, vid)
+        if row:
+            self._db.delete(row)
+        if not self._db.get(YoutubeVideoDiscoveryExcluded, vid):
+            self._db.add(
+                YoutubeVideoDiscoveryExcluded(
+                    video_id=vid,
+                    excluded_by_user_id=excluded_by_user_id,
+                )
+            )
+        self._db.commit()
+        return True
+
+    def count_excluded(self) -> int:
+        return int(self._db.query(func.count()).select_from(YoutubeVideoDiscoveryExcluded).scalar() or 0)

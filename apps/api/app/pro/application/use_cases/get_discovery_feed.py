@@ -108,6 +108,7 @@ class GetDiscoveryFeedUseCase:
                         is_explosive=bool(z is not None and z > 3.5),
                     ),
                     channel_baseline=cb_model,
+                    country=(r.country or "").strip().upper() or None,
                 )
             )
         return DiscoveryFeedResponse(
