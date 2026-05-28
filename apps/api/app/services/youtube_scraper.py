@@ -685,7 +685,13 @@ def _parse_subscriber_count_text(text: str) -> int | None:
 
 
 def _sub_count_from_renderer_block(block: str) -> int | None:
-    """Dentro de um bloco JSON (owner/metadata): runs antes de simpleText (PT-BR completo)."""
+    """Dentro de um bloco JSON (owner/metadata): número exato antes de texto abreviado."""
+    numeric = re.search(r'"subscriberCount"\s*:\s*"(\d+)"', block)
+    if numeric:
+        try:
+            return int(numeric.group(1))
+        except ValueError:
+            pass
     runs = re.search(
         r'"subscriberCountText"[\s\S]{0,500}?"runs"\s*:\s*\[[\s\S]{0,250}?"text"\s*:\s*"([^"]+)"',
         block,
@@ -703,54 +709,72 @@ def _sub_count_from_renderer_block(block: str) -> int | None:
     return None
 
 
+def _channel_id_from_video_details(html: str) -> str | None:
+    m = re.search(
+        r'"videoDetails"\s*:\s*\{[\s\S]{0,5000}?"channelId"\s*:\s*"(UC[^"]+)"',
+        html,
+    )
+    return m.group(1) if m else None
+
+
 def _extract_sub_count_from_watch_html(html: str, channel_id: str | None = None) -> int | None:
     """
     Inscritos do canal dono do vídeo na watch page.
     Não usa o primeiro subscriberCountText da página (sidebar/recomendados).
     """
-    cid = (channel_id or "").strip() or None
-    if not cid:
-        m = re.search(r'"videoDetails"\s*:\s*\{[^}]*"channelId"\s*:\s*"(UC[^"]+)"', html)
+    cid = (channel_id or "").strip() or _channel_id_from_video_details(html)
+    vd_pos = html.find('"videoDetails"')
+    scope = html[vd_pos:] if vd_pos >= 0 else html
+
+    for anchor, _ in (
+        (r'"videoOwnerRenderer"\s*:\s*\{', False),
+        (r'"playerMicroformatRenderer"\s*:\s*\{', False),
+    ):
+        m = re.search(anchor, scope if cid else html)
         if not m:
-            m = re.search(r'"channelId"\s*:\s*"(UC[^"]+)"', html)
+            continue
+        chunk = (scope if cid else html)[m.start() : m.start() + 12_000]
+        n = _sub_count_from_renderer_block(chunk)
+        if n is not None:
+            return n
+
+    if not cid:
+        return None
+
+    esc = re.escape(cid)
+
+    # Microformat / owner com externalChannelId = dono (contador numérico exato)
+    for pattern in (
+        rf'"externalChannelId"\s*:\s*"{esc}"[\s\S]{{0,3000}}?"subscriberCount"\s*:\s*"(\d+)"',
+        rf'"channelId"\s*:\s*"{esc}"[\s\S]{{0,3000}}?"subscriberCount"\s*:\s*"(\d+)"',
+    ):
+        m = re.search(pattern, scope)
         if m:
-            cid = m.group(1)
+            try:
+                return int(m.group(1))
+            except ValueError:
+                pass
 
-    owner = re.search(r'"videoOwnerRenderer"\s*:\s*\{', html)
-    if owner:
-        chunk = html[owner.start() : owner.start() + 6000]
-        n = _sub_count_from_renderer_block(chunk)
-        if n is not None:
-            return n
+    for pattern in (
+        rf'"channelId"\s*:\s*"{esc}"[\s\S]{{0,3500}}?"subscriberCount"\s*:\s*"(\d+)"',
+        rf'"{esc}"[\s\S]{{0,3500}}?"subscriberCount"\s*:\s*"(\d+)"',
+    ):
+        m = re.search(pattern, scope)
+        if m:
+            try:
+                return int(m.group(1))
+            except ValueError:
+                pass
 
-    micro = re.search(r'"playerMicroformatRenderer"\s*:\s*\{', html)
-    if micro:
-        chunk = html[micro.start() : micro.start() + 8000]
-        n = _sub_count_from_renderer_block(chunk)
-        if n is not None:
-            return n
-
-    if cid:
-        esc = re.escape(cid)
-        for pattern in (
-            rf'"{esc}"[\s\S]{{0,3500}}?"subscriberCount"\s*:\s*"(\d+)"',
-            rf'"channelId"\s*:\s*"{esc}"[\s\S]{{0,3500}}?"subscriberCount"\s*:\s*"(\d+)"',
-        ):
-            m = re.search(pattern, html)
-            if m:
-                try:
-                    return int(m.group(1))
-                except ValueError:
-                    pass
-        for pattern in (
-            rf'"{esc}"[\s\S]{{0,3500}}?"subscriberCountText"[\s\S]{{0,500}}?"runs"\s*:\s*\[[\s\S]{{0,250}}?"text"\s*:\s*"([^"]+)"',
-            rf'"{esc}"[\s\S]{{0,3500}}?"subscriberCountText"[\s\S]{{0,500}}?"simpleText"\s*:\s*"([^"]+)"',
-        ):
-            m = re.search(pattern, html)
-            if m:
-                n = _parse_subscriber_count_text(m.group(1))
-                if n is not None:
-                    return n
+    for pattern in (
+        rf'"channelId"\s*:\s*"{esc}"[\s\S]{{0,3500}}?"subscriberCountText"[\s\S]{{0,500}}?"runs"\s*:\s*\[[\s\S]{{0,250}}?"text"\s*:\s*"([^"]+)"',
+        rf'"channelId"\s*:\s*"{esc}"[\s\S]{{0,3500}}?"subscriberCountText"[\s\S]{{0,500}}?"simpleText"\s*:\s*"([^"]+)"',
+    ):
+        m = re.search(pattern, scope)
+        if m:
+            n = _parse_subscriber_count_text(m.group(1))
+            if n is not None:
+                return n
 
     return None
 

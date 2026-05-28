@@ -129,8 +129,21 @@ class DiscoveryCacheRefreshService:
                     ).strip()
                     if cid and vid:
                         ch_video_map[cid] = vid
+                channel_max_views: dict[str, int] = {}
+                for vid in batch:
+                    info = video_map.get(vid) or {}
+                    cid_mv = (
+                        (info.get("channel_id") or channel_by_video.get(vid) or "").strip() or None
+                    )
+                    vc_mv = int(info.get("view_count") or 0)
+                    if cid_mv and vc_mv > 0:
+                        channel_max_views[cid_mv] = max(channel_max_views.get(cid_mv, 0), vc_mv)
                 subs_map = self._resolve_subscriber_counts(
-                    ch_ids, key, errors, channel_video_map=ch_video_map
+                    ch_ids,
+                    key,
+                    errors,
+                    channel_video_map=ch_video_map,
+                    channel_max_views=channel_max_views,
                 )
 
                 now = datetime.now(timezone.utc)
@@ -302,8 +315,24 @@ class DiscoveryCacheRefreshService:
             batch = pairs[i : i + 50]
             cids = [cid for cid, _ in batch]
             ch_video_map = {cid: vid for cid, vid in batch if vid}
+            views_rows = (
+                self._db.query(
+                    YoutubeVideoDiscoveryCache.channel_id,
+                    func.max(YoutubeVideoDiscoveryCache.view_count),
+                )
+                .filter(YoutubeVideoDiscoveryCache.channel_id.in_(cids))
+                .group_by(YoutubeVideoDiscoveryCache.channel_id)
+                .all()
+            )
+            channel_max_views = {
+                str(ch): int(mx) for ch, mx in views_rows if ch and mx is not None
+            }
             subs_map = self._resolve_subscriber_counts(
-                cids, api_key, errors, channel_video_map=ch_video_map
+                cids,
+                api_key,
+                errors,
+                channel_video_map=ch_video_map,
+                channel_max_views=channel_max_views,
             )
             for cid in cids:
                 sub = subs_map.get(cid)
@@ -394,6 +423,7 @@ class DiscoveryCacheRefreshService:
         errors: list[str],
         *,
         channel_video_map: dict[str, str] | None = None,
+        channel_max_views: dict[str, int] | None = None,
     ) -> dict[str, int | None]:
         if not channel_ids:
             return {}
@@ -421,15 +451,31 @@ class DiscoveryCacheRefreshService:
             except Exception as exc:
                 errors.append(f"scrape inscritos: {exc}")
 
-        # Refresh: não reutilizar cache BD com 109K do sidebar — scrape falhou → Data API.
+        from app.utils.subscriber_count_validation import (
+            coalesce_subscriber_count,
+            is_subscriber_count_suspicious_for_views,
+        )
+
+        scraped_raw = dict(subs)
+        views_map = channel_max_views or {}
+        for cid in uniq:
+            if is_subscriber_count_suspicious_for_views(subs.get(cid), views_map.get(cid)):
+                subs[cid] = None
+
+        # Refresh: scrape duvidoso ou ausente → Data API (não cache BD envenenado).
         missing = [c for c in uniq if subs.get(c) is None]
         if missing and api_key:
             try:
                 fresh = fetch_channels_subscriber_counts_batch(api_key, missing)
                 for cid in missing:
-                    if cid in fresh:
-                        subs[cid] = fresh[cid]
-                        to_persist[cid] = fresh[cid]
+                    merged = coalesce_subscriber_count(
+                        scraped=scraped_raw.get(cid),
+                        api=fresh.get(cid),
+                        view_count=views_map.get(cid),
+                    )
+                    if merged is not None:
+                        subs[cid] = merged
+                        to_persist[cid] = merged
             except Exception as exc:
                 errors.append(f"channels.list batch: {exc}")
 

@@ -650,12 +650,35 @@ class SearchVideosLiveUseCase:
                 if n is not None:
                     sub_counts[cid] = n
 
+        from app.utils.subscriber_count_validation import (
+            coalesce_subscriber_count,
+            is_subscriber_count_suspicious_for_views,
+        )
+
+        max_views_by_channel: dict[str, int] = {}
+        for it in items:
+            if not it.channel_id or it.view_count is None:
+                continue
+            prev = max_views_by_channel.get(it.channel_id, 0)
+            max_views_by_channel[it.channel_id] = max(prev, int(it.view_count))
+
+        scraped_counts = dict(sub_counts)
+        for cid in all_ids:
+            views = max_views_by_channel.get(cid)
+            if is_subscriber_count_suspicious_for_views(sub_counts.get(cid), views):
+                sub_counts[cid] = None
+
         missing = [c for c in all_ids if sub_counts.get(c) is None]
         if missing and data_api_key:
             api_counts = fetch_channels_subscriber_counts_batch(data_api_key, missing)
             for cid in missing:
-                if cid in api_counts:
-                    sub_counts[cid] = api_counts[cid]
+                merged = coalesce_subscriber_count(
+                    scraped=scraped_counts.get(cid),
+                    api=api_counts.get(cid),
+                    view_count=max_views_by_channel.get(cid),
+                )
+                if merged is not None:
+                    sub_counts[cid] = merged
 
         missing = [c for c in all_ids if sub_counts.get(c) is None]
         if missing:
@@ -665,8 +688,12 @@ class SearchVideosLiveUseCase:
                     max_age_hours=SUBSCRIBER_DB_CACHE_MAX_AGE_HOURS,
                 )
                 for cid, n in db_map.items():
-                    if n is not None:
-                        sub_counts[cid] = n
+                    if n is None:
+                        continue
+                    views = max_views_by_channel.get(cid)
+                    if is_subscriber_count_suspicious_for_views(n, views):
+                        continue
+                    sub_counts[cid] = n
             except Exception as exc:
                 logger.warning("Cache DB de inscritos ignorado: %s", exc)
 
