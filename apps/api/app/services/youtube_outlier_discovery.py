@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 import httpx
 
+from app.utils.discovery_video_heuristics import candidate_passes_post_filters
 from app.utils.youtube_video_format import (
     classify_youtube_video_format,
     title_or_description_indicates_short,
@@ -197,20 +198,10 @@ def _collect_ignored_youtube(
     exclude_niche_keywords: list[str],
 ) -> list[str]:
     ignored: list[str] = []
-    if monetization:
-        ignored.append("monetization")
-    if revenue_from is not None or revenue_to is not None:
-        ignored.append("revenue")
-    if rpm_from is not None or rpm_to is not None:
-        ignored.append("rpm")
     if languages:
         ignored.append("language")
     if classification_quality:
         ignored.append("classification_quality")
-    if classification_is_faceless is not None:
-        ignored.append("classification_is_faceless")
-    if duration_minutes_from is not None or duration_minutes_to is not None:
-        ignored.append("duration_minutes")
     if exclude_niche_keywords:
         ignored.append("exclude_niche")
     if sort_by in ("revenue", "rpm"):
@@ -518,6 +509,43 @@ async def search_outlier_videos_youtube(
                 continue
 
         if multiplier_to is not None and ratio is not None and ratio > multiplier_to:
+            continue
+
+        dur_min_sec = (
+            int(float(duration_minutes_from) * 60)
+            if duration_minutes_from is not None and float(duration_minutes_from) > 0
+            else None
+        )
+        dur_max_sec = (
+            int(float(duration_minutes_to) * 60)
+            if duration_minutes_to is not None and float(duration_minutes_to) > 0
+            else None
+        )
+        if dur_min_sec is not None and (duration_seconds is None or duration_seconds < dur_min_sec):
+            continue
+        if dur_max_sec is not None and (duration_seconds is None or duration_seconds > dur_max_sec):
+            continue
+
+        cat_id = None
+        for cid_cat in (it.get("snippet") or {}).get("categoryId"), (sn.get("categoryId") if sn else None):
+            if cid_cat:
+                cat_id = str(cid_cat)
+                break
+
+        if not candidate_passes_post_filters(
+            title=sn.get("title"),
+            channel_title=ch_sn.get("title"),
+            view_count=v_views,
+            duration_seconds=duration_seconds,
+            category_id=cat_id,
+            video_format=video_format,
+            monetization=monetization,
+            revenue_from=revenue_from,
+            revenue_to=revenue_to,
+            rpm_from=rpm_from,
+            rpm_to=rpm_to,
+            classification_is_faceless=classification_is_faceless,
+        ):
             continue
 
         candidates.append(

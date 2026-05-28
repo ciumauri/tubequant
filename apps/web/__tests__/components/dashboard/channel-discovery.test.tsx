@@ -38,11 +38,19 @@ const mockGetRecommendations = discoveryApi.getRecommendations as jest.MockedFun
 const mockGetDiscoveryTopOutliers = discoveryApi.getDiscoveryTopOutliers as jest.MockedFunction<
   typeof discoveryApi.getDiscoveryTopOutliers
 >;
+const mockGetDiscoveryIndexCountryCounts =
+  discoveryApi.getDiscoveryIndexCountryCounts as jest.MockedFunction<
+    typeof discoveryApi.getDiscoveryIndexCountryCounts
+  >;
 const mockSearchVideosLive = dashboardApi.searchVideosLive as jest.MockedFunction<typeof dashboardApi.searchVideosLive>;
 const mockListChannels = channelsApi.listChannels as jest.MockedFunction<typeof channelsApi.listChannels>;
 const mockAddChannel = channelsApi.addChannel as jest.MockedFunction<typeof channelsApi.addChannel>;
 const mockAnalyzeChannel = channelsApi.analyzeChannel as jest.MockedFunction<typeof channelsApi.analyzeChannel>;
 const mockGetNiches = starterApi.getNiches as jest.MockedFunction<typeof starterApi.getNiches>;
+const mockListLaunches = starterApi.listLaunches as jest.MockedFunction<typeof starterApi.listLaunches>;
+const mockGetOutlierFavorites = starterApi.getOutlierFavorites as jest.MockedFunction<
+  typeof starterApi.getOutlierFavorites
+>;
 const mockGetSubnichesByNicheId = starterApi.getSubnichesByNicheId as jest.MockedFunction<typeof starterApi.getSubnichesByNicheId>;
 const mockToast = toast as jest.Mocked<typeof toast>;
 
@@ -103,8 +111,16 @@ describe('ChannelDiscovery', () => {
       ],
       meta: { min_z_score: 0, days_ago: 180, count: 1, offset: 0, limit: 50, has_more: false },
     });
+    mockGetDiscoveryIndexCountryCounts.mockResolvedValue({
+      total_indexed: 100,
+      by_country: { BR: 50 },
+    });
     mockGetNiches.mockResolvedValue({ niches: mockNichesFromApi, total: mockNichesFromApi.length });
     mockGetSubnichesByNicheId.mockResolvedValue({ subniches: [], total: 0 });
+    mockListLaunches.mockResolvedValue({
+      launches: [{ id: 'launch-1', is_active: true, name: 'Test' } as starterApi.LaunchListItem],
+    });
+    mockGetOutlierFavorites.mockResolvedValue([]);
     mockToast.success = jest.fn();
     mockToast.error = jest.fn();
     mockToast.warning = jest.fn();
@@ -146,7 +162,7 @@ describe('ChannelDiscovery', () => {
     expect(screen.getByText('Mínimo de Inscritos')).toBeInTheDocument();
   });
 
-  it('Outliers tab chama search-videos-live com recent_scan (mesma rota e ordem híbrida do Explorador)', async () => {
+  it('Outliers tab chama top-outliers no índice global com filtros padrão', async () => {
     render(<ChannelDiscovery />, { wrapper });
 
     await waitFor(() => {
@@ -156,28 +172,22 @@ describe('ChannelDiscovery', () => {
     fireEvent.click(screen.getByRole('button', { name: /Outliers/i }));
 
     await waitFor(() => {
-      expect(mockSearchVideosLive).toHaveBeenCalledWith(
-        '',
+      expect(mockGetDiscoveryTopOutliers).toHaveBeenCalledWith(
         expect.objectContaining({
-          recent_scan: true,
           exclude_music: true,
-          sort_by: 'outlier',
-          date_range: 'six_months',
+          sort_by: 'z_score',
           subscribers_min: 10_000,
           subscribers_max: 500_000,
-          min_views: 1000,
-          max_views: 5_000_000,
-          multiplier_min: 10,
-          multiplier_max: 100,
+          views_min: 1000,
+          views_max: 5_000_000,
         }),
       );
     });
   });
 
-  it('Outliers tab mostra erro quando searchVideosLive falha', async () => {
-    const detail =
-      'Nenhuma fonte ativa para descoberta em Configuração > Dados Híbridos. Ative YouTube Data API, yt-dlp ou Playwright e defina a ordem de prioridade.';
-    mockSearchVideosLive.mockRejectedValueOnce(new Error(detail));
+  it('Outliers tab mostra erro quando top-outliers falha', async () => {
+    const detail = 'Não foi possível carregar o feed em cache.';
+    mockGetDiscoveryTopOutliers.mockRejectedValueOnce(new Error(detail));
 
     render(<ChannelDiscovery />, { wrapper });
 

@@ -4,11 +4,16 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.models.youtube_video_discovery_cache import YoutubeVideoDiscoveryCache
+from app.utils.discovery_video_heuristics import (
+    _DEFAULT_RPM_USD,
+    sqlalchemy_faceless_heuristic,
+    sqlalchemy_monetization_traces,
+)
 from app.models.youtube_video_discovery_excluded import YoutubeVideoDiscoveryExcluded
 from app.schemas.dashboard import ScrapedVideoItem
 from app.utils.discovery_published_at import parse_video_published_at
@@ -145,6 +150,16 @@ class YoutubeVideoDiscoveryCacheRepository:
         duration_seconds_min: int | None = None,
         duration_seconds_max: int | None = None,
         exclude_music: bool = False,
+        sort_by: str = "z_score",
+        monetization_only: bool = False,
+        faceless_only: bool = False,
+        revenue_from: float | None = None,
+        revenue_to: float | None = None,
+        rpm_from: float | None = None,
+        rpm_to: float | None = None,
+        authenticity: str | None = None,
+        exclude_title_keywords: list[str] | None = None,
+        include_title_keywords: list[str] | None = None,
     ) -> tuple[list[YoutubeVideoDiscoveryCache], bool]:
         """
         Leitura do índice persistido (instantâneo). Ordena por Z-score e multiplicador.
@@ -236,14 +251,68 @@ class YoutubeVideoDiscoveryCacheRepository:
                 ),
                 ~func.coalesce(YoutubeVideoDiscoveryCache.channel_title, "").ilike("% - topic%"),
             )
+        if monetization_only:
+            q = q.filter(sqlalchemy_monetization_traces(YoutubeVideoDiscoveryCache))
+        if faceless_only:
+            q = q.filter(sqlalchemy_faceless_heuristic(YoutubeVideoDiscoveryCache))
+        tbl = YoutubeVideoDiscoveryCache
+        if revenue_from is not None and revenue_from > 0:
+            min_views = int(revenue_from * 1000.0 / _DEFAULT_RPM_USD)
+            q = q.filter(tbl.view_count.isnot(None), tbl.view_count >= min_views)
+        if revenue_to is not None and revenue_to > 0:
+            max_views = int(revenue_to * 1000.0 / _DEFAULT_RPM_USD)
+            q = q.filter(tbl.view_count.isnot(None), tbl.view_count <= max_views)
+        if rpm_from is not None and rpm_from > 0:
+            q = q.filter(tbl.view_count.isnot(None), tbl.view_count >= 5000)
+        if rpm_to is not None and rpm_to > 0:
+            q = q.filter(tbl.view_count.isnot(None), tbl.view_count <= 50_000_000)
+        auth = (authenticity or "").strip().lower()
+        if auth == "high":
+            q = q.filter(tbl.outlier_z_score.isnot(None), tbl.outlier_z_score >= 2.0)
+        elif auth == "general":
+            q = q.filter(
+                tbl.outlier_z_score.isnot(None),
+                tbl.outlier_z_score >= 0.8,
+                tbl.outlier_z_score < 2.0,
+            )
+        elif auth == "low":
+            q = q.filter(or_(tbl.outlier_z_score.is_(None), tbl.outlier_z_score < 0.8))
+        for kw in exclude_title_keywords or []:
+            needle_ex = (kw or "").strip()
+            if needle_ex:
+                q = q.filter(~func.coalesce(tbl.title, "").ilike(f"%{needle_ex}%"))
+        inc = [k.strip() for k in (include_title_keywords or []) if (k or "").strip()]
+        if inc:
+            q = q.filter(or_(*[func.coalesce(tbl.title, "").ilike(f"%{k}%") for k in inc]))
         cap = max(1, min(int(limit), 100))
         off = max(0, min(int(offset), 50_000))
+        sort_key = (sort_by or "z_score").strip().lower()
+        if sort_key in ("views", "revenue", "rpm"):
+            order_cols = [
+                tbl.view_count.desc().nulls_last(),
+                tbl.outlier_z_score.desc().nulls_last(),
+                tbl.updated_at.desc(),
+            ]
+        elif sort_key == "published_at":
+            order_cols = [
+                tbl.published_at.desc().nulls_last(),
+                tbl.outlier_z_score.desc().nulls_last(),
+                tbl.updated_at.desc(),
+            ]
+        elif sort_key == "multiplier":
+            order_cols = [
+                tbl.outlier_score.desc().nulls_last(),
+                tbl.outlier_z_score.desc().nulls_last(),
+                tbl.updated_at.desc(),
+            ]
+        else:
+            order_cols = [
+                tbl.outlier_z_score.desc().nulls_last(),
+                tbl.outlier_score.desc().nulls_last(),
+                tbl.updated_at.desc(),
+            ]
         batch = (
-            q.order_by(
-                YoutubeVideoDiscoveryCache.outlier_z_score.desc().nulls_last(),
-                YoutubeVideoDiscoveryCache.outlier_score.desc().nulls_last(),
-                YoutubeVideoDiscoveryCache.updated_at.desc(),
-            )
+            q.order_by(*order_cols)
             .offset(off)
             .limit(cap + 1)
             .all()

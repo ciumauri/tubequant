@@ -105,6 +105,32 @@ def get_discovery_top_outliers(
         description="Duração máxima do vídeo em minutos.",
     ),
     exclude_music: bool = Query(True, description="Excluir categoria Música (10) e canais Topic."),
+    sort_by: IndexedVideoSortBy = Query(
+        IndexedVideoSortBy.z_score,
+        description="Ordenação do feed indexado.",
+    ),
+    monetization: Optional[bool] = Query(
+        None,
+        description="Se true, só vídeos com sinais heurísticos de monetização.",
+    ),
+    faceless_only: bool = Query(False, description="Só vídeos potencialmente faceless (heurística de título/canal)."),
+    revenue_from: Optional[float] = Query(None, ge=0),
+    revenue_to: Optional[float] = Query(None, ge=0),
+    rpm_from: Optional[float] = Query(None, ge=0),
+    rpm_to: Optional[float] = Query(None, ge=0),
+    authenticity: Optional[str] = Query(
+        None,
+        description="Autenticidade por Z-score: high | general | low.",
+    ),
+    exclude_niche: List[str] = Query(
+        default_factory=list,
+        description="Palavras a excluir do título (categorias avançadas).",
+    ),
+    include_category_keyword: List[str] = Query(
+        default_factory=list,
+        alias="include_category_keyword",
+        description="Palavras-chave de categorias selecionadas (OR no título).",
+    ),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0, le=50_000, description="Paginação (skip)."),
     current_user: User = Depends(get_current_user),
@@ -137,6 +163,14 @@ def get_discovery_top_outliers(
         if duration_minutes_to is not None and float(duration_minutes_to) > 0
         else None
     )
+    auth = (authenticity or "").strip().lower() or None
+    if auth is not None and auth not in ("high", "general", "low"):
+        raise HTTPException(
+            status_code=400,
+            detail="authenticity deve ser high, general ou low",
+        )
+    ex_kw = [x.strip() for x in exclude_niche if (x or "").strip()]
+    inc_kw = [x.strip() for x in include_category_keyword if (x or "").strip()]
     return GetDiscoveryFeedUseCase(db).execute(
         min_z_score=min_z_score,
         days_ago=days_ago,
@@ -155,6 +189,16 @@ def get_discovery_top_outliers(
         duration_seconds_min=dur_min_sec,
         duration_seconds_max=dur_max_sec,
         exclude_music=exclude_music,
+        sort_by=sort_by.value,
+        monetization_only=monetization is True,
+        faceless_only=faceless_only,
+        revenue_from=revenue_from,
+        revenue_to=revenue_to,
+        rpm_from=rpm_from,
+        rpm_to=rpm_to,
+        authenticity=auth,
+        exclude_title_keywords=ex_kw or None,
+        include_title_keywords=inc_kw or None,
     )
 
 

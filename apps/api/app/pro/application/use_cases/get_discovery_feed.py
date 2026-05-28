@@ -39,6 +39,16 @@ class GetDiscoveryFeedUseCase:
         duration_seconds_min: int | None = None,
         duration_seconds_max: int | None = None,
         exclude_music: bool = False,
+        sort_by: str = "z_score",
+        monetization_only: bool = False,
+        faceless_only: bool = False,
+        revenue_from: float | None = None,
+        revenue_to: float | None = None,
+        rpm_from: float | None = None,
+        rpm_to: float | None = None,
+        authenticity: str | None = None,
+        exclude_title_keywords: list[str] | None = None,
+        include_title_keywords: list[str] | None = None,
     ) -> DiscoveryFeedResponse:
         repo = YoutubeVideoDiscoveryCacheRepository(self._db)
         z_min = float(min_z_score) if min_z_score > 0 else None
@@ -66,6 +76,16 @@ class GetDiscoveryFeedUseCase:
             duration_seconds_min=duration_seconds_min,
             duration_seconds_max=duration_seconds_max,
             exclude_music=exclude_music,
+            sort_by=sort_by,
+            monetization_only=monetization_only,
+            faceless_only=faceless_only,
+            revenue_from=revenue_from,
+            revenue_to=revenue_to,
+            rpm_from=rpm_from,
+            rpm_to=rpm_to,
+            authenticity=authenticity,
+            exclude_title_keywords=exclude_title_keywords,
+            include_title_keywords=include_title_keywords,
         )
 
         cids = list({r.channel_id for r in rows if r.channel_id})

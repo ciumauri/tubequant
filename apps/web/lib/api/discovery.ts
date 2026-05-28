@@ -393,6 +393,7 @@ export async function getDiscoveryTopOutliers(params: {
   days_ago?: number | null;
   discovered_within_days?: number;
   q?: string;
+  sort_by?: IndexedVideoSortBy;
   subscribers_min?: number;
   subscribers_max?: number;
   views_min?: number;
@@ -404,6 +405,15 @@ export async function getDiscoveryTopOutliers(params: {
   duration_minutes_from?: number;
   duration_minutes_to?: number;
   exclude_music?: boolean;
+  monetization?: boolean;
+  faceless_only?: boolean;
+  revenue_from?: number;
+  revenue_to?: number;
+  rpm_from?: number;
+  rpm_to?: number;
+  authenticity?: 'high' | 'general' | 'low';
+  exclude_niche?: string[];
+  include_category_keyword?: string[];
   limit?: number;
   offset?: number;
 }): Promise<DiscoveryFeedResponse> {
@@ -447,6 +457,24 @@ export async function getDiscoveryTopOutliers(params: {
     sp.set('duration_minutes_to', String(params.duration_minutes_to));
   }
   if (params.exclude_music === false) sp.set('exclude_music', 'false');
+  if (params.sort_by) sp.set('sort_by', params.sort_by);
+  if (params.monetization === true) sp.set('monetization', 'true');
+  if (params.faceless_only === true) sp.set('faceless_only', 'true');
+  if (params.revenue_from != null && params.revenue_from > 0) {
+    sp.set('revenue_from', String(params.revenue_from));
+  }
+  if (params.revenue_to != null && params.revenue_to > 0) {
+    sp.set('revenue_to', String(params.revenue_to));
+  }
+  if (params.rpm_from != null && params.rpm_from > 0) sp.set('rpm_from', String(params.rpm_from));
+  if (params.rpm_to != null && params.rpm_to > 0) sp.set('rpm_to', String(params.rpm_to));
+  if (params.authenticity) sp.set('authenticity', params.authenticity);
+  for (const ex of params.exclude_niche ?? []) {
+    if (ex.trim()) sp.append('exclude_niche', ex.trim());
+  }
+  for (const kw of params.include_category_keyword ?? []) {
+    if (kw.trim()) sp.append('include_category_keyword', kw.trim());
+  }
   if (params.limit != null && params.limit > 0) sp.set('limit', String(params.limit));
   if (params.offset != null && params.offset > 0) sp.set('offset', String(params.offset));
 

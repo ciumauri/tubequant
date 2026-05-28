@@ -19,6 +19,7 @@ from app.services.youtube_outlier_discovery import (
     _is_probable_music_for_exclusion,
 )
 from app.services.youtube_scraper import TRENDING_QUERY, scrape_youtube_search
+from app.utils.discovery_video_heuristics import candidate_passes_post_filters
 
 Recency = Literal["all_time", "year", "6months", "3months", "month"]
 ContentType = Literal["all", "video", "short"]
@@ -133,6 +134,39 @@ def search_outlier_videos_scraper_fallback(
             if multiplier_from is not None and ratio < multiplier_from:
                 continue
         if multiplier_to is not None and ratio is not None and ratio > multiplier_to:
+            continue
+
+        dur_sec = getattr(it, "duration_seconds", None)
+        dur_min_sec = (
+            int(float(duration_minutes_from) * 60)
+            if duration_minutes_from is not None and float(duration_minutes_from) > 0
+            else None
+        )
+        dur_max_sec = (
+            int(float(duration_minutes_to) * 60)
+            if duration_minutes_to is not None and float(duration_minutes_to) > 0
+            else None
+        )
+        if dur_min_sec is not None and (dur_sec is None or int(dur_sec) < dur_min_sec):
+            continue
+        if dur_max_sec is not None and (dur_sec is None or int(dur_sec) > dur_max_sec):
+            continue
+
+        vf = getattr(it, "video_format", None) or ("short" if it.is_short else "long")
+        if not candidate_passes_post_filters(
+            title=it.title,
+            channel_title=it.channel_title,
+            view_count=v_views,
+            duration_seconds=int(dur_sec) if dur_sec else None,
+            category_id=getattr(it, "category_id", None),
+            video_format=vf,
+            monetization=monetization,
+            revenue_from=revenue_from,
+            revenue_to=revenue_to,
+            rpm_from=rpm_from,
+            rpm_to=rpm_to,
+            classification_is_faceless=classification_is_faceless,
+        ):
             continue
 
         candidates.append(

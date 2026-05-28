@@ -1,14 +1,21 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { Search, TrendingUp, Globe, BarChart3, Users, Eye, ExternalLink, Zap, Info } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { Search, TrendingUp, Globe, BarChart3, Users, Eye, ExternalLink, Zap, SlidersHorizontal } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Link } from '@/components/link';
 import { searchChannels, getRecommendations, getDiscoveryTopOutliers, getDiscoveryIndexCountryCounts } from '@/lib/api/discovery';
-import { getNiches, getSubnichesByNicheId, type NicheWithScore, type SubnicheWithScore } from '@/lib/api/starter';
+import {
+  getNiches,
+  getSubnichesByNicheId,
+  getOutlierFavorites,
+  listLaunches,
+  type NicheWithScore,
+  type SubnicheWithScore,
+} from '@/lib/api/starter';
 import { addChannel, analyzeChannel, listChannels } from '@/lib/api/channels';
 import { useDiscovery } from '@/contexts/DiscoveryContext';
 import { useAuth } from '@/lib/contexts/auth-context';
@@ -18,8 +25,24 @@ import { translateNicheName } from '@/lib/i18n/translate';
 import { useLocale } from '@/lib/contexts/locale-context';
 import { t } from '@/lib/i18n/translate';
 import { getLastSearch, setLastSearch } from '@/lib/utils/last-search-storage';
-import { YOUTUBE_REGION_ISO_CODES } from '@/lib/youtube-region-codes';
-import { ZScoreBadge } from '@/components/discovery/ZScoreBadge';
+import { OutlierFeedCard, type OutlierFeedCardRow } from '@/components/dashboard/outlier-feed-card';
+import {
+  OutlierDiscoveryFiltersModal,
+  OUTLIER_FILTER_DEFAULTS,
+  categoryKeywordsFromSelection,
+  countActiveOutlierFilters,
+  type OutlierFiltersDraft,
+  type OutlierAuthenticity,
+  type OutlierRecency,
+  type SystemNicheFilterOption,
+} from '@/components/dashboard/outlier-discovery-filters-modal';
+import type { IndexedVideoSortBy } from '@/lib/api/discovery';
+import {
+  deleteSavedOutlierSearch,
+  loadSavedOutlierSearches,
+  saveOutlierSearch,
+  type SavedOutlierSearch,
+} from '@/lib/outlier-saved-searches';
 
 const YOUTUBE_CHANNEL = 'https://www.youtube.com/channel/';
 const YOUTUBE_WATCH = 'https://www.youtube.com/watch?v=';
@@ -44,53 +67,73 @@ interface NicheWithSubniches {
   subniches: SubnicheWithScore[];
 }
 
-/** Linha para cards na aba Outliers (índice persistido). */
-type OutlierFeedCardRow = {
-  video_id: string;
-  title: string | null;
-  thumbnail_url: string | null;
-  channel_id: string | null;
-  channel_title: string | null;
-  view_count: number | null;
-  outlier_ratio: number | null;
-  channel_sub_count: number | null;
-  z_score: number | null;
-  /** Baseline do canal no índice (só modo feed persistido). */
-  baseline_mean_views: number | null;
-  baseline_std_views: number | null;
-  baseline_sample_n: number | null;
-  published_at: string | null;
-  video_format: 'short' | 'long';
-  duration_seconds: number | null;
-};
-
-function youtubeVideoThumb(videoId: string, thumbnailUrl: string | null) {
-  if (thumbnailUrl?.startsWith('http')) return thumbnailUrl;
-  return `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
-}
-
-/** Recência (filtros da aba Outliers). */
-type OutlierRecency = 'all_time' | 'year' | '6months' | '3months' | 'month';
-
 /** Valores iniciais da aba Outliers: formulário já preenchido ao abrir. */
 const OUTLIER_FORM_DEFAULTS = {
-  minChannelSubs: 10_000,
-  maxChannelSubsStr: '500000',
-  minVideoViewsStr: '1000',
-  maxVideoViewsStr: '5000000',
-  minMultiplierStr: '',
-  maxMultiplierStr: '100',
-  recency: 'all_time' as OutlierRecency,
+  minChannelSubs: OUTLIER_FILTER_DEFAULTS.minSubs,
+  maxChannelSubsStr: OUTLIER_FILTER_DEFAULTS.maxSubs,
+  minVideoViewsStr: OUTLIER_FILTER_DEFAULTS.viewsMin,
+  maxVideoViewsStr: OUTLIER_FILTER_DEFAULTS.viewsMax,
+  minMultiplierStr: OUTLIER_FILTER_DEFAULTS.multMin,
+  maxMultiplierStr: OUTLIER_FILTER_DEFAULTS.multMax,
+  recency: OUTLIER_FILTER_DEFAULTS.recency,
 } as const;
 
-function localeTagForCounts(locale: string): string {
-  if (locale === 'pt-BR') return 'pt-BR';
-  if (locale === 'es') return 'es';
-  return 'en-US';
-}
-
-function formatIndexVideoCount(n: number, locale: string): string {
-  return new Intl.NumberFormat(localeTagForCounts(locale)).format(n);
+function snapshotOutlierFiltersFromState(state: {
+  outlierSortBy: IndexedVideoSortBy;
+  outlierSearchBy: 'topic' | 'title_pattern';
+  outlierMinSubs: number;
+  outlierMaxSubs: string;
+  outlierViewsMin: string;
+  outlierViewsMax: string;
+  outlierMultMin: string;
+  outlierMultMax: string;
+  feedMinZStr: string;
+  feedDaysStr: string;
+  outlierRecency: OutlierRecency;
+  outlierContentType: 'all' | 'video' | 'short';
+  outlierDurationMinStr: string;
+  outlierDurationMaxStr: string;
+  outlierRegion: string;
+  outlierExcludeMusic: boolean;
+  outlierMonetizationOnly: boolean;
+  outlierFacelessOnly: boolean;
+  outlierRevenueFrom: string;
+  outlierRevenueTo: string;
+  outlierRpmFrom: string;
+  outlierRpmTo: string;
+  outlierLanguages: string[];
+  outlierAuthenticity: OutlierAuthenticity;
+  outlierExcludeKeywords: string;
+  outlierSelectedCategories: string[];
+}): OutlierFiltersDraft {
+  return {
+    sortBy: state.outlierSortBy,
+    searchBy: state.outlierSearchBy,
+    minSubs: state.outlierMinSubs,
+    maxSubs: state.outlierMaxSubs,
+    viewsMin: state.outlierViewsMin,
+    viewsMax: state.outlierViewsMax,
+    multMin: state.outlierMultMin,
+    multMax: state.outlierMultMax,
+    feedMinZ: state.feedMinZStr,
+    feedDays: state.feedDaysStr,
+    recency: state.outlierRecency,
+    contentType: state.outlierContentType,
+    durationMin: state.outlierDurationMinStr,
+    durationMax: state.outlierDurationMaxStr,
+    region: state.outlierRegion,
+    excludeMusic: state.outlierExcludeMusic,
+    monetizationOnly: state.outlierMonetizationOnly,
+    facelessOnly: state.outlierFacelessOnly,
+    revenueFrom: state.outlierRevenueFrom,
+    revenueTo: state.outlierRevenueTo,
+    rpmFrom: state.outlierRpmFrom,
+    rpmTo: state.outlierRpmTo,
+    languages: state.outlierLanguages,
+    authenticity: state.outlierAuthenticity,
+    excludeKeywords: state.outlierExcludeKeywords,
+    selectedCategories: state.outlierSelectedCategories,
+  };
 }
 
 /** Só dígitos (colar texto / IME não introduz letras). */
@@ -152,6 +195,35 @@ export function ChannelDiscovery() {
   const [outlierDurationMaxStr, setOutlierDurationMaxStr] = useState('');
   const [outlierRegion, setOutlierRegion] = useState('');
   const [outlierExcludeMusic, setOutlierExcludeMusic] = useState(true);
+  const [outlierSortBy, setOutlierSortBy] = useState<IndexedVideoSortBy>(OUTLIER_FILTER_DEFAULTS.sortBy);
+  const [outlierSearchBy, setOutlierSearchBy] = useState<'topic' | 'title_pattern'>(
+    OUTLIER_FILTER_DEFAULTS.searchBy,
+  );
+  const [outlierMonetizationOnly, setOutlierMonetizationOnly] = useState(
+    OUTLIER_FILTER_DEFAULTS.monetizationOnly,
+  );
+  const [outlierFacelessOnly, setOutlierFacelessOnly] = useState(OUTLIER_FILTER_DEFAULTS.facelessOnly);
+  const [outlierRevenueFrom, setOutlierRevenueFrom] = useState(OUTLIER_FILTER_DEFAULTS.revenueFrom);
+  const [outlierRevenueTo, setOutlierRevenueTo] = useState(OUTLIER_FILTER_DEFAULTS.revenueTo);
+  const [outlierRpmFrom, setOutlierRpmFrom] = useState(OUTLIER_FILTER_DEFAULTS.rpmFrom);
+  const [outlierRpmTo, setOutlierRpmTo] = useState(OUTLIER_FILTER_DEFAULTS.rpmTo);
+  const [outlierLanguages, setOutlierLanguages] = useState<string[]>(OUTLIER_FILTER_DEFAULTS.languages);
+  const [outlierAuthenticity, setOutlierAuthenticity] = useState<OutlierAuthenticity>(
+    OUTLIER_FILTER_DEFAULTS.authenticity,
+  );
+  const [outlierExcludeKeywords, setOutlierExcludeKeywords] = useState(
+    OUTLIER_FILTER_DEFAULTS.excludeKeywords,
+  );
+  const [outlierSelectedCategories, setOutlierSelectedCategories] = useState<string[]>(
+    OUTLIER_FILTER_DEFAULTS.selectedCategories,
+  );
+  const [savedOutlierSearches, setSavedOutlierSearches] = useState<SavedOutlierSearch[]>([]);
+  const [outlierLaunchId, setOutlierLaunchId] = useState('');
+  const [favoritedVideoIds, setFavoritedVideoIds] = useState<Set<string>>(() => new Set());
+  const [outlierFiltersOpen, setOutlierFiltersOpen] = useState(false);
+  const [outlierFilterDraft, setOutlierFilterDraft] = useState<OutlierFiltersDraft>(
+    OUTLIER_FILTER_DEFAULTS,
+  );
 
   /** Contagens no índice persistido por ISO (badges no select Região). */
   const [indexCountryCounts, setIndexCountryCounts] = useState<Record<string, number>>({});
@@ -163,43 +235,105 @@ export function ChannelDiscovery() {
   const [feedHasMore, setFeedHasMore] = useState(false);
   const feedNextOffsetRef = useRef(0);
 
-  const outlierFiltersRef = useRef({
-    minSubs: OUTLIER_FORM_DEFAULTS.minChannelSubs,
-    maxSubs: OUTLIER_FORM_DEFAULTS.maxChannelSubsStr,
-    viewsMin: OUTLIER_FORM_DEFAULTS.minVideoViewsStr,
-    viewsMax: OUTLIER_FORM_DEFAULTS.maxVideoViewsStr,
-    multMin: OUTLIER_FORM_DEFAULTS.minMultiplierStr,
-    multMax: OUTLIER_FORM_DEFAULTS.maxMultiplierStr,
-    recency: OUTLIER_FORM_DEFAULTS.recency,
-    contentType: 'all' as 'all' | 'video' | 'short',
-    durationMin: '',
-    durationMax: '',
-    region: '',
-    excludeMusic: true,
+  const outlierFiltersRef = useRef<OutlierFiltersDraft>(OUTLIER_FILTER_DEFAULTS);
+  outlierFiltersRef.current = snapshotOutlierFiltersFromState({
+    outlierSortBy,
+    outlierSearchBy,
+    outlierMinSubs,
+    outlierMaxSubs,
+    outlierViewsMin,
+    outlierViewsMax,
+    outlierMultMin,
+    outlierMultMax,
+    feedMinZStr,
+    feedDaysStr,
+    outlierRecency,
+    outlierContentType,
+    outlierDurationMinStr,
+    outlierDurationMaxStr,
+    outlierRegion,
+    outlierExcludeMusic,
+    outlierMonetizationOnly,
+    outlierFacelessOnly,
+    outlierRevenueFrom,
+    outlierRevenueTo,
+    outlierRpmFrom,
+    outlierRpmTo,
+    outlierLanguages,
+    outlierAuthenticity,
+    outlierExcludeKeywords,
+    outlierSelectedCategories,
   });
-  outlierFiltersRef.current = {
-    minSubs: outlierMinSubs,
-    maxSubs: outlierMaxSubs,
-    viewsMin: outlierViewsMin,
-    viewsMax: outlierViewsMax,
-    multMin: outlierMultMin,
-    multMax: outlierMultMax,
-    recency: outlierRecency,
-    contentType: outlierContentType,
-    durationMin: outlierDurationMinStr,
-    durationMax: outlierDurationMaxStr,
-    region: outlierRegion,
-    excludeMusic: outlierExcludeMusic,
-  };
 
-  const selectFieldClass =
-    'flex h-10 w-full rounded-lg border border-border bg-surface px-3 text-sm text-foreground ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
+  const activeOutlierFilterCount = countActiveOutlierFilters(outlierFiltersRef.current);
 
-  const formatRegionIndexParen = (n: number) =>
-    t('pages.channelDiscovery.regionIndexParen', '({{count}} no índice)').replace(
-      '{{count}}',
-      formatIndexVideoCount(n, locale),
-    );
+  useEffect(() => {
+    if (activeTab === 'outliers') setSavedOutlierSearches(loadSavedOutlierSearches());
+  }, [activeTab, outlierFiltersOpen]);
+
+  useEffect(() => {
+    if (activeTab !== 'outliers') return;
+    let cancelled = false;
+    listLaunches()
+      .then((res) => {
+        if (cancelled) return;
+        const active = res.launches?.find((l) => l.is_active) ?? res.launches?.[0];
+        const id = active?.id != null ? String(active.id) : '';
+        setOutlierLaunchId(id);
+        if (!id) {
+          setFavoritedVideoIds(new Set());
+          return;
+        }
+        return getOutlierFavorites(id).then((videos) => {
+          if (!cancelled) {
+            setFavoritedVideoIds(new Set(videos.map((v) => v.video_id)));
+          }
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setOutlierLaunchId('');
+          setFavoritedVideoIds(new Set());
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab]);
+
+  const applyOutlierFilterDraft = useCallback((d: OutlierFiltersDraft) => {
+    setOutlierSortBy(d.sortBy);
+    setOutlierSearchBy(d.searchBy);
+    setOutlierMinSubs(d.minSubs);
+    setOutlierMaxSubs(d.maxSubs);
+    setOutlierViewsMin(d.viewsMin);
+    setOutlierViewsMax(d.viewsMax);
+    setOutlierMultMin(d.multMin);
+    setOutlierMultMax(d.multMax);
+    setFeedMinZStr(d.feedMinZ);
+    setFeedDaysStr(d.feedDays);
+    setOutlierRecency(d.recency);
+    setOutlierContentType(d.contentType);
+    setOutlierDurationMinStr(d.durationMin);
+    setOutlierDurationMaxStr(d.durationMax);
+    setOutlierRegion(d.region);
+    setOutlierExcludeMusic(d.excludeMusic);
+    setOutlierMonetizationOnly(d.monetizationOnly);
+    setOutlierFacelessOnly(d.facelessOnly);
+    setOutlierRevenueFrom(d.revenueFrom);
+    setOutlierRevenueTo(d.revenueTo);
+    setOutlierRpmFrom(d.rpmFrom);
+    setOutlierRpmTo(d.rpmTo);
+    setOutlierLanguages(d.languages);
+    setOutlierAuthenticity(d.authenticity);
+    setOutlierExcludeKeywords(d.excludeKeywords);
+    setOutlierSelectedCategories(d.selectedCategories);
+  }, []);
+
+  const openOutlierFiltersModal = useCallback(() => {
+    setOutlierFilterDraft({ ...outlierFiltersRef.current });
+    setOutlierFiltersOpen(true);
+  }, []);
 
   const buildOutlierFeedParams = useCallback(() => {
     const f = outlierFiltersRef.current;
@@ -242,11 +376,25 @@ export function ChannelDiscovery() {
       durationMinutesFrom = 1;
     }
 
+    const revFrom =
+      f.revenueFrom.trim() === '' ? NaN : Number.parseFloat(f.revenueFrom.replace(',', '.'));
+    const revTo =
+      f.revenueTo.trim() === '' ? NaN : Number.parseFloat(f.revenueTo.replace(',', '.'));
+    const rpmFromNum =
+      f.rpmFrom.trim() === '' ? NaN : Number.parseFloat(f.rpmFrom.replace(',', '.'));
+    const rpmToNum = f.rpmTo.trim() === '' ? NaN : Number.parseFloat(f.rpmTo.replace(',', '.'));
+    const excludeKw = f.excludeKeywords
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const catKw = categoryKeywordsFromSelection(f.selectedCategories, systemNichesRef.current);
+
     return {
       min_z_score: minZScore,
       days_ago: publishedWithinDays,
       discovered_within_days: discoveredWithinDays ?? undefined,
       q: outlierQuery.trim() || undefined,
+      sort_by: f.sortBy,
       subscribers_min: f.minSubs > 0 ? f.minSubs : undefined,
       subscribers_max: Number.isFinite(maxSubsNum) && maxSubsNum > 0 ? maxSubsNum : undefined,
       views_min: Number.isFinite(viewsMinNum) && viewsMinNum > 0 ? viewsMinNum : undefined,
@@ -258,6 +406,15 @@ export function ChannelDiscovery() {
       duration_minutes_from: durationMinutesFrom,
       duration_minutes_to: durationMinutesTo,
       exclude_music: f.excludeMusic,
+      monetization: f.monetizationOnly ? true : undefined,
+      faceless_only: f.facelessOnly ? true : undefined,
+      revenue_from: Number.isFinite(revFrom) && revFrom > 0 ? revFrom : undefined,
+      revenue_to: Number.isFinite(revTo) && revTo > 0 ? revTo : undefined,
+      rpm_from: Number.isFinite(rpmFromNum) && rpmFromNum > 0 ? rpmFromNum : undefined,
+      rpm_to: Number.isFinite(rpmToNum) && rpmToNum > 0 ? rpmToNum : undefined,
+      authenticity: f.authenticity !== 'all' ? f.authenticity : undefined,
+      exclude_niche: excludeKw.length > 0 ? excludeKw : undefined,
+      include_category_keyword: catKw.length > 0 ? catKw : undefined,
       limit: 50,
     };
   }, [feedMinZStr, feedDaysStr, outlierQuery]);
@@ -393,6 +550,13 @@ export function ChannelDiscovery() {
 
   useEffect(() => {
     if (activeTab !== 'outliers') return;
+    const onReload = () => void loadDiscoveryFeed();
+    window.addEventListener('tubequant:reload-outlier-feed', onReload);
+    return () => window.removeEventListener('tubequant:reload-outlier-feed', onReload);
+  }, [activeTab, loadDiscoveryFeed]);
+
+  useEffect(() => {
+    if (activeTab !== 'outliers') return;
     let cancelled = false;
     void getDiscoveryIndexCountryCounts()
       .then((res) => {
@@ -458,8 +622,22 @@ export function ChannelDiscovery() {
   const [nichesLoading, setNichesLoading] = useState(false);
   const [customNicheInput, setCustomNicheInput] = useState('');
 
+  const systemNichesForFilter = useMemo<SystemNicheFilterOption[]>(
+    () =>
+      nichesFromDb.map(({ niche, subniches }) => ({
+        id: String(niche.id),
+        name: niche.name,
+        category: niche.category,
+        subnicheNames: subniches.map((s) => s.name),
+      })),
+    [nichesFromDb],
+  );
+
+  const systemNichesRef = useRef<SystemNicheFilterOption[]>([]);
+  systemNichesRef.current = systemNichesForFilter;
+
   useEffect(() => {
-    if (activeTab !== 'niches') return;
+    if (activeTab !== 'niches' && activeTab !== 'outliers') return;
     let cancelled = false;
     setNichesLoading(true);
     getNiches({ limit: 80, sort_by: 'score', order: 'desc' })
@@ -852,316 +1030,106 @@ export function ChannelDiscovery() {
 
         {activeTab === 'outliers' && (
           <div className="space-y-4">
-            <div className="rounded-lg border border-border border-l-4 border-l-brand bg-muted/25 p-4">
-              <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
-                <Info className="size-4 shrink-0 text-brand" aria-hidden />
-                {t('pages.channelDiscovery.outliersIndexHowTitle', 'Como aumentar o índice (e o que cada botão faz)')}
-              </h3>
-              <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
-                <li>
-                  {t(
-                    'pages.channelDiscovery.outliersIndexHowStep1',
-                    '«Recarregar lista» só lê de novo o que já está no banco. Não abre o YouTube nem acrescenta vídeos.',
-                  )}
-                </li>
-                <li>
-                  {t(
-                    'pages.channelDiscovery.outliersIndexHowStep2',
-                    'Para gravar vídeos novos no índice global: use o Explorador de vídeo — escolha o país, busque termos; cada busca pode atualizar o cache compartilhado.',
-                  )}
-                </li>
-                <li>
-                  {isAdmin
-                    ? t(
-                        'pages.channelDiscovery.outliersIndexHowStep3Admin',
-                        'Administrador: em Admin → Monitor Discovery, «Warm-up regional» enfileira ingestão em massa (worker Celery + YOUTUBE_API_KEY no servidor).',
-                      )
-                    : t(
-                        'pages.channelDiscovery.outliersIndexHowStep3User',
-                        'Para encher o índice em massa de uma vez, a instalação precisa do job no servidor — fale com quem administra o TubeQuant.',
-                      )}
-                </li>
-              </ol>
-              <div className="mt-4 flex flex-wrap gap-2">
-                <Link
-                  href="/dashboard/video-explorer"
-                  className="inline-flex items-center rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground hover:border-brand/40 hover:bg-muted/50"
-                >
-                  {t('pages.channelDiscovery.outliersLinkOpenExplorer', 'Abrir Explorador de vídeo')}
-                </Link>
-                {isAdmin ? (
-                  <Link
-                    href="/dashboard/admin-discovery"
-                    className="inline-flex items-center rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground hover:border-brand/40 hover:bg-muted/50"
-                  >
-                    {t('pages.channelDiscovery.outliersLinkOpenAdminMonitor', 'Monitor Discovery (admin)')}
-                  </Link>
-                ) : null}
-              </div>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              {t(
-                'pages.channelDiscovery.feedHelp',
-                'Índice global TubeQuant: qualquer usuário logado vê os mesmos outliers aqui (cache compartilhado). No Explorador de vídeo, só você vê os resultados das suas buscas; favoritos ficam no seu lançamento. Para outliers só dos seus canais rastreados, use o Rastreador de Canais.',
-              )}
-            </p>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-              <div className="min-w-0 flex-1">
-                <label className="mb-2 block text-sm font-medium text-foreground">
-                  {t('pages.channelDiscovery.outliersKeywordLabel', 'Filtrar por palavra no título (opcional)')}
-                </label>
-                <Input
-                  placeholder={t('pages.channelDiscovery.outliersKeywordPlaceholder', '')}
-                  value={outlierQuery}
-                  onChange={(e) => setOutlierQuery(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && void loadDiscoveryFeed()}
-                  className="w-full"
-                />
-              </div>
-              <div className="flex shrink-0 flex-col gap-1">
-                <Button type="button" onClick={() => void loadDiscoveryFeed()} disabled={outlierLoading} className="w-full sm:w-auto">
-                  {outlierLoading ? (
-                    <span className="inline-flex items-center gap-2">
-                      <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                      {t('pages.channelDiscovery.outliersLoading', 'Carregando…')}
-                    </span>
-                  ) : (
-                    t('pages.channelDiscovery.outliersReloadList', 'Recarregar lista')
-                  )}
-                </Button>
-                <p className="max-w-xs text-xs text-muted-foreground sm:text-right">
-                  {t(
-                    'pages.channelDiscovery.outliersReloadListHint',
-                    'Só atualiza a leitura do cache no servidor.',
-                  )}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div>
-                <label className="mb-2 block text-sm font-medium text-foreground">
-                  {t('pages.channelDiscovery.outliersFilterMinSubs', 'Mín. inscritos do canal')}
-                </label>
-                <Input
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  value={outlierMinSubs ? String(outlierMinSubs) : ''}
-                  onChange={(e) => {
-                    const d = sanitizeDigits(e.target.value);
-                    if (d === '') {
-                      setOutlierMinSubs(0);
-                      return;
-                    }
-                    setOutlierMinSubs(Number.parseInt(d, 10));
-                  }}
-                  placeholder={String(OUTLIER_FORM_DEFAULTS.minChannelSubs)}
-                />
-              </div>
-              <div>
-                <label className="mb-2 block text-sm font-medium text-foreground">
-                  {t('pages.channelDiscovery.outliersFilterMaxSubs', 'Máx. inscritos')}
-                </label>
-                <Input
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  value={outlierMaxSubs}
-                  onChange={(e) => setOutlierMaxSubs(sanitizeDigits(e.target.value))}
-                  placeholder={t('pages.channelDiscovery.outliersOptional', 'Opcional')}
-                />
-              </div>
-              <div>
-                <label className="mb-2 block text-sm font-medium text-foreground">
-                  {t('pages.channelDiscovery.outliersFilterMinViews', 'Mín. views do vídeo')}
-                </label>
-                <Input
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  value={outlierViewsMin}
-                  onChange={(e) => setOutlierViewsMin(sanitizeDigits(e.target.value))}
-                  placeholder={t('pages.channelDiscovery.outliersOptional', 'Opcional')}
-                />
-              </div>
-              <div>
-                <label className="mb-2 block text-sm font-medium text-foreground">
-                  {t('pages.channelDiscovery.outliersFilterMaxViews', 'Máx. views do vídeo')}
-                </label>
-                <Input
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  value={outlierViewsMax}
-                  onChange={(e) => setOutlierViewsMax(sanitizeDigits(e.target.value))}
-                  placeholder={t('pages.channelDiscovery.outliersOptional', 'Opcional')}
-                />
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-              <div>
-                <label className="mb-2 block text-sm font-medium text-foreground">
-                  {t('pages.channelDiscovery.outliersFilterMinMult', 'Mín. views por inscrito')}
-                </label>
-                <Input
-                  type="text"
-                  inputMode="decimal"
-                  autoComplete="off"
-                  value={outlierMultMin}
-                  onChange={(e) => setOutlierMultMin(sanitizeDecimalInput(e.target.value))}
-                  placeholder={t('pages.channelDiscovery.outliersMultPlaceholder', 'ex.: 5')}
-                />
-              </div>
-              <div>
-                <label className="mb-2 block text-sm font-medium text-foreground">
-                  {t('pages.channelDiscovery.outliersFilterMaxMult', 'Máx. views por inscrito')}
-                </label>
-                <Input
-                  type="text"
-                  inputMode="decimal"
-                  autoComplete="off"
-                  value={outlierMultMax}
-                  onChange={(e) => setOutlierMultMax(sanitizeDecimalInput(e.target.value))}
-                  placeholder={t('pages.channelDiscovery.outliersOptional', 'Opcional')}
-                />
-              </div>
-              <div>
-                <label className="mb-2 block text-sm font-medium text-foreground">
-                  {t('pages.channelDiscovery.feedMinZLabel', 'Z-score mínimo')}
-                </label>
-                <Input
-                  type="text"
-                  inputMode="decimal"
-                  autoComplete="off"
-                  value={feedMinZStr}
-                  onChange={(e) => setFeedMinZStr(sanitizeDecimalInput(e.target.value))}
-                  placeholder={t('pages.channelDiscovery.feedMinZPlaceholder', '0 = sem filtro')}
-                />
-              </div>
-              <div>
-                <label className="mb-2 block text-sm font-medium text-foreground">
-                  {t('pages.channelDiscovery.feedDaysLabel', 'Descobertos há (dias)')}
-                </label>
-                <Input
-                  type="text"
-                  inputMode="decimal"
-                  autoComplete="off"
-                  value={feedDaysStr}
-                  onChange={(e) => setFeedDaysStr(sanitizeDecimalInput(e.target.value))}
-                  placeholder={t('pages.channelDiscovery.feedDaysPlaceholder', 'Vazio = período')}
-                />
-              </div>
-              <div>
-                <label className="mb-2 block text-sm font-medium text-foreground">
-                  {t('pages.channelDiscovery.outliersFilterRecency', 'Descobertos há (período)')}
-                </label>
-                <select
-                  className={selectFieldClass}
-                  value={outlierRecency}
-                  onChange={(e) => setOutlierRecency(e.target.value as OutlierRecency)}
-                >
-                  <option value="all_time">{t('pages.channelDiscovery.outliersRecencyAll', 'Qualquer data')}</option>
-                  <option value="year">{t('pages.channelDiscovery.outliersRecencyYear', 'Último ano')}</option>
-                  <option value="6months">{t('pages.channelDiscovery.outliersRecency6m', 'Últimos 6 meses')}</option>
-                  <option value="3months">{t('pages.channelDiscovery.outliersRecency3m', 'Últimos 3 meses')}</option>
-                  <option value="month">{t('pages.channelDiscovery.outliersRecencyMonth', 'Último mês')}</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-2 block text-sm font-medium text-foreground">
-                  {t('pages.channelDiscovery.outliersFilterContentType', 'Formato')}
-                </label>
-                <select
-                  className={selectFieldClass}
-                  value={outlierContentType}
-                  onChange={(e) => setOutlierContentType(e.target.value as 'all' | 'video' | 'short')}
-                >
-                  <option value="all">{t('pages.channelDiscovery.outliersContentAll', 'Todos')}</option>
-                  <option value="video">{t('pages.channelDiscovery.outliersContentVideo', 'Só vídeos longos')}</option>
-                  <option value="short">{t('pages.channelDiscovery.outliersContentShort', 'Só Shorts')}</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-2 block text-sm font-medium text-foreground">
-                  {t('pages.channelDiscovery.outliersFilterDurationMin', 'Duração mín. (min)')}
-                </label>
-                <Input
-                  type="text"
-                  inputMode="decimal"
-                  autoComplete="off"
-                  value={outlierDurationMinStr}
-                  onChange={(e) => setOutlierDurationMinStr(sanitizeDecimalInput(e.target.value))}
-                  placeholder={
-                    outlierContentType === 'video'
-                      ? t('pages.channelDiscovery.outliersDurationMinDefault', '1 (longos)')
-                      : t('pages.channelDiscovery.outliersOptional', 'Opcional')
-                  }
-                />
-              </div>
-              <div>
-                <label className="mb-2 block text-sm font-medium text-foreground">
-                  {t('pages.channelDiscovery.outliersFilterDurationMax', 'Duração máx. (min)')}
-                </label>
-                <Input
-                  type="text"
-                  inputMode="decimal"
-                  autoComplete="off"
-                  value={outlierDurationMaxStr}
-                  onChange={(e) => setOutlierDurationMaxStr(sanitizeDecimalInput(e.target.value))}
-                  placeholder={t('pages.channelDiscovery.outliersOptional', 'Opcional')}
-                />
-              </div>
-              <div className="sm:col-span-2 lg:col-span-1 xl:col-span-2">
-                <label className="mb-2 block text-sm font-medium text-foreground">
-                  {t('pages.channelDiscovery.outliersFilterRegion', 'País do canal')}
-                </label>
-                <select
-                  className={selectFieldClass}
-                  value={outlierRegion}
-                  onChange={(e) => setOutlierRegion(e.target.value)}
-                >
-                  {YOUTUBE_REGION_ISO_CODES.map((code) => {
-                    const cnt = indexCountryCounts[code];
-                    const regionLabel = t(`regions.${code}`, code);
-                    const countSuffix = cnt != null && cnt > 0 ? ` ${formatRegionIndexParen(cnt)}` : '';
-                    return (
-                      <option key={code} value={code}>
-                        {code} - {regionLabel}
-                        {countSuffix}
-                      </option>
-                    );
-                  })}
-                  <option value="">
-                    {indexTotalVideos != null && indexTotalVideos >= 0
-                      ? `${t('pages.channelDiscovery.outliersRegionAll', 'Todos (índice completo)')} ${formatRegionIndexParen(indexTotalVideos)}`
-                      : t('pages.channelDiscovery.outliersRegionAll', 'Todos (índice completo)')}
-                  </option>
-                </select>
-              </div>
-            </div>
-            <div className="flex items-start gap-2 pt-1">
-              <input
-                id="outlier-exclude-music"
-                type="checkbox"
-                className="mt-1 size-4 rounded border border-border bg-surface text-primary accent-primary"
-                checked={outlierExcludeMusic}
-                onChange={(e) => setOutlierExcludeMusic(e.target.checked)}
-              />
-              <label htmlFor="outlier-exclude-music" className="cursor-pointer text-sm text-foreground">
+            {!isAdmin ? (
+              <p className="text-sm text-muted-foreground">
                 {t(
-                  'pages.channelDiscovery.outliersExcludeMusic',
-                  'Excluir vídeos musicais (categoria Música e canais Topic)',
+                  'pages.channelDiscovery.outliersUserHint',
+                  'Vídeos novos entram no índice quando você busca no',
+                )}{' '}
+                <Link href="/dashboard/video-explorer" className="font-medium text-brand hover:underline">
+                  {t('pages.channelDiscovery.outliersLinkExplorerShort', 'Explorador de vídeo')}
+                </Link>
+                {t(
+                  'pages.channelDiscovery.outliersUserHintSuffix',
+                  '. «Recarregar lista» só atualiza a leitura do que já está salvo.',
                 )}
-              </label>
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={openOutlierFiltersModal}
+                className="gap-2"
+              >
+                <SlidersHorizontal className="size-4" aria-hidden />
+                {t('pages.channelDiscovery.outliersOpenFilters', 'Filtros e busca')}
+                {activeOutlierFilterCount > 0 || outlierQuery.trim() ? (
+                  <span className="rounded-full bg-brand px-2 py-0.5 text-xs font-semibold text-brand-foreground">
+                    {activeOutlierFilterCount + (outlierQuery.trim() ? 1 : 0)}
+                  </span>
+                ) : null}
+              </Button>
+              <Button type="button" onClick={() => void loadDiscoveryFeed()} disabled={outlierLoading}>
+                {outlierLoading ? (
+                  <span className="inline-flex items-center gap-2">
+                    <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                    {t('pages.channelDiscovery.outliersLoading', 'Carregando…')}
+                  </span>
+                ) : (
+                  t('pages.channelDiscovery.outliersReloadList', 'Recarregar lista')
+                )}
+              </Button>
+              {outlierQuery.trim() ? (
+                <span className="text-xs text-muted-foreground">
+                  {t('pages.channelDiscovery.outliersActiveQuery', 'Busca:')}{' '}
+                  <strong className="text-foreground">{outlierQuery.trim()}</strong>
+                </span>
+              ) : null}
             </div>
             <p className="text-xs text-muted-foreground">
               {t(
-                'pages.channelDiscovery.outliersIndexCountExplanation',
-                'O número entre parênteses é quantos vídeos existem nessa região no índice bruto. A lista abaixo aplica ainda os filtros desta secção (inscritos, views, multiplicador, período, formato, Z-score, excluir música), por isso o total de linhas costuma ser menor.',
+                'pages.channelDiscovery.outliersToolbarHint',
+                'Abra Filtros e busca para palavra-chave, monetização, faceless, categorias, RPM/receita e buscas salvas.',
               )}
             </p>
+
+            <OutlierDiscoveryFiltersModal
+              open={outlierFiltersOpen}
+              onOpenChange={setOutlierFiltersOpen}
+              draft={outlierFilterDraft}
+              onDraftChange={setOutlierFilterDraft}
+              query={outlierQuery}
+              onQueryChange={setOutlierQuery}
+              loading={outlierLoading}
+              indexCountryCounts={indexCountryCounts}
+              indexTotalVideos={indexTotalVideos}
+              savedSearches={savedOutlierSearches}
+              onLoadSaved={(entry) => {
+                applyOutlierFilterDraft(entry.filters);
+                setOutlierFilterDraft(entry.filters);
+                setOutlierQuery(entry.query);
+              }}
+              onDeleteSaved={(id) => {
+                deleteSavedOutlierSearch(id);
+                setSavedOutlierSearches(loadSavedOutlierSearches());
+              }}
+              onClearAll={() => {
+                setOutlierFilterDraft({ ...OUTLIER_FILTER_DEFAULTS });
+                setOutlierQuery('');
+              }}
+              onSaveSearch={() => {
+                const name =
+                  outlierQuery.trim() ||
+                  t('pages.channelDiscovery.filterSavedDefaultName', 'Busca sem título');
+                saveOutlierSearch({
+                  name: name.slice(0, 80),
+                  query: outlierQuery.trim(),
+                  filters: outlierFilterDraft,
+                });
+                setSavedOutlierSearches(loadSavedOutlierSearches());
+                toast.success(
+                  t('pages.channelDiscovery.filterSavedToast', 'Busca salva na aba Salvas.'),
+                );
+              }}
+              systemNiches={systemNichesForFilter}
+              nichesLoading={nichesLoading}
+              onApply={() => {
+                applyOutlierFilterDraft(outlierFilterDraft);
+                setOutlierFiltersOpen(false);
+                void loadDiscoveryFeed();
+              }}
+            />
           </div>
         )}
 
@@ -1286,125 +1254,22 @@ export function ChannelDiscovery() {
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {feedRows.map((hit) => {
-              const ratioLive =
-                hit.view_count != null &&
-                hit.channel_sub_count != null &&
-                hit.channel_sub_count > 0
-                  ? hit.view_count / hit.channel_sub_count
-                  : hit.outlier_ratio;
-              const mult =
-                ratioLive != null && Number.isFinite(ratioLive) ? ratioLive.toFixed(1) : null;
-              const pill = mult
-                ? t('pages.channelDiscovery.outliersMultiplier', '{{value}}× vs. inscritos').replace('{{value}}', mult)
-                : t('pages.channelDiscovery.outliersNoRatio', 'Destaque');
-              const thumb = youtubeVideoThumb(hit.video_id, hit.thumbnail_url);
-              const viewsNum = hit.view_count ?? 0;
-              return (
-                <div
-                  key={hit.video_id}
-                  className="card-neon flex flex-col overflow-hidden rounded-xl border bg-surface-raised transition-all duration-300 hover:border-brand/40"
-                >
-                  <a
-                    href={`${YOUTUBE_WATCH}${hit.video_id}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="relative block aspect-video w-full bg-muted"
-                  >
-                    <img
-                      src={thumb}
-                      alt={hit.title || 'Video'}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
-                    />
-                    <div className="absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-1">
-                      <span className="rounded-md bg-brand px-2 py-0.5 text-xs font-semibold text-brand-foreground shadow">
-                        {pill}
-                      </span>
-                      {hit.z_score != null && (
-                        <ZScoreBadge
-                          zScore={hit.z_score}
-                          tooltip={t(
-                            'pages.channelDiscovery.zScoreTooltip',
-                            'Desvios padrão acima da média de views deste canal no índice TubeQuant (amostra dos vídeos em cache).',
-                          )}
-                        />
-                      )}
-                      {hit.video_format === 'short' && (
-                        <span className="rounded-md bg-amber-600/90 px-2 py-0.5 text-xs font-semibold text-white shadow">
-                          {t('pages.channelDiscovery.outliersFormatShort', 'Short')}
-                        </span>
-                      )}
-                    </div>
-                  </a>
-                  <div className="flex flex-1 flex-col gap-2 p-3">
-                    <a
-                      href={`${YOUTUBE_WATCH}${hit.video_id}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="line-clamp-2 text-sm font-medium text-foreground hover:text-brand"
-                    >
-                      {hit.title || hit.video_id}
-                    </a>
-                    <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                      {hit.channel_id ? (
-                        <a
-                          href={`${YOUTUBE_CHANNEL}${hit.channel_id}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="truncate hover:text-brand"
-                        >
-                          {hit.channel_title || hit.channel_id}
-                        </a>
-                      ) : (
-                        <span className="truncate">{hit.channel_title || '—'}</span>
-                      )}
-                      {hit.channel_sub_count != null && (
-                        <span>· {formatNumber(hit.channel_sub_count)} insc.</span>
-                      )}
-                      <span>
-                        · {formatNumber(viewsNum)} {t('pages.channelDiscovery.outliersViews', 'views')}
-                      </span>
-                      {hit.published_at ? (
-                        <span>
-                          ·{' '}
-                          {new Date(hit.published_at).toLocaleDateString(localeTagForCounts(locale), {
-                            day: '2-digit',
-                            month: 'short',
-                            year: 'numeric',
-                          })}
-                        </span>
-                      ) : null}
-                    </div>
-                    {hit.baseline_sample_n != null &&
-                      hit.baseline_mean_views != null && (
-                        <p className="text-xs leading-snug text-muted-foreground">
-                          {t(
-                            'pages.channelDiscovery.feedChannelBaseline',
-                            'Média de views no índice (canal): {{mean}} · n={{n}}',
-                          )
-                            .replace('{{mean}}', formatNumber(Math.round(hit.baseline_mean_views)))
-                            .replace('{{n}}', String(hit.baseline_sample_n))}
-                          {hit.baseline_std_views != null && hit.baseline_std_views > 0
-                            ? ` · σ≈${formatNumber(Math.round(hit.baseline_std_views))}`
-                            : ''}
-                        </p>
-                      )}
-                    <div className="flex gap-2 pt-1">
-                      <a
-                        href={`${YOUTUBE_WATCH}${hit.video_id}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-md border border-border bg-surface text-xs font-medium hover:bg-muted"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        {t('pages.channelDiscovery.outliersOpenVideo', 'Abrir vídeo')}
-                      </a>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+            {feedRows.map((hit) => (
+              <OutlierFeedCard
+                key={hit.video_id}
+                hit={hit}
+                launchId={outlierLaunchId || undefined}
+                initialFavorited={favoritedVideoIds.has(hit.video_id)}
+                onFavoriteChange={(videoId, favorited) => {
+                  setFavoritedVideoIds((prev) => {
+                    const next = new Set(prev);
+                    if (favorited) next.add(videoId);
+                    else next.delete(videoId);
+                    return next;
+                  });
+                }}
+              />
+            ))}
           </div>
           {feedHasMore ? (
             <div className="flex justify-center pt-2">
