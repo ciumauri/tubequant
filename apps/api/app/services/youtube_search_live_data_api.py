@@ -181,21 +181,37 @@ def search_videos_live_data_api_page(
             views = int(stats.get("viewCount") or 0)
         except (TypeError, ValueError):
             views = 0
+        title = sn.get("title")
+        channel_title = sn.get("channelTitle")
         duration_iso = str(cd.get("duration") or "")
         ds = _duration_seconds(duration_iso)
-        is_short = ds is not None and 0 < ds <= 60
+        from app.utils.youtube_video_format import classify_youtube_video_format
+
         thumbs = sn.get("thumbnails") or {}
         if not isinstance(thumbs, dict):
             thumbs = {}
         thumb = None
+        thumb_w: int | None = None
+        thumb_h: int | None = None
         for k in ("high", "medium", "default"):
             t = thumbs.get(k)
             if isinstance(t, dict) and t.get("url"):
                 thumb = str(t["url"])
+                try:
+                    thumb_w = int(t.get("width") or 0) or None
+                    thumb_h = int(t.get("height") or 0) or None
+                except (TypeError, ValueError):
+                    pass
                 break
+        from app.utils.youtube_video_format import thumbnail_is_vertical
+
+        video_format = classify_youtube_video_format(
+            duration_seconds=ds,
+            title=str(title) if title is not None else None,
+            description=str(sn.get("description") or "") if sn else None,
+            thumbnail_vertical=thumbnail_is_vertical(thumb_w, thumb_h),
+        )
         ch_id = str(sn.get("channelId") or "").strip() or None
-        title = sn.get("title")
-        channel_title = sn.get("channelTitle")
         published = sn.get("publishedAt") or ""
         cat_id = str(sn.get("categoryId") or "").strip() or None
         raw.append(
@@ -207,7 +223,12 @@ def search_videos_live_data_api_page(
                 "channel_title": channel_title,
                 "channel_id": ch_id,
                 "thumbnail_url": thumb,
-                "is_short": is_short,
+                "duration_seconds": ds,
+                "video_format": video_format,
+                "is_short": video_format == "short",
+                "thumbnail_width": thumb_w,
+                "thumbnail_height": thumb_h,
+                "thumbnail_vertical": thumbnail_is_vertical(thumb_w, thumb_h),
                 "published_time_text": published,
                 "category_id": cat_id,
             }

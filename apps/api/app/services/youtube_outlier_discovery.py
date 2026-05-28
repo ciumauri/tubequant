@@ -13,6 +13,11 @@ from typing import Any, Literal
 
 import httpx
 
+from app.utils.youtube_video_format import (
+    classify_youtube_video_format,
+    title_or_description_indicates_short,
+)
+
 SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
 VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
 CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels"
@@ -89,24 +94,12 @@ def _thumb_video(snippet: dict) -> str:
     return ""
 
 
-# Shorts no YouTube são formato vertical (9:16); a Data API v3 **não** expõe aspect ratio
-# para vídeos arbitrários. Não usar duração ≤60s (clips 16:9, teasers, música seriam falsos Shorts).
-_SHORTS_HASHTAG = re.compile(
-    r"(?:^|[\s.,;:!?\'\"(\[\-])#\s*shorts\b|(?:^|[\s.,;:!?\'\"(\[\-])#\s*short\b",
-    re.IGNORECASE | re.MULTILINE,
-)
-
-
 def _snippet_indicates_youtube_shorts(snippet: dict) -> bool:
     """True se título/descrição sugerem upload como Short (#shorts / #short)."""
-    title = snippet.get("title") or ""
-    desc = (snippet.get("description") or "")[:800]
-    blob = f"{title}\n{desc}"
-    if _SHORTS_HASHTAG.search(blob):
-        return True
-    if re.search(r"\[\s*shorts\s*\]", title, re.IGNORECASE):
-        return True
-    return False
+    return title_or_description_indicates_short(
+        snippet.get("title"),
+        snippet.get("description"),
+    )
 
 
 def _title_signals_music_style_upload(title: str | None) -> bool:
@@ -475,7 +468,12 @@ async def search_outlier_videos_youtube(
         if sub_count is not None and sub_count > 0:
             ratio = float(v_views) / float(sub_count)
 
-        is_short = _snippet_indicates_youtube_shorts(sn)
+        video_format = classify_youtube_video_format(
+            duration_seconds=duration_seconds,
+            title=sn.get("title"),
+            description=sn.get("description"),
+        )
+        is_short = video_format == "short"
 
         pub_raw = sn.get("publishedAt") or ""
         published_at = None

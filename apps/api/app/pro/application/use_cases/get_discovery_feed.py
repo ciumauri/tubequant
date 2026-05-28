@@ -36,6 +36,8 @@ class GetDiscoveryFeedUseCase:
         multiplier_max: float | None = None,
         country: str | None = None,
         shorts_only: bool | None = None,
+        duration_seconds_min: int | None = None,
+        duration_seconds_max: int | None = None,
         exclude_music: bool = False,
     ) -> DiscoveryFeedResponse:
         repo = YoutubeVideoDiscoveryCacheRepository(self._db)
@@ -61,6 +63,8 @@ class GetDiscoveryFeedUseCase:
             multiplier_max=multiplier_max,
             country=country,
             shorts_only=shorts_only,
+            duration_seconds_min=duration_seconds_min,
+            duration_seconds_max=duration_seconds_max,
             exclude_music=exclude_music,
         )
 
@@ -92,6 +96,9 @@ class GetDiscoveryFeedUseCase:
                     std_view_count=float(bb.std_view_count) if bb.std_view_count is not None else None,
                     sample_n=int(bb.sample_n),
                 )
+            vf = (getattr(r, "video_format", None) or "").strip().lower()
+            if vf not in ("short", "long"):
+                vf = "short" if bool(r.is_short) else "long"
             items.append(
                 DiscoveryFeedItem(
                     video_id=r.video_id,
@@ -99,6 +106,11 @@ class GetDiscoveryFeedUseCase:
                     thumbnail=r.thumbnail_url,
                     channel_id=r.channel_id,
                     channel=r.channel_title,
+                    video_format=vf,
+                    duration_seconds=int(r.duration_seconds)
+                    if getattr(r, "duration_seconds", None) is not None
+                    and int(r.duration_seconds) > 0
+                    else None,
                     published_at=r.published_at,
                     channel_subscriber_count=subs,
                     stats=DiscoveryFeedVideoStats(

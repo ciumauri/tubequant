@@ -60,6 +60,8 @@ type OutlierFeedCardRow = {
   baseline_std_views: number | null;
   baseline_sample_n: number | null;
   published_at: string | null;
+  video_format: 'short' | 'long';
+  duration_seconds: number | null;
 };
 
 function youtubeVideoThumb(videoId: string, thumbnailUrl: string | null) {
@@ -146,6 +148,8 @@ export function ChannelDiscovery() {
   const [outlierMultMax, setOutlierMultMax] = useState(OUTLIER_FORM_DEFAULTS.maxMultiplierStr);
   const [outlierRecency, setOutlierRecency] = useState<OutlierRecency>(OUTLIER_FORM_DEFAULTS.recency);
   const [outlierContentType, setOutlierContentType] = useState<'all' | 'video' | 'short'>('all');
+  const [outlierDurationMinStr, setOutlierDurationMinStr] = useState('');
+  const [outlierDurationMaxStr, setOutlierDurationMaxStr] = useState('');
   const [outlierRegion, setOutlierRegion] = useState('');
   const [outlierExcludeMusic, setOutlierExcludeMusic] = useState(true);
 
@@ -168,6 +172,8 @@ export function ChannelDiscovery() {
     multMax: OUTLIER_FORM_DEFAULTS.maxMultiplierStr,
     recency: OUTLIER_FORM_DEFAULTS.recency,
     contentType: 'all' as 'all' | 'video' | 'short',
+    durationMin: '',
+    durationMax: '',
     region: '',
     excludeMusic: true,
   });
@@ -180,6 +186,8 @@ export function ChannelDiscovery() {
     multMax: outlierMultMax,
     recency: outlierRecency,
     contentType: outlierContentType,
+    durationMin: outlierDurationMinStr,
+    durationMax: outlierDurationMaxStr,
     region: outlierRegion,
     excludeMusic: outlierExcludeMusic,
   };
@@ -218,6 +226,22 @@ export function ChannelDiscovery() {
 
     const regionIso = (f.region || '').trim().toUpperCase();
 
+    const durMinRaw = f.durationMin.trim();
+    let durationMinutesFrom: number | undefined;
+    if (durMinRaw !== '') {
+      const parsed = Number.parseFloat(durMinRaw.replace(',', '.'));
+      if (Number.isFinite(parsed) && parsed > 0) durationMinutesFrom = parsed;
+    }
+    const durMaxRaw = f.durationMax.trim();
+    let durationMinutesTo: number | undefined;
+    if (durMaxRaw !== '') {
+      const parsed = Number.parseFloat(durMaxRaw.replace(',', '.'));
+      if (Number.isFinite(parsed) && parsed > 0) durationMinutesTo = parsed;
+    }
+    if (f.contentType === 'video' && durationMinutesFrom == null) {
+      durationMinutesFrom = 1;
+    }
+
     return {
       min_z_score: minZScore,
       days_ago: publishedWithinDays,
@@ -231,6 +255,8 @@ export function ChannelDiscovery() {
       multiplier_max: Number.isFinite(multMaxNum) && multMaxNum > 0 ? multMaxNum : undefined,
       ...(regionIso.length === 2 ? { country: regionIso } : {}),
       content_type: f.contentType,
+      duration_minutes_from: durationMinutesFrom,
+      duration_minutes_to: durationMinutesTo,
       exclude_music: f.excludeMusic,
       limit: 50,
     };
@@ -268,6 +294,12 @@ export function ChannelDiscovery() {
           baseline_std_views: it.channel_baseline?.std_view_count ?? null,
           baseline_sample_n: it.channel_baseline?.sample_n ?? null,
           published_at: it.published_at ?? null,
+          video_format:
+            (it.video_format === 'short' ? 'short' : 'long') as 'short' | 'long',
+          duration_seconds:
+            it.duration_seconds != null && Number.isFinite(it.duration_seconds)
+              ? it.duration_seconds
+              : null,
         }));
         if (append) {
           setFeedRows((prev) => {
@@ -351,6 +383,8 @@ export function ChannelDiscovery() {
     outlierMultMax,
     outlierRecency,
     outlierContentType,
+    outlierDurationMinStr,
+    outlierDurationMaxStr,
     outlierRegion,
     outlierExcludeMusic,
     feedMinZStr,
@@ -1049,6 +1083,36 @@ export function ChannelDiscovery() {
                   <option value="short">{t('pages.channelDiscovery.outliersContentShort', 'Só Shorts')}</option>
                 </select>
               </div>
+              <div>
+                <label className="mb-2 block text-sm font-medium text-foreground">
+                  {t('pages.channelDiscovery.outliersFilterDurationMin', 'Duração mín. (min)')}
+                </label>
+                <Input
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={outlierDurationMinStr}
+                  onChange={(e) => setOutlierDurationMinStr(sanitizeDecimalInput(e.target.value))}
+                  placeholder={
+                    outlierContentType === 'video'
+                      ? t('pages.channelDiscovery.outliersDurationMinDefault', '1 (longos)')
+                      : t('pages.channelDiscovery.outliersOptional', 'Opcional')
+                  }
+                />
+              </div>
+              <div>
+                <label className="mb-2 block text-sm font-medium text-foreground">
+                  {t('pages.channelDiscovery.outliersFilterDurationMax', 'Duração máx. (min)')}
+                </label>
+                <Input
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={outlierDurationMaxStr}
+                  onChange={(e) => setOutlierDurationMaxStr(sanitizeDecimalInput(e.target.value))}
+                  placeholder={t('pages.channelDiscovery.outliersOptional', 'Opcional')}
+                />
+              </div>
               <div className="sm:col-span-2 lg:col-span-1 xl:col-span-2">
                 <label className="mb-2 block text-sm font-medium text-foreground">
                   {t('pages.channelDiscovery.outliersFilterRegion', 'País do canal')}
@@ -1265,6 +1329,11 @@ export function ChannelDiscovery() {
                             'Desvios padrão acima da média de views deste canal no índice TubeQuant (amostra dos vídeos em cache).',
                           )}
                         />
+                      )}
+                      {hit.video_format === 'short' && (
+                        <span className="rounded-md bg-amber-600/90 px-2 py-0.5 text-xs font-semibold text-white shadow">
+                          {t('pages.channelDiscovery.outliersFormatShort', 'Short')}
+                        </span>
                       )}
                     </div>
                   </a>

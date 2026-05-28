@@ -167,6 +167,24 @@ class DiscoveryCacheRefreshService:
                     pub = info.get("published_at")
                     if pub is not None:
                         row.published_at = pub
+                    if info.get("duration_seconds") is not None:
+                        row.duration_seconds = int(info["duration_seconds"])
+                    vf = info.get("video_format")
+                    if vf in ("short", "long"):
+                        row.video_format = vf
+                        row.is_short = vf == "short"
+                    elif info.get("is_short") is not None:
+                        row.is_short = bool(info.get("is_short"))
+                        row.video_format = "short" if row.is_short else "long"
+                    elif row.duration_seconds and row.duration_seconds > 0:
+                        from app.utils.youtube_video_format import classify_youtube_video_format
+
+                        vf2 = classify_youtube_video_format(
+                            duration_seconds=int(row.duration_seconds),
+                            title=row.title,
+                        )
+                        row.video_format = vf2
+                        row.is_short = vf2 == "short"
                     row.last_metrics_refresh_at = now
                     row.updated_at = now
                     refreshed += 1

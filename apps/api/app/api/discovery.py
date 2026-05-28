@@ -94,6 +94,16 @@ def get_discovery_top_outliers(
         IndexedVideoContentType.all,
         description="Filtrar por Shorts vs vídeo longo.",
     ),
+    duration_minutes_from: Optional[float] = Query(
+        None,
+        ge=0,
+        description="Duração mínima do vídeo em minutos (requer duration_seconds no índice).",
+    ),
+    duration_minutes_to: Optional[float] = Query(
+        None,
+        ge=0,
+        description="Duração máxima do vídeo em minutos.",
+    ),
     exclude_music: bool = Query(True, description="Excluir categoria Música (10) e canais Topic."),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0, le=50_000, description="Paginação (skip)."),
@@ -117,6 +127,16 @@ def get_discovery_top_outliers(
         shorts_only = False
     else:
         shorts_only = None
+    dur_min_sec = (
+        int(float(duration_minutes_from) * 60)
+        if duration_minutes_from is not None and float(duration_minutes_from) > 0
+        else None
+    )
+    dur_max_sec = (
+        int(float(duration_minutes_to) * 60)
+        if duration_minutes_to is not None and float(duration_minutes_to) > 0
+        else None
+    )
     return GetDiscoveryFeedUseCase(db).execute(
         min_z_score=min_z_score,
         days_ago=days_ago,
@@ -132,6 +152,8 @@ def get_discovery_top_outliers(
         multiplier_max=multiplier_max,
         country=(country or "").strip().upper() or None,
         shorts_only=shorts_only,
+        duration_seconds_min=dur_min_sec,
+        duration_seconds_max=dur_max_sec,
         exclude_music=exclude_music,
     )
 

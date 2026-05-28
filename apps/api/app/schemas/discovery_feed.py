@@ -24,6 +24,14 @@ class DiscoveryFeedItem(BaseModel):
     thumbnail: str | None = None
     channel_id: str | None = None
     channel: str | None = None
+    video_format: str = Field(
+        "long",
+        description='Formato na extração: "short" (Short / vertical short-form) ou "long".',
+    )
+    duration_seconds: int | None = Field(
+        None,
+        description="Duração em segundos quando conhecida na ingestão.",
+    )
     published_at: datetime | None = None
     channel_subscriber_count: int | None = Field(
         None,

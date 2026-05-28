@@ -13,6 +13,11 @@ from typing import TYPE_CHECKING, Any
 
 import requests
 
+from app.utils.youtube_video_format import (
+    classify_youtube_video_format,
+    thumbnail_is_vertical,
+)
+
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
@@ -100,14 +105,29 @@ def _extract_yt_initial_data(html: str) -> dict | None:
 
 def _pick_thumbnail_url(thumbnails: list[dict] | None) -> str | None:
     """Escolhe a melhor URL de thumbnail (maior largura razoável)."""
+    meta = _pick_thumbnail_meta(thumbnails)
+    return meta[0] if meta else None
+
+
+def _pick_thumbnail_meta(
+    thumbnails: list[dict] | None,
+) -> tuple[str | None, int | None, int | None]:
+    """URL + dimensões da melhor miniatura (para detetar 9:16)."""
     if not thumbnails:
-        return None
-    with_url = [(t.get("width") or 0, t.get("url")) for t in thumbnails if t.get("url")]
-    if not with_url:
-        return None
-    with_url.sort(key=lambda x: x[0], reverse=True)
-    url = (with_url[0][1] or "").strip()
-    return url or None
+        return None, None, None
+    scored: list[tuple[int, str, int, int]] = []
+    for t in thumbnails:
+        url = (t.get("url") or "").strip()
+        if not url:
+            continue
+        w = int(t.get("width") or 0)
+        h = int(t.get("height") or 0)
+        scored.append((w * h, url, w, h))
+    if not scored:
+        return None, None, None
+    scored.sort(key=lambda x: x[0], reverse=True)
+    _, url, w, h = scored[0]
+    return url, (w or None), (h or None)
 
 
 def _parse_length_seconds(length_text: str | None) -> int | None:
@@ -161,18 +181,24 @@ def _parse_video_renderer(vr: dict) -> dict | None:
                 break
             if not view_count_text and short_obj.get("simpleText"):
                 view_count_text = str(short_obj.get("simpleText", "")).strip()
-    # Shorts: shortViewCount existe OU duration <= 60s
-    is_short = bool(vr.get("shortViewCount"))
-    if not is_short:
-        length_obj = vr.get("lengthText") or {}
-        length_str = ""
-        for run in (length_obj.get("runs") or [])[:1]:
-            length_str = (run.get("text") or "").strip()
-            break
-        if not length_str and isinstance(length_obj.get("simpleText"), str):
-            length_str = length_obj.get("simpleText", "").strip()
-        secs = _parse_length_seconds(length_str)
-        is_short = secs is not None and secs <= 60
+    length_obj = vr.get("lengthText") or {}
+    length_str = ""
+    for run in (length_obj.get("runs") or [])[:1]:
+        length_str = (run.get("text") or "").strip()
+        break
+    if not length_str and isinstance(length_obj.get("simpleText"), str):
+        length_str = length_obj.get("simpleText", "").strip()
+    secs = _parse_length_seconds(length_str)
+    thumb_list = (vr.get("thumbnails") or {}).get("thumbnails")
+    if not isinstance(thumb_list, list):
+        thumb_list = None
+    thumbnail_url, thumb_w, thumb_h = _pick_thumbnail_meta(thumb_list)
+    video_format = classify_youtube_video_format(
+        duration_seconds=secs,
+        title=title or None,
+        scraper_short_view_count=bool(vr.get("shortViewCount")),
+        thumbnail_vertical=thumbnail_is_vertical(thumb_w, thumb_h),
+    )
     owner = vr.get("ownerText", {}) or {}
     channel_title = ""
     channel_id: str | None = None
@@ -184,9 +210,10 @@ def _parse_video_renderer(vr: dict) -> dict | None:
         if cid:
             channel_id = cid
         break
-    thumbs = vr.get("thumbnails") or {}
-    thumb_list = thumbs.get("thumbnails") if isinstance(thumbs.get("thumbnails"), list) else None
-    thumbnail_url = _pick_thumbnail_url(thumb_list)
+    if thumbnail_url is None:
+        thumbs = vr.get("thumbnails") or {}
+        thumb_list_fb = thumbs.get("thumbnails") if isinstance(thumbs.get("thumbnails"), list) else None
+        thumbnail_url, thumb_w, thumb_h = _pick_thumbnail_meta(thumb_list_fb)
     # Data de publicação (ex: "5 days ago", "há 2 semanas")
     pub_obj = vr.get("publishedTimeText") or {}
     published_time_text: str | None = None
@@ -203,7 +230,13 @@ def _parse_video_renderer(vr: dict) -> dict | None:
         "channel_title": channel_title or None,
         "channel_id": channel_id,
         "thumbnail_url": thumbnail_url,
-        "is_short": is_short,
+        "thumbnail_width": thumb_w,
+        "thumbnail_height": thumb_h,
+        "thumbnail_vertical": thumbnail_is_vertical(thumb_w, thumb_h),
+        "scraper_short_view_count": bool(vr.get("shortViewCount")),
+        "duration_seconds": secs,
+        "video_format": video_format,
+        "is_short": video_format == "short",
         "published_time_text": published_time_text,
     }
 

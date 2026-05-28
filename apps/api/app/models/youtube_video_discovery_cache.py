@@ -1,6 +1,6 @@
 """Cache global de vídeos descobertos via busca live (base para Tier 2 / outlier index)."""
 
-from sqlalchemy import BigInteger, Boolean, Column, DateTime, Double, String, Text
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, Double, Integer, String, Text
 from sqlalchemy.sql import func
 
 from app.core.database import Base
@@ -26,6 +26,8 @@ class YoutubeVideoDiscoveryCache(Base):
     subscriber_count = Column(BigInteger(), nullable=True)
     outlier_score = Column(Double(), nullable=True)
     is_short = Column(Boolean(), nullable=False, default=False)
+    video_format = Column(String(8), nullable=False, default="long", index=True)
+    duration_seconds = Column(Integer(), nullable=True)
     category_id = Column(String(16), nullable=True)
     # País do canal (snippet.country), não região gl= da busca warm
     country = Column(String(8), nullable=True)

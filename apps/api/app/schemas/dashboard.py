@@ -55,7 +55,9 @@ class ScrapedVideoItem(BaseModel):
     magic_score: int | None = None  # 0-100, calculado a partir de VPH e autoridade do canal
     is_outlier: bool = False  # Video_Views > (Channel_Subscribers * 10)
     is_favorited: bool = False  # Usuário favoritou este outlier (Dia 1)
-    is_short: bool = False  # YouTube Shorts (≤60s)
+    is_short: bool = False  # Espelha video_format == "short"
+    video_format: str = "long"  # "short" | "long" — definido na extração YouTube
+    duration_seconds: int | None = None  # Duração quando conhecida (Data API / scraper)
     channel_id: str | None = None  # ID do canal (UCxxxx), extraído via scraping
     channel_sub_count: int | None = None  # Inscritos do canal, obtido via scraping da página do canal
     published_time_text: str | None = None  # Texto relativo ou ISO (Data API)

@@ -365,6 +365,9 @@ export interface DiscoveryFeedItem {
   thumbnail: string | null;
   channel_id: string | null;
   channel: string | null;
+  /** "short" | "long" — definido na extração YouTube */
+  video_format?: 'short' | 'long' | string;
+  duration_seconds?: number | null;
   published_at?: string | null;
   channel_subscriber_count?: number | null;
   stats: DiscoveryFeedVideoStats;
@@ -398,6 +401,8 @@ export async function getDiscoveryTopOutliers(params: {
   multiplier_max?: number;
   country?: string;
   content_type?: 'all' | 'video' | 'short';
+  duration_minutes_from?: number;
+  duration_minutes_to?: number;
   exclude_music?: boolean;
   limit?: number;
   offset?: number;
@@ -434,6 +439,12 @@ export async function getDiscoveryTopOutliers(params: {
   if (params.country?.trim()) sp.set('country', params.country.trim().toUpperCase());
   if (params.content_type && params.content_type !== 'all') {
     sp.set('content_type', params.content_type);
+  }
+  if (params.duration_minutes_from != null && params.duration_minutes_from > 0) {
+    sp.set('duration_minutes_from', String(params.duration_minutes_from));
+  }
+  if (params.duration_minutes_to != null && params.duration_minutes_to > 0) {
+    sp.set('duration_minutes_to', String(params.duration_minutes_to));
   }
   if (params.exclude_music === false) sp.set('exclude_music', 'false');
   if (params.limit != null && params.limit > 0) sp.set('limit', String(params.limit));

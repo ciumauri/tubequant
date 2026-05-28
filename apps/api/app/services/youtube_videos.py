@@ -10,6 +10,8 @@ import httpx
 from app.core.config import settings
 from app.services.youtube_resolve import is_channel_id
 from app.utils.discovery_published_at import parse_video_published_at
+from app.services.youtube_search_live_data_api import _duration_seconds
+from app.utils.youtube_video_format import classify_youtube_video_format
 
 SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
 VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
@@ -166,7 +168,7 @@ def fetch_video_and_channel_data(
     for i in range(0, len(video_ids), 50):
         batch = video_ids[i : i + 50]
         params = {
-            "part": "statistics,snippet",
+            "part": "statistics,snippet,contentDetails",
             "id": ",".join(batch),
             "key": api_key,
         }
@@ -181,6 +183,7 @@ def fetch_video_and_channel_data(
                     continue
                 stats = v.get("statistics") or {}
                 snippet = v.get("snippet") or {}
+                cd = v.get("contentDetails") or {}
                 try:
                     vc = int(stats.get("viewCount") or 0)
                 except (TypeError, ValueError):
@@ -188,10 +191,19 @@ def fetch_video_and_channel_data(
                 ch_id = (snippet.get("channelId") or "").strip() or None
                 pub_raw = snippet.get("publishedAt") or ""
                 published_at = parse_video_published_at(published_time_text=pub_raw)
+                ds = _duration_seconds(str(cd.get("duration") or ""))
+                vf = classify_youtube_video_format(
+                    duration_seconds=ds,
+                    title=snippet.get("title"),
+                    description=snippet.get("description"),
+                )
                 result[vid] = {
                     "view_count": vc,
                     "channel_id": ch_id,
                     "published_at": published_at,
+                    "duration_seconds": ds,
+                    "video_format": vf,
+                    "is_short": vf == "short",
                 }
         except Exception:
             continue

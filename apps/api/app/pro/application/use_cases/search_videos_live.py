@@ -96,7 +96,20 @@ def _raw_to_items(
                 is_outlier=outlier,
                 is_favorited=video_id in favorited_ids,
                 view_count=view_count,
-                is_short=v.get("is_short", False),
+                is_short=(v.get("video_format") or "").strip().lower() == "short"
+                or bool(v.get("is_short", False)),
+                video_format=(
+                    "short"
+                    if (v.get("video_format") or "").strip().lower() == "short"
+                    or bool(v.get("is_short", False))
+                    else "long"
+                ),
+                duration_seconds=(
+                    int(v["duration_seconds"])
+                    if v.get("duration_seconds") is not None
+                    and int(v["duration_seconds"]) > 0
+                    else None
+                ),
                 published_time_text=pub_text,
                 published_at=pub_at,
                 outlier_ratio=ratio,
@@ -214,6 +227,9 @@ class SearchVideosLiveUseCase:
         data_api_key: Optional[str] = None,
     ) -> SearchVideosLiveResponse:
         q = (query or "").strip()
+        from app.services.youtube_video_enrichment import enrich_raw_videos_list
+
+        all_raw = enrich_raw_videos_list(all_raw, data_api_key)
         enriched = _raw_to_items(all_raw, q, effective_country, favorited_ids)
         enriched = self._enrich_with_channel_subs(enriched, data_api_key=data_api_key)
         enriched = self._enrich_with_channel_country(enriched, data_api_key=data_api_key)
@@ -781,9 +797,17 @@ class SearchVideosLiveUseCase:
     ) -> list[ScrapedVideoItem]:
         out = items
         if search_type == "videos":
-            out = [v for v in out if not (v.is_short or False)]
+            out = [
+                v
+                for v in out
+                if (getattr(v, "video_format", None) or ("short" if v.is_short else "long")) == "long"
+            ]
         elif search_type == "shorts":
-            out = [v for v in out if v.is_short or False]
+            out = [
+                v
+                for v in out
+                if (getattr(v, "video_format", None) or ("short" if v.is_short else "long")) == "short"
+            ]
         if min_views is not None and min_views > 0:
             out = [v for v in out if (v.view_count or 0) >= min_views]
         if max_views is not None and max_views > 0:

@@ -12,6 +12,7 @@ from app.models.youtube_video_discovery_cache import YoutubeVideoDiscoveryCache
 from app.models.youtube_video_discovery_excluded import YoutubeVideoDiscoveryExcluded
 from app.schemas.dashboard import ScrapedVideoItem
 from app.utils.discovery_published_at import parse_video_published_at
+from app.utils.youtube_video_format import VideoFormat, sqlalchemy_title_looks_like_short
 
 
 def _views_per_subscriber_score(views: int | None, subs: int | None) -> float | None:
@@ -70,6 +71,10 @@ class YoutubeVideoDiscoveryCacheRepository:
                 ct = ct[:256]
             label = (it.source or "").strip()[:128] or None
             cat = (it.category_id or "").strip()[:16] or None
+            vf_raw = (getattr(it, "video_format", None) or "").strip().lower()
+            vf: VideoFormat = "short" if vf_raw == "short" or bool(it.is_short) else "long"
+            dur = getattr(it, "duration_seconds", None)
+            dur_int = int(dur) if dur is not None and int(dur) > 0 else None
             rows.append(
                 {
                     "video_id": vid[:32],
@@ -80,7 +85,9 @@ class YoutubeVideoDiscoveryCacheRepository:
                     "view_count": int(views) if views is not None else None,
                     "subscriber_count": int(subs) if subs is not None else None,
                     "outlier_score": score,
-                    "is_short": bool(it.is_short),
+                    "is_short": vf == "short",
+                    "video_format": vf,
+                    "duration_seconds": dur_int,
                     "category_id": cat,
                     "country": (it.country or "").strip()[:8] or None,
                     "last_query_label": label,
@@ -103,6 +110,10 @@ class YoutubeVideoDiscoveryCacheRepository:
                 "subscriber_count": stmt.excluded.subscriber_count,
                 "outlier_score": stmt.excluded.outlier_score,
                 "is_short": stmt.excluded.is_short,
+                "video_format": stmt.excluded.video_format,
+                "duration_seconds": func.coalesce(
+                    stmt.excluded.duration_seconds, tbl.c.duration_seconds
+                ),
                 "category_id": stmt.excluded.category_id,
                 # Não apagar mercado com NULL (ex.: outra fonte/scrape sem ISO)
                 "country": func.coalesce(stmt.excluded.country, tbl.c.country),
@@ -131,6 +142,8 @@ class YoutubeVideoDiscoveryCacheRepository:
         multiplier_max: float | None = None,
         country: str | None = None,
         shorts_only: bool | None = None,
+        duration_seconds_min: int | None = None,
+        duration_seconds_max: int | None = None,
         exclude_music: bool = False,
     ) -> tuple[list[YoutubeVideoDiscoveryCache], bool]:
         """
@@ -192,9 +205,29 @@ class YoutubeVideoDiscoveryCacheRepository:
         if cc:
             q = q.filter(YoutubeVideoDiscoveryCache.country == cc)
         if shorts_only is True:
-            q = q.filter(YoutubeVideoDiscoveryCache.is_short.is_(True))
+            q = q.filter(
+                or_(
+                    YoutubeVideoDiscoveryCache.video_format == "short",
+                    YoutubeVideoDiscoveryCache.is_short.is_(True),
+                    sqlalchemy_title_looks_like_short(YoutubeVideoDiscoveryCache.title),
+                )
+            )
         elif shorts_only is False:
-            q = q.filter(YoutubeVideoDiscoveryCache.is_short.is_(False))
+            q = q.filter(
+                YoutubeVideoDiscoveryCache.video_format == "long",
+                YoutubeVideoDiscoveryCache.is_short.is_(False),
+                ~sqlalchemy_title_looks_like_short(YoutubeVideoDiscoveryCache.title),
+            )
+        if duration_seconds_min is not None and duration_seconds_min > 0:
+            q = q.filter(
+                YoutubeVideoDiscoveryCache.duration_seconds.isnot(None),
+                YoutubeVideoDiscoveryCache.duration_seconds >= duration_seconds_min,
+            )
+        if duration_seconds_max is not None and duration_seconds_max > 0:
+            q = q.filter(
+                YoutubeVideoDiscoveryCache.duration_seconds.isnot(None),
+                YoutubeVideoDiscoveryCache.duration_seconds <= duration_seconds_max,
+            )
         if exclude_music:
             q = q.filter(
                 or_(
