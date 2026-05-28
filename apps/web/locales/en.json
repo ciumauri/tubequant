@@ -933,6 +933,9 @@
       "outliersUserHint": "New videos enter the index when you search in",
       "outliersUserHintSuffix": ". «Reload list» only re-reads what is already saved.",
       "outliersLinkExplorerShort": "Video Explorer",
+      "outliersPageIntro": "We’ve picked the top-performing videos for you. Use filters to narrow by niche, format, timeframe, and more.",
+      "outliersExplorerOptional": "Want to explore other topics or search terms? Open the",
+      "outliersEmptyBody": "Try other filters or «Any time» for the publish period.",
       "outliersOpenFilters": "Filters & search",
       "outliersActiveQuery": "Search:",
       "outliersToolbarHint": "Open Filters & search for keyword, monetization, faceless, categories, RPM/revenue, and saved searches.",
@@ -1018,7 +1021,7 @@
       "outliersMultiplier": "{{value}}× vs. subs",
       "outliersNoRatio": "Standout",
       "sortedByMultiplier": "Sorted by views per subscriber",
-      "sortedByZAndMultiplier": "Sorted by Z-score and multiplier (cache)",
+      "sortedByZAndMultiplier": "Sorted by exceptional performance",
       "outlierSourceLive": "Live search (YouTube)",
       "outlierSourceFeed": "Trending now (cache)",
       "feedHelp": "Global TubeQuant index: every logged-in user sees the same outliers here (shared cache). In Video Explorer, only you see your search results; favorites stay on your launch. Outliers from channels you track only: use Channel Tracker.",
@@ -1026,7 +1029,7 @@
       "feedDaysLabel": "Indexed within (days)",
       "feedDaysHint": "Empty = no time limit",
       "feedEmptyTitle": "No videos in the index match these filters",
-      "feedLoadUnavailable": "Could not load the cached feed. Try again later.",
+      "feedLoadUnavailable": "Could not load videos. Please try again in a moment.",
       "zScoreTooltip": "Standard deviations above this channel’s mean views in the TubeQuant index (cached sample).",
       "nichesFilterHint": "Niche search below uses the YouTube API; it does not use min/max subscribers from this page.",
       "typeNicheLabel": "Type a niche",
@@ -1262,8 +1265,8 @@
       },
       "banco-titulos": { "title": "Title Bank", "subtitle": "Get inspired by viral titles" },
       "channel-discovery": {
-        "title": "Channel Discovery",
-        "subtitle": "Find top-performing channels globally"
+        "title": "Outliers",
+        "subtitle": "Top videos selected by the platform"
       },
       "channel-modeling": {
         "title": "Channel Modeling",

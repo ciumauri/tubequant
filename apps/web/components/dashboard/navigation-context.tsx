@@ -111,8 +111,8 @@ export const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = 
   },
   'title-bank': { title: 'Banco de Títulos', subtitle: 'Inspire-se com títulos que viralizaram' },
   'channel-discovery': {
-    title: 'Descoberta de Canais',
-    subtitle: 'Encontre canais performáticos globalmente',
+    title: 'Outliers',
+    subtitle: 'Vídeos em destaque selecionados pela plataforma',
   },
   'channel-modeling': {
     title: 'Modelar Canal',

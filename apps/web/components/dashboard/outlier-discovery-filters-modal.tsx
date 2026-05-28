@@ -358,12 +358,12 @@ export function OutlierDiscoveryFiltersModal({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      className="flex max-h-[min(92vh,860px)] max-w-4xl flex-col overflow-hidden p-0"
+      className="flex h-[min(92vh,860px)] w-full max-w-4xl flex-col overflow-hidden p-0"
       preventCloseOnLoading={loading}
       loading={loading}
     >
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="border-b border-border px-5 py-4">
+        <div className="shrink-0 border-b border-border px-5 py-4">
           <div className="relative">
             <Input
               className="pr-10"
@@ -379,8 +379,8 @@ export function OutlierDiscoveryFiltersModal({
           </div>
         </div>
 
-        <div className="flex min-h-0 flex-1">
-          <aside className="w-44 shrink-0 border-r border-border bg-surface/50 p-3">
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <aside className="flex w-44 shrink-0 flex-col border-r border-border bg-surface/50 p-3">
             {sidebarBtn(
               'filters',
               <SlidersHorizontal className="size-4" aria-hidden />,
@@ -398,7 +398,8 @@ export function OutlierDiscoveryFiltersModal({
             )}
           </aside>
 
-          <DialogContent className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
+          <DialogContent className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-5 py-3">
+            <div className="min-h-0 flex-1 overflow-y-auto">
             {tab === 'filters' && (
               <div className="space-y-1 pb-4">
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -743,7 +744,7 @@ export function OutlierDiscoveryFiltersModal({
             )}
 
             {tab === 'categories' && (
-              <div className="pb-4">
+              <div className="min-h-full pb-4">
                 <p className="mb-4 text-sm text-muted-foreground">
                   {t(
                     'pages.channelDiscovery.filterCategoriesHint',
@@ -793,7 +794,7 @@ export function OutlierDiscoveryFiltersModal({
             )}
 
             {tab === 'saved' && (
-              <div className="pb-4">
+              <div className="min-h-full pb-4">
                 <h3 className="mb-3 text-base font-semibold text-foreground">
                   {t('pages.channelDiscovery.filterSavedTitle', 'Buscas salvas')}
                 </h3>
@@ -840,10 +841,11 @@ export function OutlierDiscoveryFiltersModal({
                 )}
               </div>
             )}
+            </div>
           </DialogContent>
         </div>
 
-        <DialogFooter className="mt-0 flex-row flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-4">
+        <DialogFooter className="mt-0 shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-4">
           <Button type="button" variant="outline" onClick={onClearAll} disabled={loading}>
             {t('pages.channelDiscovery.outliersClearAll', 'Limpar tudo')}
           </Button>

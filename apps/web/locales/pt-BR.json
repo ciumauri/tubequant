@@ -876,6 +876,9 @@
       "outliersUserHint": "Vídeos novos entram no índice quando você busca no",
       "outliersUserHintSuffix": ". «Recarregar lista» só atualiza a leitura do que já está salvo.",
       "outliersLinkExplorerShort": "Explorador de vídeo",
+      "outliersPageIntro": "Selecionamos os vídeos com melhor desempenho para você. Use os filtros para afinar por nicho, formato, período e muito mais.",
+      "outliersExplorerOptional": "Quer explorar outros assuntos ou termos de busca? Abra o",
+      "outliersEmptyBody": "Experimenta outros filtros ou «Qualquer data» no período de publicação.",
       "outliersOpenFilters": "Filtros e busca",
       "outliersActiveQuery": "Busca:",
       "outliersToolbarHint": "Abra Filtros e busca para palavra-chave, monetização, faceless, categorias, RPM/receita e buscas salvas.",
@@ -961,7 +964,7 @@
       "outliersMultiplier": "{{value}}× vs. inscritos",
       "outliersNoRatio": "Destaque",
       "sortedByMultiplier": "Ordenado por visualizações por inscrito",
-      "sortedByZAndMultiplier": "Ordenado por Z-score e multiplicador (cache)",
+      "sortedByZAndMultiplier": "Ordenado por desempenho excepcional",
       "outlierSourceLive": "Busca live (YouTube)",
       "outlierSourceFeed": "Explodindo agora (cache)",
       "feedHelp": "Índice global TubeQuant: qualquer usuário logado vê os mesmos outliers aqui (cache compartilhado). No Explorador de vídeo, só você vê os resultados das suas buscas; favoritos ficam no seu lançamento. Outliers só dos canais que você rastreia: use o Rastreador de Canais.",
@@ -969,7 +972,7 @@
       "feedDaysLabel": "Entrou no índice há (dias)",
       "feedDaysHint": "Vazio = sem limite temporal",
       "feedEmptyTitle": "Nenhum vídeo no índice com estes filtros",
-      "feedLoadUnavailable": "Não foi possível carregar o feed em cache. Tenta mais tarde.",
+      "feedLoadUnavailable": "Não foi possível carregar os vídeos. Tente novamente em instantes.",
       "zScoreTooltip": "Desvios padrão acima da média de views deste canal no índice TubeQuant (amostra em cache).",
       "nichesFilterHint": "A busca por nicho abaixo usa a API do YouTube; não utiliza inscritos mín./máx. desta página.",
       "typeNicheLabel": "Digite um nicho",
@@ -1211,8 +1214,8 @@
         "subtitle": "Inspire-se com títulos que viralizaram"
       },
       "channel-discovery": {
-        "title": "Descoberta de Canais",
-        "subtitle": "Encontre canais performáticos globalmente"
+        "title": "Outliers",
+        "subtitle": "Vídeos em destaque selecionados pela plataforma"
       },
       "channel-modeling": {
         "title": "Modelar Canal",
