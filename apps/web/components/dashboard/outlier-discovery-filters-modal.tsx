@@ -5,7 +5,6 @@ import {
   Filter,
   LayoutGrid,
   Save,
-  Search,
   SlidersHorizontal,
   Trash2,
   Info,
@@ -221,8 +220,9 @@ type OutlierDiscoveryFiltersModalProps = {
   onOpenChange: (open: boolean) => void;
   draft: OutlierFiltersDraft;
   onDraftChange: (draft: OutlierFiltersDraft) => void;
-  query: string;
-  onQueryChange: (q: string) => void;
+  /** @deprecated Busca rápida fica na página; mantido só por compat. */
+  query?: string;
+  onQueryChange?: (q: string) => void;
   onApply: () => void;
   onClearAll: () => void;
   onSaveSearch: () => void;
@@ -241,7 +241,7 @@ export function OutlierDiscoveryFiltersModal({
   onOpenChange,
   draft,
   onDraftChange,
-  query,
+  query = '',
   onQueryChange,
   onApply,
   onClearAll,
@@ -331,22 +331,6 @@ export function OutlierDiscoveryFiltersModal({
       loading={loading}
     >
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="shrink-0 border-b border-border px-5 py-4">
-          <div className="relative">
-            <Input
-              className="pr-10"
-              placeholder={t(
-                'pages.channelDiscovery.filterSearchPlaceholder',
-                'Busque um conceito, ideia ou palavra-chave de vídeo…',
-              )}
-              value={query}
-              onChange={(e) => onQueryChange(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && !loading && onApply()}
-            />
-            <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          </div>
-        </div>
-
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <aside className="flex w-44 shrink-0 flex-col border-r border-border bg-surface/50 p-3">
             {sidebarBtn(
@@ -533,15 +517,24 @@ export function OutlierDiscoveryFiltersModal({
                     toPlaceholder={t('pages.channelDiscovery.outliersOptional', 'Opcional')}
                   />
                   <RangePair
-                    label={t('pages.channelDiscovery.outliersFilterOutlierScore', 'Score outlier (views÷inscritos)')}
+                    label={t(
+                      'pages.channelDiscovery.outliersFilterOutlierScore',
+                      'Pontuação de outlier (views ÷ média do canal)',
+                    )}
                     from={draft.multMin}
                     to={draft.multMax}
                     onFrom={(v) => patch({ multMin: v })}
                     onTo={(v) => patch({ multMax: v })}
-                    fromPlaceholder={t('pages.channelDiscovery.outliersMultPlaceholder', 'ex.: 5')}
+                    fromPlaceholder={t('pages.channelDiscovery.outliersMultPlaceholder', 'ex.: 1.5')}
                     toPlaceholder={t('pages.channelDiscovery.outliersOptional', 'Opcional')}
                     inputMode="decimal"
                   />
+                  <p className="text-xs text-muted-foreground">
+                    {t(
+                      'pages.channelDiscovery.outliersFilterOutlierScoreHint',
+                      'Descubra se um vídeo está tendo um desempenho superior à média do canal (dados públicos do YouTube).',
+                    )}
+                  </p>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
                       <label className="mb-2 block text-sm font-medium text-foreground">
@@ -728,7 +721,7 @@ export function OutlierDiscoveryFiltersModal({
                   <p className="py-4 text-sm text-muted-foreground">
                     {t(
                       'pages.channelDiscovery.noNichesFromDb',
-                      'Nenhum nicho encontrado no sistema. Use o campo acima para digitar um nicho.',
+                      'Nenhum nicho encontrado no sistema.',
                     )}
                   </p>
                 ) : (

@@ -1,9 +1,10 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { SlidersHorizontal } from 'lucide-react';
+import { Search, SlidersHorizontal } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Link } from '@/components/link';
 import { getDiscoveryTopOutliers, getDiscoveryIndexCountryCounts } from '@/lib/api/discovery';
 import {
@@ -25,6 +26,7 @@ import {
   type OutlierRecency,
   type SystemNicheFilterOption,
 } from '@/components/dashboard/outlier-discovery-filters-modal';
+import { OutlierQuickFilters } from '@/components/dashboard/outlier-quick-filters';
 import type { IndexedVideoSortBy } from '@/lib/api/discovery';
 import {
   deleteSavedOutlierSearch,
@@ -323,6 +325,11 @@ export function ChannelDiscovery() {
     setOutlierFiltersOpen(true);
   }, []);
 
+  const patchOutlierContentType = useCallback((contentType: 'all' | 'video' | 'short') => {
+    setOutlierContentType(contentType);
+    setOutlierFilterDraft((d) => ({ ...d, contentType }));
+  }, []);
+
   const buildOutlierFeedParams = useCallback(() => {
     const f = outlierFiltersRef.current;
     const maxSubsNum =
@@ -610,11 +617,37 @@ export function ChannelDiscovery() {
         </p>
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" onClick={openOutlierFiltersModal} className="gap-2">
+          <div className="relative min-w-48 flex-1 basis-48">
+            <Input
+              className="pr-10"
+              placeholder={t(
+                'pages.channelDiscovery.filterSearchPlaceholder',
+                'Busque um conceito, ideia ou palavra-chave de vídeo…',
+              )}
+              value={outlierQuery}
+              onChange={(e) => setOutlierQuery(e.target.value)}
+              aria-label={t('pages.channelDiscovery.outliersQuickSearch', 'Busca rápida')}
+            />
+            <Search
+              className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+          </div>
+          <OutlierQuickFilters
+            contentType={outlierContentType}
+            onChange={patchOutlierContentType}
+            disabled={outlierLoading}
+          />
+          <Button type="button" variant="outline" onClick={openOutlierFiltersModal} className="shrink-0 gap-2">
             <SlidersHorizontal className="size-4" aria-hidden />
-            {t('pages.channelDiscovery.outliersOpenFilters', 'Filtros e busca')}
+            {t('pages.channelDiscovery.outliersOpenFilters', 'Filtros')}
           </Button>
-          <Button type="button" onClick={() => void loadDiscoveryFeed()} disabled={outlierLoading}>
+          <Button
+            type="button"
+            className="shrink-0"
+            onClick={() => void loadDiscoveryFeed()}
+            disabled={outlierLoading}
+          >
             {outlierLoading ? (
               <span className="inline-flex items-center gap-2">
                 <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -624,12 +657,6 @@ export function ChannelDiscovery() {
               t('pages.channelDiscovery.outliersReloadList', 'Recarregar lista')
             )}
           </Button>
-          {outlierQuery.trim() ? (
-            <span className="text-xs text-muted-foreground">
-              {t('pages.channelDiscovery.outliersActiveQuery', 'Busca:')}{' '}
-              <strong className="text-foreground">{outlierQuery.trim()}</strong>
-            </span>
-          ) : null}
         </div>
 
         <OutlierDiscoveryFiltersModal
@@ -637,8 +664,6 @@ export function ChannelDiscovery() {
           onOpenChange={setOutlierFiltersOpen}
           draft={outlierFilterDraft}
           onDraftChange={setOutlierFilterDraft}
-          query={outlierQuery}
-          onQueryChange={setOutlierQuery}
           loading={outlierLoading}
           indexCountryCounts={indexCountryCounts}
           indexTotalVideos={indexTotalVideos}

@@ -1,6 +1,6 @@
 """Cache global de contagem de inscritos por canal (YouTube-only), para search-videos-live e afins."""
 
-from sqlalchemy import BigInteger, Column, DateTime, String
+from sqlalchemy import BigInteger, Column, DateTime, Double, String
 from sqlalchemy.sql import func
 
 from app.core.database import Base
@@ -16,6 +16,10 @@ class YoutubeChannelSubscriberCache(Base):
 
     channel_id = Column(String(64), primary_key=True)
     subscriber_count = Column(BigInteger, nullable=True)
+    channel_total_views = Column(BigInteger, nullable=True)
+    channel_video_count = Column(BigInteger, nullable=True)
+    # viewCount / videoCount (YouTube statistics) — baseline da pontuação de outlier
+    channel_avg_views = Column(Double(), nullable=True)
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 
     def __repr__(self) -> str:

@@ -190,7 +190,7 @@ def get_discovery_top_outliers(
         if eff_mult_min <= 0:
             eff_mult_min = None
     eff_z_min = float(min_z_score) if min_z_score > 0 else None
-    # Feed curado: performance vs média LOO do canal (coluna no índice), filtrado no SQL.
+    # Feed curado: performance vs média do canal (YouTube viewCount÷videoCount), filtrado no SQL.
     eff_perf_min: float | None = None
     if eff_z_min is not None and eff_z_min >= FEED_DEFAULT_MIN_Z_SCORE:
         eff_perf_min = FEED_DEFAULT_MIN_PERFORMANCE_VS_CHANNEL

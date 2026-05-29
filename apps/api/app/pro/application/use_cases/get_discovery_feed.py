@@ -132,15 +132,13 @@ class GetDiscoveryFeedUseCase:
             z = float(r.outlier_z_score) if r.outlier_z_score is not None else None
             vc = int(r.view_count) if r.view_count is not None else None
             subs = int(r.subscriber_count) if r.subscriber_count is not None else None
+            mean_loo = float(r.loo_mean_views) if r.loo_mean_views is not None else None
             mult = None
             if r.performance_vs_channel is not None:
-                mult = round(float(r.performance_vs_channel), 1)
-            elif vc is not None and subs is not None and subs > 0:
-                mult = round(float(vc) / float(subs), 1)
-            elif r.outlier_score is not None:
-                mult = round(float(r.outlier_score), 1)
-
-            mean_loo = float(r.loo_mean_views) if r.loo_mean_views is not None else None
+                if vc is not None and mean_loo is not None and mean_loo > 0:
+                    mult = round(float(vc) / float(mean_loo), 1)
+                else:
+                    mult = round(float(r.performance_vs_channel), 1)
             cb_model = None
             if mean_loo is not None and mean_loo > 0:
                 cb_model = DiscoveryFeedChannelBaseline(

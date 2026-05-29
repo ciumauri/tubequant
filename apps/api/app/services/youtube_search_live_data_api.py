@@ -265,14 +265,14 @@ def fetch_channels_country_batch(api_key: str, channel_ids: list[str]) -> dict[s
     return out
 
 
-def fetch_channels_subscriber_counts_batch(
+def fetch_channels_statistics_batch(
     api_key: str, channel_ids: list[str]
-) -> dict[str, int | None]:
+) -> dict[str, dict[str, int | None]]:
     """
-    Inscritos por canal via Data API (até 50 ids por pedido).
-    Retorna None quando o canal esconde o contador ou não veio na resposta.
+    Estatísticas públicas do canal (até 50 ids por pedido).
+    Chaves: subscriber_count, channel_total_views, channel_video_count (None se oculto/indisponível).
     """
-    out: dict[str, int | None] = {}
+    out: dict[str, dict[str, int | None]] = {}
     ids = list(dict.fromkeys(str(x).strip() for x in channel_ids if str(x).strip()))
     if not ids or not api_key:
         return out
@@ -291,12 +291,39 @@ def fetch_channels_subscriber_counts_batch(
                 if not cid:
                     continue
                 stats = it.get("statistics") or {}
-                if stats.get("hiddenSubscriberCount"):
-                    out[cid] = None
-                    continue
+                subs: int | None = None
+                if not stats.get("hiddenSubscriberCount"):
+                    try:
+                        sc = stats.get("subscriberCount")
+                        subs = int(sc) if sc is not None else None
+                    except (TypeError, ValueError):
+                        subs = None
+                total_views: int | None = None
+                video_count: int | None = None
                 try:
-                    sc = stats.get("subscriberCount")
-                    out[cid] = int(sc) if sc is not None else None
+                    tv = stats.get("viewCount")
+                    total_views = int(tv) if tv is not None else None
                 except (TypeError, ValueError):
-                    out[cid] = None
+                    total_views = None
+                try:
+                    vc = stats.get("videoCount")
+                    video_count = int(vc) if vc is not None else None
+                except (TypeError, ValueError):
+                    video_count = None
+                out[cid] = {
+                    "subscriber_count": subs,
+                    "channel_total_views": total_views,
+                    "channel_video_count": video_count,
+                }
     return out
+
+
+def fetch_channels_subscriber_counts_batch(
+    api_key: str, channel_ids: list[str]
+) -> dict[str, int | None]:
+    """
+    Inscritos por canal via Data API (até 50 ids por pedido).
+    Retorna None quando o canal esconde o contador ou não veio na resposta.
+    """
+    stats_map = fetch_channels_statistics_batch(api_key, channel_ids)
+    return {cid: row.get("subscriber_count") for cid, row in stats_map.items()}

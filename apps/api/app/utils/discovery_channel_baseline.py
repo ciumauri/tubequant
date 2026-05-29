@@ -8,6 +8,9 @@ import statistics
 BASELINE_PEER_LIMIT = 5
 MIN_STDDEV = 1e-6
 SMALL_SAMPLE_STD_MEAN_RATIO = 0.18
+# Multiplicador só com amostra mínima no índice (evita 199x com 1–2 vídeos esparsos do canal).
+MIN_LOO_PEERS_FOR_RATIO = 3
+MIN_CHANNEL_VIDEOS_IN_INDEX = 4
 
 
 def loo_baseline_from_peer_views(
@@ -56,12 +59,13 @@ def performance_ratio_vs_channel(
     video_id: str,
     subscriber_count: int | None = None,
 ) -> float | None:
-    """Multiplicador exibido: views / média LOO do canal; fallback views / inscritos."""
+    """Multiplicador: views / média LOO dos peers no índice (mín. 3 peers, 4 vídeos/canal)."""
+    del subscriber_count  # views/inscritos distorce canais grandes; não usar fallback
     if view_count is None or view_count <= 0:
         return None
+    if len(peer_views) < MIN_CHANNEL_VIDEOS_IN_INDEX:
+        return None
     mean_v, _, n = loo_baseline_from_peer_views(peer_views, exclude_video_id=video_id, video_id=video_id)
-    if mean_v is not None and mean_v > 0 and n >= 1:
+    if mean_v is not None and mean_v > 0 and n >= MIN_LOO_PEERS_FOR_RATIO:
         return round(float(view_count) / mean_v, 1)
-    if subscriber_count is not None and subscriber_count > 0:
-        return round(float(view_count) / float(subscriber_count), 1)
     return None

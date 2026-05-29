@@ -18,6 +18,7 @@ from app.services.youtube_scraper import (
 )
 from app.services.youtube_search_live_data_api import (
     fetch_channels_country_batch,
+    fetch_channels_statistics_batch,
     fetch_channels_subscriber_counts_batch,
     is_live_search_data_api_continuation,
     pack_live_search_page_token,
@@ -720,12 +721,37 @@ class SearchVideosLiveUseCase:
             except Exception as exc:
                 logger.warning("Cache DB de inscritos ignorado: %s", exc)
 
-        to_persist = {cid: sub_counts.get(cid) for cid in all_ids if sub_counts.get(cid) is not None}
-        if to_persist:
+        stats_to_persist: dict[str, dict[str, int | None]] = {}
+        if all_ids and data_api_key:
             try:
-                YoutubeChannelSubscriberCacheRepository(self._db).upsert_counts(to_persist)
+                fresh_stats = fetch_channels_statistics_batch(data_api_key, all_ids)
+                for cid, row in fresh_stats.items():
+                    merged = coalesce_subscriber_count(
+                        scraped=scraped_counts.get(cid),
+                        api=row.get("subscriber_count"),
+                        view_count=max_views_by_channel.get(cid),
+                    )
+                    stats_to_persist[cid] = {
+                        "subscriber_count": merged if merged is not None else row.get("subscriber_count"),
+                        "channel_total_views": row.get("channel_total_views"),
+                        "channel_video_count": row.get("channel_video_count"),
+                    }
+                    if merged is not None:
+                        sub_counts[cid] = merged
             except Exception as exc:
-                logger.warning("Falha ao persistir cache de inscritos: %s", exc)
+                logger.warning("channels.list statistics ignorado: %s", exc)
+        if stats_to_persist:
+            try:
+                YoutubeChannelSubscriberCacheRepository(self._db).upsert_statistics(stats_to_persist)
+            except Exception as exc:
+                logger.warning("Falha ao persistir estatísticas de canal: %s", exc)
+        else:
+            to_persist = {cid: sub_counts.get(cid) for cid in all_ids if sub_counts.get(cid) is not None}
+            if to_persist:
+                try:
+                    YoutubeChannelSubscriberCacheRepository(self._db).upsert_counts(to_persist)
+                except Exception as exc:
+                    logger.warning("Falha ao persistir cache de inscritos: %s", exc)
 
         out = []
         for it in items:

@@ -22,14 +22,20 @@ from app.repositories.youtube_video_discovery_cache_repository import (
 )
 from app.services.youtube_search_live_data_api import (
     fetch_channels_country_batch,
-    fetch_channels_subscriber_counts_batch,
+    fetch_channels_statistics_batch,
 )
 from app.services.discovery_cache_published_backfill import (
     backfill_missing_published_at,
     compute_backfill_limit,
 )
 from app.services.youtube_videos import fetch_video_and_channel_data
+from app.utils.channel_avg_views import (
+    outlier_multiplier_vs_channel_avg,
+    z_score_vs_channel_avg,
+)
 from app.utils.discovery_channel_baseline import (
+    MIN_CHANNEL_VIDEOS_IN_INDEX,
+    MIN_LOO_PEERS_FOR_RATIO,
     loo_baseline_from_peer_views,
     z_score_vs_peers,
 )
@@ -522,23 +528,35 @@ class DiscoveryCacheRefreshService:
                 subs[cid] = None
 
         # Refresh: scrape duvidoso ou ausente → Data API (não cache BD envenenado).
-        missing = [c for c in uniq if subs.get(c) is None]
-        if missing and api_key:
+        stats_to_persist: dict[str, dict[str, int | None]] = {}
+        if api_key:
             try:
-                fresh = fetch_channels_subscriber_counts_batch(api_key, missing)
-                for cid in missing:
-                    merged = coalesce_subscriber_count(
+                need_stats = list(dict.fromkeys(uniq))
+                fresh_stats = fetch_channels_statistics_batch(api_key, need_stats)
+                for cid, row in fresh_stats.items():
+                    merged_sub = coalesce_subscriber_count(
                         scraped=scraped_raw.get(cid),
-                        api=fresh.get(cid),
+                        api=row.get("subscriber_count"),
                         view_count=views_map.get(cid),
                     )
-                    if merged is not None:
-                        subs[cid] = merged
-                        to_persist[cid] = merged
+                    if merged_sub is not None:
+                        subs[cid] = merged_sub
+                    stats_to_persist[cid] = {
+                        "subscriber_count": merged_sub if merged_sub is not None else row.get("subscriber_count"),
+                        "channel_total_views": row.get("channel_total_views"),
+                        "channel_video_count": row.get("channel_video_count"),
+                    }
             except Exception as exc:
                 errors.append(f"channels.list batch: {exc}")
 
-        if to_persist:
+        if stats_to_persist:
+            try:
+                YoutubeChannelSubscriberCacheRepository(self._db).upsert_statistics(
+                    stats_to_persist, commit=False
+                )
+            except Exception as exc:
+                errors.append(f"persist estatísticas canal: {exc}")
+        elif to_persist:
             try:
                 YoutubeChannelSubscriberCacheRepository(self._db).upsert_counts(to_persist, commit=False)
             except Exception as exc:
@@ -546,9 +564,12 @@ class DiscoveryCacheRefreshService:
         return subs
 
     def _recompute_baselines_and_z_scores(self, channel_ids: list[str], errors: list[str]) -> int:
-        """Baseline do canal (top-N no índice) + Z-score leave-one-out por vídeo."""
+        """Pontuação outlier: views ÷ média do canal (YouTube); LOO só se média indisponível."""
         now = datetime.now(timezone.utc)
         updated = 0
+        avg_by_channel = YoutubeChannelSubscriberCacheRepository(self._db).get_avg_views_map(
+            channel_ids
+        )
         for cid in channel_ids:
             if not cid:
                 continue
@@ -612,16 +633,32 @@ class DiscoveryCacheRefreshService:
                     row_b.updated_at = now
                 updated += 1
 
+                channel_avg = avg_by_channel.get(cid)
                 for vrow in vids:
                     vc = int(vrow.view_count) if vrow.view_count is not None else None
                     vid = str(vrow.video_id)
+                    if channel_avg is not None and channel_avg > 0 and vc is not None:
+                        vrow.loo_mean_views = channel_avg
+                        vrow.outlier_z_score = z_score_vs_channel_avg(vc, channel_avg)
+                        mult = outlier_multiplier_vs_channel_avg(vc, channel_avg)
+                        vrow.performance_vs_channel = (
+                            round(float(mult), 4) if mult is not None else None
+                        )
+                        continue
                     mean_loo, _, n_peers = loo_baseline_from_peer_views(
                         peer_views, exclude_video_id=vid, video_id=vid
                     )
                     z = z_score_vs_peers(vc, peer_views, video_id=vid)
-                    vrow.loo_mean_views = mean_loo
+                    ratio_ok = (
+                        len(peer_views) >= MIN_CHANNEL_VIDEOS_IN_INDEX
+                        and vc is not None
+                        and mean_loo is not None
+                        and mean_loo > 0
+                        and n_peers >= MIN_LOO_PEERS_FOR_RATIO
+                    )
+                    vrow.loo_mean_views = mean_loo if ratio_ok else None
                     vrow.outlier_z_score = z
-                    if vc is not None and mean_loo is not None and mean_loo > 0 and n_peers >= 1:
+                    if ratio_ok:
                         vrow.performance_vs_channel = round(float(vc) / float(mean_loo), 4)
                     else:
                         vrow.performance_vs_channel = None

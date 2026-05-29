@@ -7,9 +7,13 @@ from pydantic import BaseModel, Field
 
 class DiscoveryFeedVideoStats(BaseModel):
     views: int | None = None
-    z_score: float | None = Field(None, description="Desvios padrão acima da média de views do canal (amostra discovery)")
+    z_score: float | None = Field(
+        None,
+        description="Desempenho vs média do canal (YouTube); desvio estimado em unidades de dispersão",
+    )
     performance_multiplier: float | None = Field(
-        None, description="views ÷ média LOO do canal, ou views ÷ inscritos se indisponível"
+        None,
+        description="views ÷ média de views do canal (YouTube viewCount/videoCount)",
     )
     is_explosive: bool = Field(False, description="Z-score acima do limiar de anomalia forte")
 
@@ -17,7 +21,7 @@ class DiscoveryFeedVideoStats(BaseModel):
 class DiscoveryFeedChannelBaseline(BaseModel):
     mean_view_count: float
     std_view_count: float | None = None
-    sample_n: int | None = Field(None, description="Nº de outros vídeos do canal usados na média LOO")
+    sample_n: int | None = Field(None, description="Reservado; média vem do YouTube (viewCount÷videoCount)")
 
 
 class DiscoveryFeedItem(BaseModel):

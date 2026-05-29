@@ -63,11 +63,11 @@ _RE_BENGALI = re.compile(r"[\u0980-\u09FF]")
 _RE_LATIN = re.compile(r"[A-Za-zÀ-ÿ]+", re.UNICODE)
 
 _PT_MARKERS = re.compile(
-    r"\b(não|nao|você|voce|como|para|mais|esse|esta|isso|também|tambem|porque|quando|muito|sobre|vocês)\b",
+    r"\b(não|nao|você|voce|ganhar|dinheiro|mais|esse|isso|também|tambem|porque|quando|muito|sobre|vocês|está|esta)\b",
     re.I,
 )
 _ES_MARKERS = re.compile(
-    r"\b(qué|que|cómo|como|más|mas|está|esta|también|tambien|porque|muy|desde|todo|para|con|donde)\b",
+    r"\b(qué|cómo|ganar|más|mas|está|esta|también|tambien|porque|muy|desde|todo|para|con|donde)\b",
     re.I,
 )
 _EN_MARKERS = re.compile(
@@ -95,6 +95,27 @@ def normalize_content_language(raw: str | None) -> str | None:
     if base in _SUPPORTED:
         return base
     return None
+
+
+def _title_lang_strong(title: str, lang: str) -> bool:
+    """Sinal forte o suficiente para sobrepor defaultAudioLanguage errado (ex.: BR → en)."""
+    t = str(title).strip()
+    if not t or not lang:
+        return False
+    if lang == "pt" and _PT_CHARS.search(t):
+        return True
+    if lang == "es" and _ES_CHARS.search(t):
+        return True
+    if lang == "pt":
+        return len(_PT_MARKERS.findall(t)) >= 2
+    if lang == "es":
+        return len(_ES_MARKERS.findall(t)) >= 2
+    if lang == "en":
+        return len(_EN_MARKERS.findall(t)) >= 2
+    if lang == "id":
+        return len(_ID_MARKERS.findall(t)) >= 2
+    # Escritas não latinas: deteção por regex já é forte
+    return lang in ("bn", "ar", "ru", "ja", "ko")
 
 
 def detect_language_from_title(title: str | None) -> str | None:
@@ -134,18 +155,57 @@ def resolve_content_language(
     title: str | None = None,
     country: str | None = None,
 ) -> str | None:
-    """Prioridade: idioma da API do vídeo → título → país do canal."""
-    lang = normalize_content_language(api_language)
-    if lang:
-        return lang
-    lang = detect_language_from_title(title)
-    if lang:
-        return lang
+    """
+    Idioma do conteúdo: título com sinal forte → API → título fraco → país do canal.
+
+    Canais BR costumam ter defaultAudioLanguage=en no YouTube mesmo com conteúdo em PT;
+    títulos com acentuação ou marcadores PT devem prevalecer sobre a API.
+    """
+    api_norm = normalize_content_language(api_language)
+    title_lang = detect_language_from_title(title)
+    if title_lang and _title_lang_strong(title or "", title_lang):
+        if api_norm is None or title_lang != api_norm:
+            return title_lang
+    if api_norm:
+        return api_norm
+    if title_lang:
+        return title_lang
     cc = (country or "").strip().upper()
     hint = _COUNTRY_LANG.get(cc)
     if hint:
         return hint
     return None
+
+
+def prefer_localized_video_title(
+    scraper_title: str | None,
+    api_title: str | None,
+    *,
+    country: str | None = None,
+) -> str | None:
+    """
+    Mantém título do scraper (UI do YouTube no locale do utilizador) quando a API
+    devolve variante em inglês e o título raspado é claramente PT.
+    """
+    st = (scraper_title or "").strip()
+    at = (api_title or "").strip()
+    if not at:
+        return st or None
+    if not st or st == at:
+        return at
+    cc = (country or "").strip().upper()
+    if cc not in ("BR", "PT"):
+        return at
+    st_pt_hits = len(_PT_MARKERS.findall(st)) + (2 if _PT_CHARS.search(st) else 0)
+    at_pt_hits = len(_PT_MARKERS.findall(at)) + (2 if _PT_CHARS.search(at) else 0)
+    at_en_hits = len(_EN_MARKERS.findall(at))
+    if st_pt_hits >= 2 and (at_en_hits >= 1 or at_pt_hits < st_pt_hits):
+        return st
+    st_lang = detect_language_from_title(st)
+    at_lang = detect_language_from_title(at)
+    if st_lang == "pt" and at_lang != "pt":
+        return st
+    return at
 
 
 def normalized_filter_codes(codes: list[str] | None) -> list[str]:

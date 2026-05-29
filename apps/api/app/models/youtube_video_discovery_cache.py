@@ -36,8 +36,9 @@ class YoutubeVideoDiscoveryCache(Base):
     last_query_label = Column(String(128), nullable=True)
     last_metrics_refresh_at = Column(DateTime(timezone=True), nullable=True)
     outlier_z_score = Column(Double(), nullable=True)
-    # Leave-one-out: média dos outros vídeos do canal no índice (para filtro SQL e card).
+    # Média de views do canal (YouTube viewCount÷videoCount) ou LOO no índice se indisponível.
     loo_mean_views = Column(Double(), nullable=True)
+    # views do vídeo ÷ média do canal (performance_vs_channel).
     performance_vs_channel = Column(Double(), nullable=True)
     published_at = Column(DateTime(timezone=True), nullable=True)
     first_seen_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())

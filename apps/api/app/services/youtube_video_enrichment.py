@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from app.services.youtube_search_live_data_api import _duration_seconds
+from app.utils.discovery_content_language import prefer_localized_video_title
 from app.utils.discovery_published_at import parse_video_published_at
 from app.utils.youtube_video_format import classify_youtube_video_format, thumbnail_is_vertical
 
@@ -129,7 +130,6 @@ def merge_metadata_into_raw_video(raw: dict[str, Any], meta: dict[str, Any]) -> 
     scraper_short = bool(raw.get("shortViewCount") or raw.get("scraper_short_view_count"))
 
     for key in (
-        "title",
         "channel_title",
         "channel_id",
         "thumbnail_url",
@@ -141,6 +141,14 @@ def merge_metadata_into_raw_video(raw: dict[str, Any], meta: dict[str, Any]) -> 
         val = meta.get(key)
         if val is not None and val != "":
             merged[key] = val
+
+    api_title = meta.get("title")
+    if api_title is not None and str(api_title).strip():
+        merged["title"] = prefer_localized_video_title(
+            raw.get("title"),
+            str(api_title),
+            country=(raw.get("country") or meta.get("country")),
+        )
 
     if meta.get("view_count") is not None:
         vc = int(meta["view_count"])
