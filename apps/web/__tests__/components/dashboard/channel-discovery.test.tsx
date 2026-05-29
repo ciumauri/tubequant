@@ -103,13 +103,13 @@ describe('ChannelDiscovery (outliers only)', () => {
       () => {
         expect(mockGetDiscoveryTopOutliers).toHaveBeenCalledWith(
           expect.objectContaining({
-            exclude_music: true,
             sort_by: 'z_score',
-            min_z_score: 1,
-            subscribers_min: 10_000,
-            subscribers_max: 500_000,
-            views_min: 1000,
-            views_max: 5_000_000,
+          }),
+        );
+        expect(mockGetDiscoveryTopOutliers).toHaveBeenCalledWith(
+          expect.not.objectContaining({
+            subscribers_min: expect.anything(),
+            min_z_score: expect.anything(),
           }),
         );
         expect(screen.getByText('Vídeo Outlier Teste')).toBeInTheDocument();

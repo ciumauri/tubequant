@@ -1,5 +1,42 @@
 /** Formatação de métricas nos cards de outlier (estilo concorrente). */
 
+import { t } from '@/lib/i18n/translate';
+
+const CONTENT_LANGUAGE_LABEL_KEYS: Record<string, string> = {
+  en: 'pages.channelDiscovery.filterLangEn',
+  es: 'pages.channelDiscovery.filterLangEs',
+  ja: 'pages.channelDiscovery.filterLangJa',
+  ru: 'pages.channelDiscovery.filterLangRu',
+  ar: 'pages.channelDiscovery.filterLangAr',
+  id: 'pages.channelDiscovery.filterLangId',
+  ko: 'pages.channelDiscovery.filterLangKo',
+  bn: 'pages.channelDiscovery.filterLangBn',
+  pt: 'pages.channelDiscovery.filterLangPt',
+};
+
+const CONTENT_LANGUAGE_FALLBACK: Record<string, string> = {
+  en: 'English',
+  es: 'Spanish',
+  ja: 'Japanese',
+  ru: 'Russian',
+  ar: 'Arabic',
+  id: 'Indonesian',
+  ko: 'Korean',
+  bn: 'Bengali',
+  pt: 'Portuguese',
+};
+
+/** Nome legível do idioma para badge no thumbnail (ex.: English, Português). */
+export function formatContentLanguageLabel(code: string | null | undefined): string | null {
+  const raw = (code || '').trim().toLowerCase();
+  if (!raw) return null;
+  const base = raw.split('-')[0];
+  const key = CONTENT_LANGUAGE_LABEL_KEYS[base];
+  if (key) return t(key, CONTENT_LANGUAGE_FALLBACK[base] ?? base);
+  if (base.length === 2) return base.toUpperCase();
+  return null;
+}
+
 export function formatVideoDuration(seconds: number | null | undefined): string | null {
   if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return null;
   const total = Math.floor(seconds);

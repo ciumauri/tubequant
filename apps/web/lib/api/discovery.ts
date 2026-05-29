@@ -372,6 +372,8 @@ export interface DiscoveryFeedItem {
   channel_subscriber_count?: number | null;
   stats: DiscoveryFeedVideoStats;
   channel_baseline?: DiscoveryFeedChannelBaseline | null;
+  /** ISO 639-1 (pt, en, es, …) para badge no card */
+  content_language?: string | null;
 }
 
 export interface DiscoveryFeedResponse {
@@ -414,6 +416,7 @@ export async function getDiscoveryTopOutliers(params: {
   authenticity?: 'high' | 'general' | 'low';
   exclude_niche?: string[];
   include_category_keyword?: string[];
+  languages?: string[];
   limit?: number;
   offset?: number;
 }): Promise<DiscoveryFeedResponse> {
@@ -474,6 +477,9 @@ export async function getDiscoveryTopOutliers(params: {
   }
   for (const kw of params.include_category_keyword ?? []) {
     if (kw.trim()) sp.append('include_category_keyword', kw.trim());
+  }
+  for (const lang of params.languages ?? []) {
+    if (lang.trim()) sp.append('language', lang.trim());
   }
   if (params.limit != null && params.limit > 0) sp.set('limit', String(params.limit));
   if (params.offset != null && params.offset > 0) sp.set('offset', String(params.offset));

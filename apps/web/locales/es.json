@@ -961,7 +961,7 @@
       "filterSearchTopic": "Tema",
       "filterSearchTitle": "Patrón en el título",
       "filterLanguage": "Idioma",
-      "filterLanguageHint": "El idioma aún no se filtra en el índice global; úsalo en el Explorador de vídeo.",
+      "filterLanguageHint": "Muestra solo vídeos en el idioma elegido (YouTube y título).",
       "filterLangEn": "Inglés",
       "filterLangEs": "Español",
       "filterLangJa": "Japonés",

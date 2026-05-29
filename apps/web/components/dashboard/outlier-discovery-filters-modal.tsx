@@ -61,20 +61,20 @@ export type OutlierFiltersDraft = {
 export const OUTLIER_FILTER_DEFAULTS: OutlierFiltersDraft = {
   sortBy: 'z_score',
   searchBy: 'topic',
-  minSubs: 10_000,
-  maxSubs: '500000',
-  viewsMin: '1000',
-  viewsMax: '5000000',
+  minSubs: 0,
+  maxSubs: '',
+  viewsMin: '',
+  viewsMax: '',
   multMin: '',
-  multMax: '100',
-  feedMinZ: '1',
+  multMax: '',
+  feedMinZ: '',
   feedDays: '',
   recency: 'all_time',
   contentType: 'all',
   durationMin: '',
   durationMax: '',
   region: '',
-  excludeMusic: true,
+  excludeMusic: false,
   monetizationOnly: false,
   facelessOnly: false,
   revenueFrom: '',
@@ -186,38 +186,6 @@ function RangePair({
       </div>
     </div>
   );
-}
-
-export function countActiveOutlierFilters(d: OutlierFiltersDraft): number {
-  const def = OUTLIER_FILTER_DEFAULTS;
-  let n = 0;
-  if (d.sortBy !== def.sortBy) n += 1;
-  if (d.searchBy !== def.searchBy) n += 1;
-  if (d.minSubs !== def.minSubs) n += 1;
-  if (d.maxSubs.trim() !== def.maxSubs) n += 1;
-  if (d.viewsMin.trim() !== def.viewsMin) n += 1;
-  if (d.viewsMax.trim() !== def.viewsMax) n += 1;
-  if (d.multMin.trim() !== def.multMin) n += 1;
-  if (d.multMax.trim() !== def.multMax) n += 1;
-  if (d.feedMinZ.trim() !== def.feedMinZ) n += 1;
-  if (d.feedDays.trim() !== def.feedDays) n += 1;
-  if (d.recency !== def.recency) n += 1;
-  if (d.contentType !== def.contentType) n += 1;
-  if (d.durationMin.trim() !== def.durationMin) n += 1;
-  if (d.durationMax.trim() !== def.durationMax) n += 1;
-  if (d.region.trim() !== def.region) n += 1;
-  if (d.excludeMusic !== def.excludeMusic) n += 1;
-  if (d.monetizationOnly) n += 1;
-  if (d.facelessOnly) n += 1;
-  if (d.revenueFrom.trim()) n += 1;
-  if (d.revenueTo.trim()) n += 1;
-  if (d.rpmFrom.trim()) n += 1;
-  if (d.rpmTo.trim()) n += 1;
-  if (d.languages.length > 0) n += 1;
-  if (d.authenticity !== def.authenticity) n += 1;
-  if (d.excludeKeywords.trim()) n += 1;
-  if (d.selectedCategories.length > 0) n += 1;
-  return n;
 }
 
 /** Nicho do sistema (mesma fonte que a aba Nichos em Descoberta de Canais). */
@@ -475,7 +443,7 @@ export function OutlierDiscoveryFiltersModal({
                   <p className="mb-2 text-xs text-muted-foreground">
                     {t(
                       'pages.channelDiscovery.filterLanguageHint',
-                      'No índice global o idioma ainda não é filtrado; aplica-se no Explorador de vídeo.',
+                      'Mostra só vídeos no idioma escolhido (detetado pelo YouTube e pelo título).',
                     )}
                   </p>
                   <div className="flex max-h-32 flex-wrap gap-2 overflow-y-auto rounded-lg border border-border p-2">
@@ -550,7 +518,7 @@ export function OutlierDiscoveryFiltersModal({
                     patch({ minSubs: d === '' ? 0 : Number.parseInt(d, 10) });
                   }}
                   onTo={(v) => patch({ maxSubs: v })}
-                  fromPlaceholder={String(OUTLIER_FILTER_DEFAULTS.minSubs)}
+                  fromPlaceholder={t('pages.channelDiscovery.outliersOptional', 'Opcional')}
                   toPlaceholder={t('pages.channelDiscovery.outliersOptional', 'Opcional')}
                 />
 

@@ -33,6 +33,7 @@ from app.utils.discovery_channel_baseline import (
     loo_baseline_from_peer_views,
     z_score_vs_peers,
 )
+from app.utils.discovery_content_language import resolve_content_language
 
 logger = logging.getLogger(__name__)
 
@@ -189,6 +190,14 @@ class DiscoveryCacheRefreshService:
                         )
                         row.video_format = vf2
                         row.is_short = vf2 == "short"
+                    lang_api = (info.get("default_language") or "").strip() or None
+                    resolved_lang = resolve_content_language(
+                        api_language=lang_api,
+                        title=row.title or info.get("title"),
+                        country=row.country,
+                    )
+                    if resolved_lang:
+                        row.content_language = resolved_lang
                     row.last_metrics_refresh_at = now
                     row.updated_at = now
                     refreshed += 1
@@ -200,6 +209,7 @@ class DiscoveryCacheRefreshService:
             country_n = self._refresh_channel_countries_across_index(key, errors)
             baseline_ids = sorted(set(distinct_channels) | set(repair_channels))
             baseline_n = self._recompute_baselines_and_z_scores(baseline_ids, errors)
+            lang_backfill = self.backfill_content_languages()
             self._db.commit()
             miss = YoutubeVideoDiscoveryCacheRepository(self._db).count_missing_published_at()
             if miss > 0:
@@ -226,8 +236,35 @@ class DiscoveryCacheRefreshService:
             "videos_sub_updated": sub_repair.get("videos_updated", 0),
             "videos_country_updated": country_n,
             "channels_baseline_updated": baseline_n,
+            "content_languages_backfilled": lang_backfill,
             "errors": errors,
         }
+
+    def backfill_content_languages(self, *, limit: int = 5000) -> int:
+        """Preenche content_language em linhas antigas (título + país do canal)."""
+        cap = max(1, min(int(limit), 10_000))
+        rows = (
+            self._db.query(YoutubeVideoDiscoveryCache)
+            .filter(
+                or_(
+                    YoutubeVideoDiscoveryCache.content_language.is_(None),
+                    YoutubeVideoDiscoveryCache.content_language == "",
+                )
+            )
+            .limit(cap)
+            .all()
+        )
+        updated = 0
+        for row in rows:
+            lang = resolve_content_language(
+                api_language=None,
+                title=row.title,
+                country=row.country,
+            )
+            if lang:
+                row.content_language = lang
+                updated += 1
+        return updated
 
     def recompute_baselines_for_channels(self, channel_ids: list[str]) -> int:
         """Recalcula baseline/Z-score para canais (sem chamar YouTube). Usado após upsert da busca live."""

@@ -8,14 +8,16 @@ from pydantic import BaseModel, Field
 class DiscoveryFeedVideoStats(BaseModel):
     views: int | None = None
     z_score: float | None = Field(None, description="Desvios padrão acima da média de views do canal (amostra discovery)")
-    performance_multiplier: float | None = Field(None, description="views ÷ inscritos (quando disponível)")
+    performance_multiplier: float | None = Field(
+        None, description="views ÷ média LOO do canal, ou views ÷ inscritos se indisponível"
+    )
     is_explosive: bool = Field(False, description="Z-score acima do limiar de anomalia forte")
 
 
 class DiscoveryFeedChannelBaseline(BaseModel):
     mean_view_count: float
     std_view_count: float | None = None
-    sample_n: int
+    sample_n: int | None = Field(None, description="Nº de outros vídeos do canal usados na média LOO")
 
 
 class DiscoveryFeedItem(BaseModel):
@@ -40,6 +42,10 @@ class DiscoveryFeedItem(BaseModel):
     stats: DiscoveryFeedVideoStats
     channel_baseline: DiscoveryFeedChannelBaseline | None = None
     country: str | None = Field(None, description="País do canal (ISO) no índice")
+    content_language: str | None = Field(
+        None,
+        description="Idioma do conteúdo (ISO 639-1 normalizado: pt, en, es, …).",
+    )
 
 
 class DiscoveryFeedMeta(BaseModel):

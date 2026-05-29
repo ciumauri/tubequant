@@ -954,7 +954,7 @@
       "filterSearchTopic": "Topic",
       "filterSearchTitle": "Title pattern",
       "filterLanguage": "Language",
-      "filterLanguageHint": "Language is not filtered on the global index yet; use Video Explorer for that.",
+      "filterLanguageHint": "Shows only videos in the selected language (from YouTube metadata and title).",
       "filterLangEn": "English",
       "filterLangEs": "Spanish",
       "filterLangJa": "Japanese",

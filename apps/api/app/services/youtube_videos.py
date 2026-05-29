@@ -197,6 +197,15 @@ def fetch_video_and_channel_data(
                     title=snippet.get("title"),
                     description=snippet.get("description"),
                 )
+                lang = (
+                    str(
+                        snippet.get("defaultAudioLanguage")
+                        or snippet.get("defaultLanguage")
+                        or ""
+                    )
+                    .strip()[:16]
+                    or None
+                )
                 result[vid] = {
                     "view_count": vc,
                     "channel_id": ch_id,
@@ -204,6 +213,8 @@ def fetch_video_and_channel_data(
                     "duration_seconds": ds,
                     "video_format": vf,
                     "is_short": vf == "short",
+                    "default_language": lang,
+                    "title": snippet.get("title"),
                 }
         except Exception:
             continue

@@ -80,6 +80,7 @@ class GetDiscoveryFeedUseCase:
         authenticity: str | None = None,
         exclude_title_keywords: list[str] | None = None,
         include_title_keywords: list[str] | None = None,
+        content_languages: list[str] | None = None,
     ) -> DiscoveryFeedResponse:
         repo = YoutubeVideoDiscoveryCacheRepository(self._db)
         z_min = float(min_z_score) if min_z_score > 0 else None
@@ -120,6 +121,7 @@ class GetDiscoveryFeedUseCase:
             authenticity=authenticity,
             exclude_title_keywords=exclude_title_keywords,
             include_title_keywords=include_title_keywords,
+            content_languages=content_languages,
         )
 
         rows, dedupe_has_more = _dedupe_feed_rows_by_channel(rows, limit=limit)
@@ -172,6 +174,8 @@ class GetDiscoveryFeedUseCase:
                     ),
                     channel_baseline=cb_model,
                     country=(r.country or "").strip().upper() or None,
+                    content_language=(getattr(r, "content_language", None) or "").strip()
+                    or None,
                 )
             )
         return DiscoveryFeedResponse(

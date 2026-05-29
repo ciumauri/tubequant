@@ -26,6 +26,7 @@ import {
   formatOutlierCompactNumber,
   formatPublishedRelative,
   formatSubscribersCount,
+  formatContentLanguageLabel,
   formatVideoDuration,
   multiplierPillClass,
 } from '@/lib/utils/outlier-card-format';
@@ -49,6 +50,7 @@ export type OutlierFeedCardRow = {
   published_at: string | null;
   video_format: 'short' | 'long';
   duration_seconds: number | null;
+  content_language?: string | null;
 };
 
 function youtubeVideoThumb(videoId: string, thumbnailUrl: string | null) {
@@ -114,6 +116,7 @@ export function OutlierFeedCard({
   const multLabel = mult != null ? `${mult.toFixed(1)}x` : null;
   const thumb = youtubeVideoThumb(hit.video_id, hit.thumbnail_url);
   const duration = formatVideoDuration(hit.duration_seconds);
+  const languageLabel = formatContentLanguageLabel(hit.content_language);
   const revenue = estimateRevenueBadge(viewsNum);
   const publishedRel = formatPublishedRelative(hit.published_at, locale);
   const handle = channelDisplayHandle(hit.channel_title, hit.channel_id);
@@ -199,6 +202,11 @@ export function OutlierFeedCard({
           {duration ? (
             <span className="rounded-md bg-black/75 px-1.5 py-0.5 text-[11px] font-medium text-white">
               {duration}
+            </span>
+          ) : null}
+          {languageLabel ? (
+            <span className="rounded-md bg-black/75 px-1.5 py-0.5 text-[11px] font-medium text-white">
+              {languageLabel}
             </span>
           ) : null}
           {hit.video_format === 'short' ? (

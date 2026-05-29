@@ -24,6 +24,7 @@ from app.services.youtube_search_live_data_api import (
     search_videos_live_data_api_page,
     unpack_live_search_page_token,
 )
+from app.utils.discovery_content_language import resolve_content_language
 from app.utils.hybrid_discovery_order import (
     DISCOVERY_SOURCE_NAMES,
     get_ordered_enabled_discovery_sources,
@@ -81,6 +82,11 @@ def _raw_to_items(
         ratio = (view_count / channel_sub_count) if (view_count and channel_sub_count and channel_sub_count > 0) else None
         pub_text = v.get("published_time_text")
         pub_at = parse_video_published_at(published_time_text=pub_text)
+        content_lang = resolve_content_language(
+            api_language=v.get("default_language"),
+            title=v.get("title"),
+            country=v.get("country"),
+        )
         result.append(
             ScrapedVideoItem(
                 video_id=video_id,
@@ -114,6 +120,7 @@ def _raw_to_items(
                 published_at=pub_at,
                 outlier_ratio=ratio,
                 category_id=(str(v.get("category_id") or "").strip() or None) if v.get("category_id") else None,
+                content_language=content_lang,
             )
         )
     return result

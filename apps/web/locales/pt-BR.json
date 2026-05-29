@@ -897,7 +897,7 @@
       "filterSearchTopic": "Tópico",
       "filterSearchTitle": "Padrão no título",
       "filterLanguage": "Idioma",
-      "filterLanguageHint": "No índice global o idioma ainda não é filtrado; aplica-se no Explorador de vídeo.",
+      "filterLanguageHint": "Mostra só vídeos no idioma escolhido (detetado pelo YouTube e pelo título).",
       "filterLangEn": "Inglês",
       "filterLangEs": "Espanhol",
       "filterLangJa": "Japonês",

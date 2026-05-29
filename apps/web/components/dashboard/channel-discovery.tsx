@@ -20,7 +20,6 @@ import {
   OutlierDiscoveryFiltersModal,
   OUTLIER_FILTER_DEFAULTS,
   categoryKeywordsFromSelection,
-  countActiveOutlierFilters,
   type OutlierFiltersDraft,
   type OutlierAuthenticity,
   type OutlierRecency,
@@ -131,7 +130,9 @@ export function ChannelDiscovery() {
   const [outlierDurationMinStr, setOutlierDurationMinStr] = useState('');
   const [outlierDurationMaxStr, setOutlierDurationMaxStr] = useState('');
   const [outlierRegion, setOutlierRegion] = useState('');
-  const [outlierExcludeMusic, setOutlierExcludeMusic] = useState(true);
+  const [outlierExcludeMusic, setOutlierExcludeMusic] = useState(
+    OUTLIER_FILTER_DEFAULTS.excludeMusic,
+  );
   const [outlierSortBy, setOutlierSortBy] = useState<IndexedVideoSortBy>(OUTLIER_FILTER_DEFAULTS.sortBy);
   const [outlierSearchBy, setOutlierSearchBy] = useState<'topic' | 'title_pattern'>(
     OUTLIER_FILTER_DEFAULTS.searchBy,
@@ -205,8 +206,6 @@ export function ChannelDiscovery() {
     outlierExcludeKeywords,
     outlierSelectedCategories,
   });
-
-  const activeOutlierFilterCount = countActiveOutlierFilters(outlierFiltersRef.current);
 
   const systemNichesForFilter = useMemo<SystemNicheFilterOption[]>(
     () =>
@@ -337,8 +336,11 @@ export function ChannelDiscovery() {
     const multMaxNum =
       f.multMax.trim() === '' ? NaN : Number.parseFloat(f.multMax.replace(',', '.'));
 
-    const minZ = feedMinZStr.trim() === '' ? 0 : Number.parseFloat(feedMinZStr.replace(',', '.'));
-    const minZScore = Number.isFinite(minZ) && minZ >= 0 ? minZ : 0;
+    const minZRaw = feedMinZStr.trim();
+    const minZ =
+      minZRaw === '' ? NaN : Number.parseFloat(minZRaw.replace(',', '.'));
+    const minZScore =
+      minZRaw !== '' && Number.isFinite(minZ) && minZ >= 0 ? minZ : undefined;
     const dRaw = feedDaysStr.trim();
     let discoveredWithinDays: number | null = null;
     if (dRaw !== '') {
@@ -378,7 +380,7 @@ export function ChannelDiscovery() {
     const catKw = categoryKeywordsFromSelection(f.selectedCategories, systemNichesRef.current);
 
     return {
-      min_z_score: minZScore,
+      ...(minZScore !== undefined ? { min_z_score: minZScore } : {}),
       days_ago: publishedWithinDays,
       discovered_within_days: discoveredWithinDays ?? undefined,
       q: outlierQuery.trim() || undefined,
@@ -393,7 +395,8 @@ export function ChannelDiscovery() {
       content_type: f.contentType,
       duration_minutes_from: durationMinutesFrom,
       duration_minutes_to: durationMinutesTo,
-      exclude_music: f.excludeMusic,
+      ...(f.excludeMusic ? { exclude_music: true } : {}),
+      ...(f.languages.length > 0 ? { languages: f.languages } : {}),
       monetization: f.monetizationOnly ? true : undefined,
       faceless_only: f.facelessOnly ? true : undefined,
       revenue_from: Number.isFinite(revFrom) && revFrom > 0 ? revFrom : undefined,
@@ -441,6 +444,7 @@ export function ChannelDiscovery() {
             it.duration_seconds != null && Number.isFinite(it.duration_seconds)
               ? it.duration_seconds
               : null,
+          content_language: it.content_language ?? null,
         }));
         if (append) {
           setFeedRows((prev) => {
@@ -609,11 +613,6 @@ export function ChannelDiscovery() {
           <Button type="button" variant="outline" onClick={openOutlierFiltersModal} className="gap-2">
             <SlidersHorizontal className="size-4" aria-hidden />
             {t('pages.channelDiscovery.outliersOpenFilters', 'Filtros e busca')}
-            {activeOutlierFilterCount > 0 || outlierQuery.trim() ? (
-              <span className="rounded-full bg-brand px-2 py-0.5 text-xs font-semibold text-brand-foreground">
-                {activeOutlierFilterCount + (outlierQuery.trim() ? 1 : 0)}
-              </span>
-            ) : null}
           </Button>
           <Button type="button" onClick={() => void loadDiscoveryFeed()} disabled={outlierLoading}>
             {outlierLoading ? (

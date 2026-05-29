@@ -31,6 +31,8 @@ class YoutubeVideoDiscoveryCache(Base):
     category_id = Column(String(16), nullable=True)
     # País do canal (snippet.country), não região gl= da busca warm
     country = Column(String(8), nullable=True)
+    # Idioma do conteúdo (defaultAudioLanguage / heurística de título / país do canal)
+    content_language = Column(String(8), nullable=True)
     last_query_label = Column(String(128), nullable=True)
     last_metrics_refresh_at = Column(DateTime(timezone=True), nullable=True)
     outlier_z_score = Column(Double(), nullable=True)

@@ -139,6 +139,10 @@ def get_discovery_top_outliers(
         alias="include_category_keyword",
         description="Palavras-chave de categorias selecionadas (OR no título).",
     ),
+    language: List[str] = Query(
+        default_factory=list,
+        description="Idiomas do conteúdo (ISO 639-1: pt, en, es, …). Repetir o parâmetro para OR.",
+    ),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0, le=50_000, description="Paginação (skip)."),
     current_user: User = Depends(get_current_user),
@@ -179,6 +183,7 @@ def get_discovery_top_outliers(
         )
     ex_kw = [x.strip() for x in exclude_niche if (x or "").strip()]
     inc_kw = [x.strip() for x in include_category_keyword if (x or "").strip()]
+    lang_kw = [x.strip() for x in language if (x or "").strip()]
     eff_mult_min = None
     if multiplier_min is not None:
         eff_mult_min = float(multiplier_min)
@@ -218,6 +223,7 @@ def get_discovery_top_outliers(
         authenticity=auth,
         exclude_title_keywords=ex_kw or None,
         include_title_keywords=inc_kw or None,
+        content_languages=lang_kw or None,
     )
 
 

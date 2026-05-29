@@ -16,6 +16,7 @@ from app.utils.discovery_video_heuristics import (
 )
 from app.models.youtube_video_discovery_excluded import YoutubeVideoDiscoveryExcluded
 from app.schemas.dashboard import ScrapedVideoItem
+from app.utils.discovery_content_language import resolve_content_language, sqlalchemy_content_language_filter
 from app.utils.discovery_published_at import parse_video_published_at
 from app.utils.youtube_video_format import VideoFormat, sqlalchemy_title_looks_like_short
 
@@ -80,6 +81,11 @@ class YoutubeVideoDiscoveryCacheRepository:
             vf: VideoFormat = "short" if vf_raw == "short" or bool(it.is_short) else "long"
             dur = getattr(it, "duration_seconds", None)
             dur_int = int(dur) if dur is not None and int(dur) > 0 else None
+            content_lang = resolve_content_language(
+                api_language=getattr(it, "content_language", None),
+                title=it.title,
+                country=(it.country or "").strip() or None,
+            )
             rows.append(
                 {
                     "video_id": vid[:32],
@@ -95,6 +101,7 @@ class YoutubeVideoDiscoveryCacheRepository:
                     "duration_seconds": dur_int,
                     "category_id": cat,
                     "country": (it.country or "").strip()[:8] or None,
+                    "content_language": content_lang,
                     "last_query_label": label,
                     "published_at": pub_at,
                     "first_seen_at": now,
@@ -122,6 +129,9 @@ class YoutubeVideoDiscoveryCacheRepository:
                 "category_id": stmt.excluded.category_id,
                 # Não apagar mercado com NULL (ex.: outra fonte/scrape sem ISO)
                 "country": func.coalesce(stmt.excluded.country, tbl.c.country),
+                "content_language": func.coalesce(
+                    stmt.excluded.content_language, tbl.c.content_language
+                ),
                 "last_query_label": stmt.excluded.last_query_label,
                 "published_at": func.coalesce(stmt.excluded.published_at, tbl.c.published_at),
                 "updated_at": stmt.excluded.updated_at,
@@ -162,6 +172,7 @@ class YoutubeVideoDiscoveryCacheRepository:
         authenticity: str | None = None,
         exclude_title_keywords: list[str] | None = None,
         include_title_keywords: list[str] | None = None,
+        content_languages: list[str] | None = None,
     ) -> tuple[list[YoutubeVideoDiscoveryCache], bool]:
         """
         Leitura do índice persistido (instantâneo). Ordena por Z-score e multiplicador.
@@ -296,6 +307,9 @@ class YoutubeVideoDiscoveryCacheRepository:
         inc = [k.strip() for k in (include_title_keywords or []) if (k or "").strip()]
         if inc:
             q = q.filter(or_(*[func.coalesce(tbl.title, "").ilike(f"%{k}%") for k in inc]))
+        lang_clause = sqlalchemy_content_language_filter(tbl, content_languages)
+        if lang_clause is not None:
+            q = q.filter(lang_clause)
         cap = max(1, min(int(limit), 100))
         off = max(0, min(int(offset), 50_000))
         sort_key = (sort_by or "z_score").strip().lower()
