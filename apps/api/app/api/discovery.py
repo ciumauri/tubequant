@@ -26,7 +26,11 @@ from app.utils.hybrid_discovery_order import (
 from app.services.youtube_outlier_discovery import search_outlier_videos_youtube
 from app.services.youtube_outlier_scraper_fallback import search_outlier_videos_scraper_fallback
 from app.schemas.discovery_feed import DiscoveryFeedResponse, DiscoveryIndexCountryCountsResponse
-from app.pro.application.use_cases.get_discovery_feed import GetDiscoveryFeedUseCase
+from app.pro.application.use_cases.get_discovery_feed import (
+    FEED_DEFAULT_MIN_PERFORMANCE_VS_CHANNEL,
+    FEED_DEFAULT_MIN_Z_SCORE,
+    GetDiscoveryFeedUseCase,
+)
 from app.repositories.youtube_video_discovery_cache_repository import YoutubeVideoDiscoveryCacheRepository
 
 router = APIRouter(prefix="/api/discovery")
@@ -64,7 +68,11 @@ class IndexedVideoContentType(str, Enum):
 
 @router.get("/top-outliers", response_model=DiscoveryFeedResponse)
 def get_discovery_top_outliers(
-    min_z_score: float = Query(0.0, ge=0, description="Mínimo Z-score; use 0 para não filtrar por Z."),
+    min_z_score: float = Query(
+        FEED_DEFAULT_MIN_Z_SCORE,
+        ge=0,
+        description="Mínimo Z-score vs média do canal; use 0 para não filtrar por Z.",
+    ),
     days_ago: Optional[float] = Query(
         None,
         ge=0,
@@ -171,8 +179,18 @@ def get_discovery_top_outliers(
         )
     ex_kw = [x.strip() for x in exclude_niche if (x or "").strip()]
     inc_kw = [x.strip() for x in include_category_keyword if (x or "").strip()]
+    eff_mult_min = None
+    if multiplier_min is not None:
+        eff_mult_min = float(multiplier_min)
+        if eff_mult_min <= 0:
+            eff_mult_min = None
+    eff_z_min = float(min_z_score) if min_z_score > 0 else None
+    # Feed curado: performance vs média LOO do canal (coluna no índice), filtrado no SQL.
+    eff_perf_min: float | None = None
+    if eff_z_min is not None and eff_z_min >= FEED_DEFAULT_MIN_Z_SCORE:
+        eff_perf_min = FEED_DEFAULT_MIN_PERFORMANCE_VS_CHANNEL
     return GetDiscoveryFeedUseCase(db).execute(
-        min_z_score=min_z_score,
+        min_z_score=eff_z_min if eff_z_min is not None else 0.0,
         days_ago=days_ago,
         discovered_within_days=discovered_within_days,
         limit=limit,
@@ -182,8 +200,9 @@ def get_discovery_top_outliers(
         subscribers_max=subscribers_max,
         views_min=views_min,
         views_max=views_max,
-        multiplier_min=multiplier_min,
+        multiplier_min=eff_mult_min,
         multiplier_max=multiplier_max,
+        performance_vs_channel_min=eff_perf_min,
         country=(country or "").strip().upper() or None,
         shorts_only=shorts_only,
         duration_seconds_min=dur_min_sec,

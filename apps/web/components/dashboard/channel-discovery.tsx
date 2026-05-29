@@ -165,8 +165,8 @@ export function ChannelDiscovery() {
   const [indexCountryCounts, setIndexCountryCounts] = useState<Record<string, number>>({});
   const [indexTotalVideos, setIndexTotalVideos] = useState<number | null>(null);
 
-  const [feedMinZStr, setFeedMinZStr] = useState('');
-  const [feedDaysStr, setFeedDaysStr] = useState('');
+  const [feedMinZStr, setFeedMinZStr] = useState(OUTLIER_FILTER_DEFAULTS.feedMinZ);
+  const [feedDaysStr, setFeedDaysStr] = useState(OUTLIER_FILTER_DEFAULTS.feedDays);
   const [feedRows, setFeedRows] = useState<OutlierFeedCardRow[]>([]);
   const [feedHasMore, setFeedHasMore] = useState(false);
   const feedNextOffsetRef = useRef(0);

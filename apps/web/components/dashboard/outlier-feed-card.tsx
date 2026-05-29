@@ -103,11 +103,14 @@ export function OutlierFeedCard({
 
   const viewsNum = hit.view_count ?? 0;
   const avgViews = hit.baseline_mean_views ?? null;
-  const ratioLive =
-    hit.view_count != null && hit.channel_sub_count != null && hit.channel_sub_count > 0
-      ? hit.view_count / hit.channel_sub_count
-      : hit.outlier_ratio;
-  const mult = ratioLive != null && Number.isFinite(ratioLive) ? ratioLive : null;
+  const mult =
+    hit.outlier_ratio != null && Number.isFinite(hit.outlier_ratio)
+      ? hit.outlier_ratio
+      : hit.view_count != null && avgViews != null && avgViews > 0
+        ? hit.view_count / avgViews
+        : hit.view_count != null && hit.channel_sub_count != null && hit.channel_sub_count > 0
+          ? hit.view_count / hit.channel_sub_count
+          : null;
   const multLabel = mult != null ? `${mult.toFixed(1)}x` : null;
   const thumb = youtubeVideoThumb(hit.video_id, hit.thumbnail_url);
   const duration = formatVideoDuration(hit.duration_seconds);

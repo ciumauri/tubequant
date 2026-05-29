@@ -145,6 +145,8 @@ class YoutubeVideoDiscoveryCacheRepository:
         views_max: int | None = None,
         multiplier_min: float | None = None,
         multiplier_max: float | None = None,
+        performance_vs_channel_min: float | None = None,
+        performance_vs_channel_max: float | None = None,
         country: str | None = None,
         shorts_only: bool | None = None,
         duration_seconds_min: int | None = None,
@@ -215,6 +217,16 @@ class YoutubeVideoDiscoveryCacheRepository:
             q = q.filter(
                 YoutubeVideoDiscoveryCache.outlier_score.isnot(None),
                 YoutubeVideoDiscoveryCache.outlier_score <= multiplier_max,
+            )
+        if performance_vs_channel_min is not None and performance_vs_channel_min > 0:
+            q = q.filter(
+                YoutubeVideoDiscoveryCache.performance_vs_channel.isnot(None),
+                YoutubeVideoDiscoveryCache.performance_vs_channel >= performance_vs_channel_min,
+            )
+        if performance_vs_channel_max is not None and performance_vs_channel_max > 0:
+            q = q.filter(
+                YoutubeVideoDiscoveryCache.performance_vs_channel.isnot(None),
+                YoutubeVideoDiscoveryCache.performance_vs_channel <= performance_vs_channel_max,
             )
         cc = (country or "").strip().upper()
         if cc:

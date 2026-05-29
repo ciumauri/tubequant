@@ -67,7 +67,7 @@ export const OUTLIER_FILTER_DEFAULTS: OutlierFiltersDraft = {
   viewsMax: '5000000',
   multMin: '',
   multMax: '100',
-  feedMinZ: '',
+  feedMinZ: '1',
   feedDays: '',
   recency: 'all_time',
   contentType: 'all',

@@ -105,6 +105,7 @@ describe('ChannelDiscovery (outliers only)', () => {
           expect.objectContaining({
             exclude_music: true,
             sort_by: 'z_score',
+            min_z_score: 1,
             subscribers_min: 10_000,
             subscribers_max: 500_000,
             views_min: 1000,

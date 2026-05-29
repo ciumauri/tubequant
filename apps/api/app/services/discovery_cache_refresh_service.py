@@ -29,6 +29,10 @@ from app.services.discovery_cache_published_backfill import (
     compute_backfill_limit,
 )
 from app.services.youtube_videos import fetch_video_and_channel_data
+from app.utils.discovery_channel_baseline import (
+    loo_baseline_from_peer_views,
+    z_score_vs_peers,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -505,42 +509,53 @@ class DiscoveryCacheRefreshService:
         return subs
 
     def _recompute_baselines_and_z_scores(self, channel_ids: list[str], errors: list[str]) -> int:
-        """Média das top-N view_count por canal na tabela discovery; Z-score em todas as linhas do canal."""
+        """Baseline do canal (top-N no índice) + Z-score leave-one-out por vídeo."""
         now = datetime.now(timezone.utc)
         updated = 0
         for cid in channel_ids:
             if not cid:
                 continue
             try:
-                top_views = (
-                    self._db.query(YoutubeVideoDiscoveryCache.view_count)
+                vids = (
+                    self._db.query(YoutubeVideoDiscoveryCache)
                     .filter(
                         YoutubeVideoDiscoveryCache.channel_id == cid,
                         YoutubeVideoDiscoveryCache.view_count.isnot(None),
                         YoutubeVideoDiscoveryCache.view_count > 0,
                     )
                     .order_by(YoutubeVideoDiscoveryCache.view_count.desc())
-                    .limit(_BASELINE_TOP_VIEWS)
                     .all()
                 )
-                vals = [int(t[0]) for t in top_views if t[0] is not None]
-                if not vals:
+                peer_views = [
+                    (str(v.video_id), int(v.view_count))
+                    for v in vids
+                    if v.view_count is not None and int(v.view_count) > 0
+                ]
+                if not peer_views:
                     self._db.query(YoutubeChannelDiscoveryBaseline).filter(
                         YoutubeChannelDiscoveryBaseline.channel_id == cid
                     ).delete(synchronize_session=False)
                     self._db.query(YoutubeVideoDiscoveryCache).filter(
                         YoutubeVideoDiscoveryCache.channel_id == cid
-                    ).update({YoutubeVideoDiscoveryCache.outlier_z_score: None}, synchronize_session=False)
+                    ).update(
+                        {
+                            YoutubeVideoDiscoveryCache.outlier_z_score: None,
+                            YoutubeVideoDiscoveryCache.loo_mean_views: None,
+                            YoutubeVideoDiscoveryCache.performance_vs_channel: None,
+                        },
+                        synchronize_session=False,
+                    )
                     continue
 
-                mean_v = float(sum(vals)) / float(len(vals))
+                top_vals = sorted((v for _, v in peer_views), reverse=True)[:_BASELINE_TOP_VIEWS]
+                mean_v = float(sum(top_vals)) / float(len(top_vals))
                 std_v: float | None
-                if len(vals) >= 2:
-                    std_v = float(statistics.pstdev(vals))
-                    if len(vals) < _BASELINE_TOP_VIEWS and mean_v > 0:
+                if len(top_vals) >= 2:
+                    std_v = float(statistics.pstdev(top_vals))
+                    if len(top_vals) < _BASELINE_TOP_VIEWS and mean_v > 0:
                         std_v = min(std_v, mean_v * _SMALL_SAMPLE_STD_MEAN_RATIO)
                 else:
-                    std_v = None
+                    std_v = mean_v * _SMALL_SAMPLE_STD_MEAN_RATIO if mean_v > 0 else None
 
                 row_b = self._db.get(YoutubeChannelDiscoveryBaseline, cid)
                 if row_b is None:
@@ -549,28 +564,30 @@ class DiscoveryCacheRefreshService:
                             channel_id=cid,
                             mean_view_count=mean_v,
                             std_view_count=std_v,
-                            sample_n=len(vals),
+                            sample_n=len(top_vals),
                             updated_at=now,
                         )
                     )
                 else:
                     row_b.mean_view_count = mean_v
                     row_b.std_view_count = std_v
-                    row_b.sample_n = len(vals)
+                    row_b.sample_n = len(top_vals)
                     row_b.updated_at = now
                 updated += 1
 
-                vids = (
-                    self._db.query(YoutubeVideoDiscoveryCache)
-                    .filter(YoutubeVideoDiscoveryCache.channel_id == cid)
-                    .all()
-                )
                 for vrow in vids:
-                    vc = vrow.view_count
-                    if vc is None or std_v is None or std_v < _MIN_STDDEV:
-                        vrow.outlier_z_score = None
+                    vc = int(vrow.view_count) if vrow.view_count is not None else None
+                    vid = str(vrow.video_id)
+                    mean_loo, _, n_peers = loo_baseline_from_peer_views(
+                        peer_views, exclude_video_id=vid, video_id=vid
+                    )
+                    z = z_score_vs_peers(vc, peer_views, video_id=vid)
+                    vrow.loo_mean_views = mean_loo
+                    vrow.outlier_z_score = z
+                    if vc is not None and mean_loo is not None and mean_loo > 0 and n_peers >= 1:
+                        vrow.performance_vs_channel = round(float(vc) / float(mean_loo), 4)
                     else:
-                        vrow.outlier_z_score = (float(vc) - mean_v) / std_v
+                        vrow.performance_vs_channel = None
             except Exception as exc:
                 errors.append(f"baseline {cid}: {exc}")
         return updated
