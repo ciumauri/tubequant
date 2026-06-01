@@ -196,11 +196,18 @@ class DiscoveryCacheRefreshService:
                         )
                         row.video_format = vf2
                         row.is_short = vf2 == "short"
+                    yt_sn = info.get("youtube_snippet")
                     lang_api = (info.get("default_language") or "").strip() or None
+                    ch_lang: str | None = None
+                    if cid:
+                        cached = self._db.get(YoutubeChannelSubscriberCache, cid)
+                        if cached and cached.channel_default_language:
+                            ch_lang = cached.channel_default_language
                     resolved_lang = resolve_content_language(
                         api_language=lang_api,
                         title=row.title or info.get("title"),
-                        country=row.country,
+                        snippet=yt_sn if isinstance(yt_sn, dict) else None,
+                        channel_default_language=ch_lang,
                     )
                     if resolved_lang:
                         row.content_language = resolved_lang
@@ -246,28 +253,49 @@ class DiscoveryCacheRefreshService:
             "errors": errors,
         }
 
-    def backfill_content_languages(self, *, limit: int = 5000) -> int:
-        """Preenche content_language em linhas antigas (título + país do canal)."""
-        cap = max(1, min(int(limit), 10_000))
-        rows = (
-            self._db.query(YoutubeVideoDiscoveryCache)
-            .filter(
+    def backfill_content_languages(self, *, limit: int = 10_000, recompute_all: bool = True) -> int:
+        """Recalcula content_language via videos.list (idioma oficial do YouTube)."""
+        from app.services.youtube_videos import fetch_video_and_channel_data
+
+        cap = max(1, min(int(limit), 50_000))
+        q = self._db.query(YoutubeVideoDiscoveryCache)
+        if not recompute_all:
+            q = q.filter(
                 or_(
                     YoutubeVideoDiscoveryCache.content_language.is_(None),
                     YoutubeVideoDiscoveryCache.content_language == "",
                 )
             )
-            .limit(cap)
-            .all()
-        )
+        rows = q.limit(cap).all()
+        if not rows:
+            return 0
+        key = (settings.youtube_api_key or "").strip()
         updated = 0
+        if key and len(key) >= 10:
+            for i in range(0, len(rows), 50):
+                batch = rows[i : i + 50]
+                vmap = fetch_video_and_channel_data([r.video_id for r in batch], key)
+                for row in batch:
+                    info = vmap.get(row.video_id) or {}
+                    yt_sn = info.get("youtube_snippet")
+                    ch_lang_bf: str | None = None
+                    if row.channel_id:
+                        cached_bf = self._db.get(YoutubeChannelSubscriberCache, row.channel_id)
+                        if cached_bf and cached_bf.channel_default_language:
+                            ch_lang_bf = cached_bf.channel_default_language
+                    lang = resolve_content_language(
+                        api_language=info.get("default_language"),
+                        title=row.title or info.get("title"),
+                        snippet=yt_sn if isinstance(yt_sn, dict) else None,
+                        channel_default_language=ch_lang_bf,
+                    )
+                    if lang != row.content_language:
+                        row.content_language = lang
+                        updated += 1
+            return updated
         for row in rows:
-            lang = resolve_content_language(
-                api_language=None,
-                title=row.title,
-                country=row.country,
-            )
-            if lang:
+            lang = resolve_content_language(api_language=None, title=row.title)
+            if lang != row.content_language:
                 row.content_language = lang
                 updated += 1
         return updated
@@ -545,6 +573,8 @@ class DiscoveryCacheRefreshService:
                         "subscriber_count": merged_sub if merged_sub is not None else row.get("subscriber_count"),
                         "channel_total_views": row.get("channel_total_views"),
                         "channel_video_count": row.get("channel_video_count"),
+                        "country": row.get("country"),
+                        "default_language": row.get("default_language"),
                     }
             except Exception as exc:
                 errors.append(f"channels.list batch: {exc}")

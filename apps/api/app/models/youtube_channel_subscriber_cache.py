@@ -20,6 +20,8 @@ class YoutubeChannelSubscriberCache(Base):
     channel_video_count = Column(BigInteger, nullable=True)
     # viewCount / videoCount (YouTube statistics) — baseline da pontuação de outlier
     channel_avg_views = Column(Double(), nullable=True)
+    # snippet.defaultLanguage do canal (aba Sobre / metadado oficial)
+    channel_default_language = Column(String(8), nullable=True)
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 
     def __repr__(self) -> str:

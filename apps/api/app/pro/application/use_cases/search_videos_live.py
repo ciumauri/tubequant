@@ -17,7 +17,7 @@ from app.services.youtube_scraper import (
     scrape_youtube_search_first_page,
 )
 from app.services.youtube_search_live_data_api import (
-    fetch_channels_country_batch,
+    fetch_channels_snippet_batch,
     fetch_channels_statistics_batch,
     fetch_channels_subscriber_counts_batch,
     is_live_search_data_api_continuation,
@@ -86,8 +86,9 @@ def _raw_to_items(
         content_lang = resolve_content_language(
             api_language=v.get("default_language"),
             title=v.get("title"),
-            country=v.get("country"),
-        )
+            snippet=v.get("youtube_snippet") if isinstance(v.get("youtube_snippet"), dict) else None,
+            channel_default_language=v.get("channel_default_language"),
+        ) or v.get("content_language")
         result.append(
             ScrapedVideoItem(
                 video_id=video_id,
@@ -121,6 +122,9 @@ def _raw_to_items(
                 published_at=pub_at,
                 outlier_ratio=ratio,
                 category_id=(str(v.get("category_id") or "").strip() or None) if v.get("category_id") else None,
+                default_language=(str(v.get("default_language") or "").strip() or None)
+                if v.get("default_language")
+                else None,
                 content_language=content_lang,
             )
         )
@@ -240,7 +244,7 @@ class SearchVideosLiveUseCase:
         all_raw = enrich_raw_videos_list(all_raw, data_api_key)
         enriched = _raw_to_items(all_raw, q, effective_country, favorited_ids)
         enriched = self._enrich_with_channel_subs(enriched, data_api_key=data_api_key)
-        enriched = self._enrich_with_channel_country(enriched, data_api_key=data_api_key)
+        enriched = self._enrich_with_channel_metadata(enriched, data_api_key=data_api_key)
         # Índice global: persiste tudo que foi enriquecido pela busca, antes dos filtros
         # da UI (outliers_only, multiplicador, excluir música, etc.) — senão o cache mal cresce.
         write_ok, write_err = self._persist_discovery_cache(enriched)
@@ -774,43 +778,57 @@ class SearchVideosLiveUseCase:
             )
         return out
 
-    def _enrich_with_channel_country(
+    def _enrich_with_channel_metadata(
         self,
         items: list[ScrapedVideoItem],
         *,
         data_api_key: Optional[str] = None,
     ) -> list[ScrapedVideoItem]:
-        """País do canal (origem), não a região gl= da busca — evita NDTV IN aparecer em filtro BR."""
+        """País + idioma padrão do canal (channels.list snippet); re-resolve idioma do vídeo."""
         from app.services.youtube_scraper import scrape_channel_countries_batch
 
         channel_ids = list({it.channel_id for it in items if it.channel_id})
         if not channel_ids:
             return items
 
-        country_map: dict[str, str | None] = {}
+        meta_map: dict[str, dict[str, str | None]] = {}
         if data_api_key:
             try:
-                country_map = fetch_channels_country_batch(data_api_key, channel_ids)
+                meta_map = fetch_channels_snippet_batch(data_api_key, channel_ids)
             except Exception as exc:
-                logger.warning("channels.country batch ignorado: %s", exc)
+                logger.warning("channels.snippet batch ignorado: %s", exc)
 
-        missing = [cid for cid in channel_ids if not country_map.get(cid)]
+        missing = [cid for cid in channel_ids if not meta_map.get(cid, {}).get("country")]
         if missing:
             try:
                 scraped = scrape_channel_countries_batch(missing, max_workers=6)
                 for cid, cc in scraped.items():
-                    if cc and not country_map.get(cid):
-                        country_map[cid] = cc
+                    if cc and cid not in meta_map:
+                        meta_map[cid] = {"country": cc, "default_language": None}
+                    elif cc:
+                        meta_map[cid]["country"] = cc
             except Exception as exc:
                 logger.warning("scrape channel country ignorado: %s", exc)
 
         out: list[ScrapedVideoItem] = []
         for it in items:
-            cc = country_map.get(it.channel_id) if it.channel_id else None
-            if cc:
-                out.append(it.model_copy(update={"country": cc}))
-            else:
-                out.append(it.model_copy(update={"country": None}))
+            row = meta_map.get(it.channel_id or "", {}) if it.channel_id else {}
+            ch_lang = (row.get("default_language") or "").strip() or None
+            cc = row.get("country")
+            lang = resolve_content_language(
+                api_language=it.default_language,
+                title=it.title,
+                channel_default_language=ch_lang,
+            ) or it.content_language
+            out.append(
+                it.model_copy(
+                    update={
+                        "country": cc,
+                        "channel_default_language": ch_lang,
+                        "content_language": lang,
+                    }
+                )
+            )
         return out
 
     def _apply_filters(

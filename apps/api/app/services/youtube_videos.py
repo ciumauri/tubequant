@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.services.youtube_resolve import is_channel_id
 from app.utils.discovery_published_at import parse_video_published_at
 from app.services.youtube_search_live_data_api import _duration_seconds
+from app.utils.discovery_content_language import language_from_youtube_snippet
 from app.utils.youtube_video_format import classify_youtube_video_format
 
 SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
@@ -168,7 +169,7 @@ def fetch_video_and_channel_data(
     for i in range(0, len(video_ids), 50):
         batch = video_ids[i : i + 50]
         params = {
-            "part": "statistics,snippet,contentDetails",
+            "part": "statistics,snippet,contentDetails,localizations",
             "id": ",".join(batch),
             "key": api_key,
         }
@@ -197,15 +198,7 @@ def fetch_video_and_channel_data(
                     title=snippet.get("title"),
                     description=snippet.get("description"),
                 )
-                lang = (
-                    str(
-                        snippet.get("defaultAudioLanguage")
-                        or snippet.get("defaultLanguage")
-                        or ""
-                    )
-                    .strip()[:16]
-                    or None
-                )
+                lang = language_from_youtube_snippet(snippet)
                 result[vid] = {
                     "view_count": vc,
                     "channel_id": ch_id,
@@ -214,6 +207,7 @@ def fetch_video_and_channel_data(
                     "video_format": vf,
                     "is_short": vf == "short",
                     "default_language": lang,
+                    "youtube_snippet": snippet,
                     "title": snippet.get("title"),
                 }
         except Exception:

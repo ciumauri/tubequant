@@ -64,6 +64,8 @@ class ScrapedVideoItem(BaseModel):
     published_at: datetime | None = None  # Data de publicação no YouTube quando conhecida
     outlier_ratio: float | None = None  # views/inscritos (ex: 15.0 = 15x); para badge SUPER OUTLIER / OUTLIER
     category_id: str | None = None  # YouTube categoryId (ex.: 10 = Música), quando vem da Data API
+    default_language: str | None = None  # defaultAudioLanguage/defaultLanguage do vídeo
+    channel_default_language: str | None = None  # defaultLanguage do canal (Sobre)
     content_language: str | None = None  # ISO 639-1 normalizado (índice discovery)
 
 

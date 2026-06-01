@@ -82,10 +82,10 @@ class YoutubeVideoDiscoveryCacheRepository:
             dur = getattr(it, "duration_seconds", None)
             dur_int = int(dur) if dur is not None and int(dur) > 0 else None
             content_lang = resolve_content_language(
-                api_language=getattr(it, "content_language", None),
+                api_language=getattr(it, "default_language", None),
                 title=it.title,
-                country=(it.country or "").strip() or None,
-            )
+                channel_default_language=getattr(it, "channel_default_language", None),
+            ) or (getattr(it, "content_language", None) or "").strip() or None
             rows.append(
                 {
                     "video_id": vid[:32],
@@ -129,9 +129,7 @@ class YoutubeVideoDiscoveryCacheRepository:
                 "category_id": stmt.excluded.category_id,
                 # Não apagar mercado com NULL (ex.: outra fonte/scrape sem ISO)
                 "country": func.coalesce(stmt.excluded.country, tbl.c.country),
-                "content_language": func.coalesce(
-                    stmt.excluded.content_language, tbl.c.content_language
-                ),
+                "content_language": stmt.excluded.content_language,
                 "last_query_label": stmt.excluded.last_query_label,
                 "published_at": func.coalesce(stmt.excluded.published_at, tbl.c.published_at),
                 "updated_at": stmt.excluded.updated_at,

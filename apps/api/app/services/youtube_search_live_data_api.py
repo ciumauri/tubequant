@@ -236,12 +236,13 @@ def search_videos_live_data_api_page(
     return raw, next_pt
 
 
-def fetch_channels_country_batch(api_key: str, channel_ids: list[str]) -> dict[str, str | None]:
+def fetch_channels_snippet_batch(
+    api_key: str, channel_ids: list[str]
+) -> dict[str, dict[str, str | None]]:
     """
-    País de origem do canal (snippet.country), não a região ``gl`` da busca.
-    Vídeos com dublagem automática continuam associados ao canal (ex.: IN), não ao BR da pesquisa.
+    Metadados do canal (channels.list snippet): país + idioma padrão (aba Sobre).
     """
-    out: dict[str, str | None] = {}
+    out: dict[str, dict[str, str | None]] = {}
     ids = list(dict.fromkeys(str(x).strip() for x in channel_ids if str(x).strip()))
     if not ids or not api_key:
         return out
@@ -259,10 +260,21 @@ def fetch_channels_country_batch(api_key: str, channel_ids: list[str]) -> dict[s
                 cid = str(it.get("id") or "").strip()
                 if not cid:
                     continue
-                cc = (it.get("snippet") or {}).get("country")
-                if cc and len(str(cc).strip()) == 2:
-                    out[cid] = str(cc).strip().upper()
+                sn = it.get("snippet") or {}
+                cc = sn.get("country")
+                country = str(cc).strip().upper() if cc and len(str(cc).strip()) == 2 else None
+                dl = sn.get("defaultLanguage")
+                default_lang = (
+                    str(dl).strip()[:16] if dl and str(dl).strip() else None
+                )
+                out[cid] = {"country": country, "default_language": default_lang}
     return out
+
+
+def fetch_channels_country_batch(api_key: str, channel_ids: list[str]) -> dict[str, str | None]:
+    """País do canal (snippet.country). Preferir ``fetch_channels_snippet_batch``."""
+    meta = fetch_channels_snippet_batch(api_key, channel_ids)
+    return {cid: row.get("country") for cid, row in meta.items()}
 
 
 def fetch_channels_statistics_batch(
@@ -281,7 +293,7 @@ def fetch_channels_statistics_batch(
             batch = ids[i : i + 50]
             r = client.get(
                 CHANNELS_LIST_URL,
-                params={"part": "statistics", "id": ",".join(batch), "key": api_key},
+                params={"part": "statistics,snippet", "id": ",".join(batch), "key": api_key},
             )
             if r.status_code != 200:
                 continue
@@ -291,6 +303,15 @@ def fetch_channels_statistics_batch(
                 if not cid:
                     continue
                 stats = it.get("statistics") or {}
+                sn = it.get("snippet") or {}
+                country = None
+                cc = sn.get("country")
+                if cc and len(str(cc).strip()) == 2:
+                    country = str(cc).strip().upper()
+                dl = sn.get("defaultLanguage")
+                default_lang = (
+                    str(dl).strip()[:16] if dl and str(dl).strip() else None
+                )
                 subs: int | None = None
                 if not stats.get("hiddenSubscriberCount"):
                     try:
@@ -314,6 +335,8 @@ def fetch_channels_statistics_batch(
                     "subscriber_count": subs,
                     "channel_total_views": total_views,
                     "channel_video_count": video_count,
+                    "country": country,
+                    "default_language": default_lang,
                 }
     return out
 

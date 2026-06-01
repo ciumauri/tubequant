@@ -14,7 +14,11 @@ from typing import Any
 import httpx
 
 from app.services.youtube_search_live_data_api import _duration_seconds
-from app.utils.discovery_content_language import prefer_localized_video_title
+from app.utils.discovery_content_language import (
+    language_from_youtube_snippet,
+    prefer_localized_video_title,
+    resolve_content_language,
+)
 from app.utils.discovery_published_at import parse_video_published_at
 from app.utils.youtube_video_format import classify_youtube_video_format, thumbnail_is_vertical
 
@@ -61,7 +65,7 @@ def fetch_videos_metadata_batch(
     for i in range(0, len(ids), 50):
         batch = ids[i : i + 50]
         params = {
-            "part": "statistics,contentDetails,snippet",
+            "part": "statistics,contentDetails,snippet,localizations",
             "id": ",".join(batch),
             "key": key,
         }
@@ -97,11 +101,8 @@ def fetch_videos_metadata_batch(
                 )
                 pub_raw = sn.get("publishedAt") or ""
                 cat = str(sn.get("categoryId") or "").strip() or None
-                lang = (
-                    str(sn.get("defaultAudioLanguage") or sn.get("defaultLanguage") or "")
-                    .strip()[:16]
-                    or None
-                )
+                lang_raw = language_from_youtube_snippet(sn)
+                lang = lang_raw
                 out[vid] = {
                     "view_count": views if views > 0 else None,
                     "duration_seconds": ds,
@@ -118,6 +119,12 @@ def fetch_videos_metadata_batch(
                     "published_at": parse_video_published_at(published_time_text=pub_raw),
                     "category_id": cat,
                     "default_language": lang,
+                    "youtube_snippet": sn,
+                    "content_language": resolve_content_language(
+                        api_language=lang,
+                        title=str(title) if title else None,
+                        snippet=sn,
+                    ),
                 }
         except Exception as exc:
             logger.warning("fetch_videos_metadata_batch: %s", exc)
@@ -176,6 +183,12 @@ def merge_metadata_into_raw_video(raw: dict[str, Any], meta: dict[str, Any]) -> 
     merged["video_format"] = vf
     merged["is_short"] = vf == "short"
     merged["thumbnail_vertical"] = bool(vertical)
+    yt_sn = meta.get("youtube_snippet")
+    merged["content_language"] = meta.get("content_language") or resolve_content_language(
+        api_language=meta.get("default_language"),
+        title=merged.get("title"),
+        snippet=yt_sn if isinstance(yt_sn, dict) else None,
+    )
     return merged
 
 

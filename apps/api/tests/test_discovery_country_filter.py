@@ -122,10 +122,10 @@ class TestEnrichWithChannelCountry:
             )
         ]
         with patch(
-            "app.pro.application.use_cases.search_videos_live.fetch_channels_country_batch",
-            return_value={"UCindia0001": "IN"},
+            "app.pro.application.use_cases.search_videos_live.fetch_channels_snippet_batch",
+            return_value={"UCindia0001": {"country": "IN", "default_language": None}},
         ):
-            out = uc._enrich_with_channel_country(items, data_api_key="fake-key")
+            out = uc._enrich_with_channel_metadata(items, data_api_key="fake-key")
         assert len(out) == 1
         assert out[0].country == "IN"
 

@@ -3,27 +3,45 @@
 import { t } from '@/lib/i18n/translate';
 
 const CONTENT_LANGUAGE_LABEL_KEYS: Record<string, string> = {
+  pt: 'pages.channelDiscovery.filterLangPt',
   en: 'pages.channelDiscovery.filterLangEn',
   es: 'pages.channelDiscovery.filterLangEs',
+  hi: 'pages.channelDiscovery.filterLangHi',
+  tr: 'pages.channelDiscovery.filterLangTr',
   ja: 'pages.channelDiscovery.filterLangJa',
+  ko: 'pages.channelDiscovery.filterLangKo',
+  zh: 'pages.channelDiscovery.filterLangZh',
   ru: 'pages.channelDiscovery.filterLangRu',
   ar: 'pages.channelDiscovery.filterLangAr',
-  id: 'pages.channelDiscovery.filterLangId',
-  ko: 'pages.channelDiscovery.filterLangKo',
   bn: 'pages.channelDiscovery.filterLangBn',
-  pt: 'pages.channelDiscovery.filterLangPt',
+  id: 'pages.channelDiscovery.filterLangId',
+  de: 'pages.channelDiscovery.filterLangDe',
+  fr: 'pages.channelDiscovery.filterLangFr',
+  it: 'pages.channelDiscovery.filterLangIt',
+  vi: 'pages.channelDiscovery.filterLangVi',
+  th: 'pages.channelDiscovery.filterLangTh',
+  ur: 'pages.channelDiscovery.filterLangUr',
 };
 
 const CONTENT_LANGUAGE_FALLBACK: Record<string, string> = {
+  pt: 'Portuguese',
   en: 'English',
   es: 'Spanish',
+  hi: 'Hindi',
+  tr: 'Turkish',
   ja: 'Japanese',
+  ko: 'Korean',
+  zh: 'Chinese',
   ru: 'Russian',
   ar: 'Arabic',
-  id: 'Indonesian',
-  ko: 'Korean',
   bn: 'Bengali',
-  pt: 'Portuguese',
+  id: 'Indonesian',
+  de: 'German',
+  fr: 'French',
+  it: 'Italian',
+  vi: 'Vietnamese',
+  th: 'Thai',
+  ur: 'Urdu',
 };
 
 /** Nome legível do idioma para badge no thumbnail (ex.: English, Português). */

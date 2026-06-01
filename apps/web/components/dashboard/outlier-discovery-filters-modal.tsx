@@ -427,10 +427,24 @@ export function OutlierDiscoveryFiltersModal({
                   <p className="mb-2 text-xs text-muted-foreground">
                     {t(
                       'pages.channelDiscovery.filterLanguageHint',
-                      'Mostra só vídeos no idioma escolhido (detetado pelo YouTube e pelo título).',
+                      'Marque um ou mais idiomas (metadado YouTube + título). Deixe vazio para ver todos.',
                     )}
                   </p>
-                  <div className="flex max-h-32 flex-wrap gap-2 overflow-y-auto rounded-lg border border-border p-2">
+                  <div className="mb-2 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className={cn(
+                        'rounded-md border px-2 py-1 text-xs font-medium',
+                        draft.languages.length === 0
+                          ? 'border-brand bg-brand/10 text-foreground'
+                          : 'border-border text-muted-foreground hover:text-foreground',
+                      )}
+                      onClick={() => patch({ languages: [] })}
+                    >
+                      {t('pages.channelDiscovery.filterLangAll', 'Todos os idiomas')}
+                    </button>
+                  </div>
+                  <div className="flex max-h-48 flex-wrap gap-2 overflow-y-auto rounded-lg border border-border p-2">
                     {DISCOVERY_FILTER_LANGUAGES.map((lang) => (
                       <button
                         key={lang.code}

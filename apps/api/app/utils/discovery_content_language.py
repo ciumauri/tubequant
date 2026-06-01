@@ -1,12 +1,33 @@
-"""Idioma de conteúdo no índice discovery (YouTube API + heurística de título)."""
+"""Idioma do vídeo: metadados oficiais do YouTube (videos.list), sem adivinhar por país."""
 
 from __future__ import annotations
 
 import re
 from typing import Any
 
-# Códigos do filtro UI (ISO 639-1)
-_SUPPORTED = frozenset({"en", "es", "ja", "ru", "ar", "id", "ko", "bn", "pt"})
+# Alinhado a apps/web/lib/discovery-filter-categories.ts
+FILTER_LANGUAGE_CODES: frozenset[str] = frozenset(
+    {
+        "en",
+        "es",
+        "ja",
+        "ru",
+        "ar",
+        "id",
+        "ko",
+        "bn",
+        "pt",
+        "hi",
+        "tr",
+        "zh",
+        "de",
+        "fr",
+        "it",
+        "vi",
+        "th",
+        "ur",
+    }
+)
 
 _ALIASES: dict[str, str] = {
     "pt-br": "pt",
@@ -24,106 +45,85 @@ _ALIASES: dict[str, str] = {
     "ko-kr": "ko",
     "bn-bd": "bn",
     "bn-in": "bn",
+    "hi-in": "hi",
+    "zh-cn": "zh",
+    "zh-tw": "zh",
+    "zh-hans": "zh",
+    "zh-hant": "zh",
+    "tr-tr": "tr",
+    "fr-fr": "fr",
+    "fr-ca": "fr",
+    "de-de": "de",
+    "it-it": "it",
+    "iw": "he",
+    "he-il": "he",
 }
 
-_COUNTRY_LANG: dict[str, str] = {
-    "BR": "pt",
-    "PT": "pt",
-    "ES": "es",
-    "MX": "es",
-    "AR": "es",
-    "CO": "es",
-    "CL": "es",
-    "PE": "es",
-    "VE": "es",
-    "US": "en",
-    "GB": "en",
-    "CA": "en",
-    "AU": "en",
-    "NZ": "en",
-    "IE": "en",
-    "JP": "ja",
-    "RU": "ru",
-    "BY": "ru",
-    "KZ": "ru",
-    "SA": "ar",
-    "AE": "ar",
-    "EG": "ar",
-    "IQ": "ar",
-    "ID": "id",
-    "KR": "ko",
-    "BD": "bn",
-}
+_INVALID_LANG = frozenset({"und", "zxx", "mul", "mis", "qaa", "qad", "root"})
 
-_RE_ARABIC = re.compile(r"[\u0600-\u06FF]")
+# Só quando o YouTube não envia idioma: escrita não latina no título
+_RE_DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+_RE_ARABIC = re.compile(r"[\u0600-\u06FF\u0750-\u077F]")
 _RE_CYRILLIC = re.compile(r"[\u0400-\u04FF]")
 _RE_HIRAGANA_KATAKANA = re.compile(r"[\u3040-\u30FF]")
 _RE_HANGUL = re.compile(r"[\uAC00-\uD7AF]")
 _RE_BENGALI = re.compile(r"[\u0980-\u09FF]")
-_RE_LATIN = re.compile(r"[A-Za-zÀ-ÿ]+", re.UNICODE)
-
-_PT_MARKERS = re.compile(
-    r"\b(não|nao|você|voce|ganhar|dinheiro|mais|esse|isso|também|tambem|porque|quando|muito|sobre|vocês|está|esta)\b",
-    re.I,
-)
-_ES_MARKERS = re.compile(
-    r"\b(qué|cómo|ganar|más|mas|está|esta|también|tambien|porque|muy|desde|todo|para|con|donde)\b",
-    re.I,
-)
-_EN_MARKERS = re.compile(
-    r"\b(the|and|you|this|what|how|with|your|from|that|have|about|why|when|best)\b",
-    re.I,
-)
-_ID_MARKERS = re.compile(
-    r"\b(yang|dan|untuk|dengan|ini|tidak|adalah|dari|akan|atau|pada)\b",
-    re.I,
-)
-_PT_CHARS = re.compile(r"[ãõç]", re.I)
-_ES_CHARS = re.compile(r"[ñ¿¡]", re.I)
+_RE_THAI = re.compile(r"[\u0E00-\u0E7F]")
+_RE_CJK = re.compile(r"[\u4E00-\u9FFF]")
 
 
 def normalize_content_language(raw: str | None) -> str | None:
-    """Normaliza BCP-47 / YouTube para código base (ex.: pt-BR → pt)."""
+    """BCP-47 / YouTube → ISO 639-1 (ex.: fr-FR → fr)."""
     if not raw or not str(raw).strip():
         return None
     s = str(raw).strip().lower().replace("_", "-")
     if s in _ALIASES:
         return _ALIASES[s]
-    if s in _SUPPORTED:
-        return s
     base = s.split("-")[0]
-    if base in _SUPPORTED:
+    if base in _ALIASES:
+        return _ALIASES[base]
+    if base in _INVALID_LANG:
+        return None
+    if len(base) == 2 and base.isalpha():
         return base
     return None
 
 
-def _title_lang_strong(title: str, lang: str) -> bool:
-    """Sinal forte o suficiente para sobrepor defaultAudioLanguage errado (ex.: BR → en)."""
-    t = str(title).strip()
-    if not t or not lang:
-        return False
-    if lang == "pt" and _PT_CHARS.search(t):
-        return True
-    if lang == "es" and _ES_CHARS.search(t):
-        return True
-    if lang == "pt":
-        return len(_PT_MARKERS.findall(t)) >= 2
-    if lang == "es":
-        return len(_ES_MARKERS.findall(t)) >= 2
-    if lang == "en":
-        return len(_EN_MARKERS.findall(t)) >= 2
-    if lang == "id":
-        return len(_ID_MARKERS.findall(t)) >= 2
-    # Escritas não latinas: deteção por regex já é forte
-    return lang in ("bn", "ar", "ru", "ja", "ko")
+def language_from_channel_snippet(snippet: dict[str, Any] | None) -> str | None:
+    """
+    Idioma principal do canal (channels.list → snippet.defaultLanguage).
+    É o metadado que o criador define na aba Sobre — não confundir com país (country).
+    """
+    if not snippet or not isinstance(snippet, dict):
+        return None
+    return normalize_content_language(snippet.get("defaultLanguage"))
 
 
-def detect_language_from_title(title: str | None) -> str | None:
-    """Heurística por escrita e palavras frequentes (sem dependência externa)."""
+def language_from_youtube_snippet(snippet: dict[str, Any] | None) -> str | None:
+    """
+    Idioma do vídeo (videos.list): faixa de áudio original → idioma do snippet → localizations.
+    Equivalente API a «Configurações → Faixa de áudio» + metadados do upload.
+    """
+    if not snippet or not isinstance(snippet, dict):
+        return None
+    for field in ("defaultAudioLanguage", "defaultLanguage"):
+        lang = normalize_content_language(snippet.get(field))
+        if lang:
+            return lang
+    locs = snippet.get("localizations")
+    if isinstance(locs, dict) and len(locs) == 1:
+        only_key = next(iter(locs.keys()))
+        return normalize_content_language(str(only_key))
+    return None
+
+
+def detect_script_language_from_title(title: str | None) -> str | None:
+    """Fallback mínimo: só alfabetos não latinos (nunca chuta pt/en/es/fr por palavras)."""
     if not title or not str(title).strip():
         return None
     t = str(title).strip()
-
+    if _RE_DEVANAGARI.search(t):
+        return "hi"
     if _RE_BENGALI.search(t):
         return "bn"
     if _RE_ARABIC.search(t):
@@ -134,18 +134,10 @@ def detect_language_from_title(title: str | None) -> str | None:
         return "ja"
     if _RE_HANGUL.search(t):
         return "ko"
-
-    if not _RE_LATIN.search(t):
-        return None
-
-    pt = len(_PT_MARKERS.findall(t)) + (2 if _PT_CHARS.search(t) else 0)
-    es = len(_ES_MARKERS.findall(t)) + (2 if _ES_CHARS.search(t) else 0)
-    en = len(_EN_MARKERS.findall(t))
-    id_score = len(_ID_MARKERS.findall(t))
-    scores = {"pt": pt, "es": es, "en": en, "id": id_score}
-    best = max(scores, key=scores.get)
-    if scores[best] >= 1:
-        return best
+    if _RE_CJK.search(t):
+        return "zh"
+    if _RE_THAI.search(t):
+        return "th"
     return None
 
 
@@ -154,27 +146,33 @@ def resolve_content_language(
     api_language: str | None = None,
     title: str | None = None,
     country: str | None = None,
+    snippet: dict[str, Any] | None = None,
+    channel_default_language: str | None = None,
+    channel_snippet: dict[str, Any] | None = None,
 ) -> str | None:
     """
-    Idioma do conteúdo: título com sinal forte → API → título fraco → país do canal.
+    Idioma do conteúdo (metadados oficiais, sem país→idioma nem palavras-chave):
+    1) Vídeo: defaultAudioLanguage → defaultLanguage → localizations
+    2) Canal: defaultLanguage (aba Sobre)
+    3) Escrita não latina no título (só se 1–2 vazios)
 
-    Canais BR costumam ter defaultAudioLanguage=en no YouTube mesmo com conteúdo em PT;
-    títulos com acentuação ou marcadores PT devem prevalecer sobre a API.
+    País (country) é localização geográfica, não idioma.
     """
-    api_norm = normalize_content_language(api_language)
-    title_lang = detect_language_from_title(title)
-    if title_lang and _title_lang_strong(title or "", title_lang):
-        if api_norm is None or title_lang != api_norm:
-            return title_lang
-    if api_norm:
-        return api_norm
-    if title_lang:
-        return title_lang
-    cc = (country or "").strip().upper()
-    hint = _COUNTRY_LANG.get(cc)
-    if hint:
-        return hint
-    return None
+    del country
+    lang = language_from_youtube_snippet(snippet) if snippet else None
+    if not lang:
+        lang = normalize_content_language(api_language)
+    if not lang:
+        lang = language_from_channel_snippet(channel_snippet)
+    if not lang:
+        lang = normalize_content_language(channel_default_language)
+    if lang:
+        return lang
+    return detect_script_language_from_title(title)
+
+
+def detect_language_from_title(title: str | None) -> str | None:
+    return detect_script_language_from_title(title)
 
 
 def prefer_localized_video_title(
@@ -183,10 +181,7 @@ def prefer_localized_video_title(
     *,
     country: str | None = None,
 ) -> str | None:
-    """
-    Mantém título do scraper (UI do YouTube no locale do utilizador) quando a API
-    devolve variante em inglês e o título raspado é claramente PT.
-    """
+    """Mantém título do scraper em PT quando a API devolve título em inglês (locale BR)."""
     st = (scraper_title or "").strip()
     at = (api_title or "").strip()
     if not at:
@@ -196,20 +191,12 @@ def prefer_localized_video_title(
     cc = (country or "").strip().upper()
     if cc not in ("BR", "PT"):
         return at
-    st_pt_hits = len(_PT_MARKERS.findall(st)) + (2 if _PT_CHARS.search(st) else 0)
-    at_pt_hits = len(_PT_MARKERS.findall(at)) + (2 if _PT_CHARS.search(at) else 0)
-    at_en_hits = len(_EN_MARKERS.findall(at))
-    if st_pt_hits >= 2 and (at_en_hits >= 1 or at_pt_hits < st_pt_hits):
-        return st
-    st_lang = detect_language_from_title(st)
-    at_lang = detect_language_from_title(at)
-    if st_lang == "pt" and at_lang != "pt":
+    if any(c in st for c in "ãõ") and "ã" not in at and "õ" not in at:
         return st
     return at
 
 
 def normalized_filter_codes(codes: list[str] | None) -> list[str]:
-    """Lista única de códigos base pedidos pelo utilizador."""
     out: list[str] = []
     for c in codes or []:
         n = normalize_content_language(c)
@@ -219,15 +206,10 @@ def normalized_filter_codes(codes: list[str] | None) -> list[str]:
 
 
 def sqlalchemy_content_language_filter(model: Any, codes: list[str] | None) -> Any | None:
-    """Cláusula SQL: vídeo com content_language compatível com algum código pedido."""
     from sqlalchemy import and_, or_
 
     norms = normalized_filter_codes(codes)
     if not norms:
         return None
     col = model.content_language
-    parts: list[Any] = []
-    for n in norms:
-        parts.append(col == n)
-        parts.append(col.like(f"{n}-%"))
-    return and_(col.isnot(None), or_(*parts))
+    return and_(col.isnot(None), or_(*[col == n for n in norms]))

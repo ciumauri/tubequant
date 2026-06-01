@@ -1,7 +1,9 @@
-"""Testes de normalização e deteção de idioma no índice discovery."""
+"""Idioma do vídeo = metadados YouTube (sem heurística latim / país)."""
 
 from app.utils.discovery_content_language import (
-    detect_language_from_title,
+    detect_script_language_from_title,
+    language_from_channel_snippet,
+    language_from_youtube_snippet,
     normalize_content_language,
     prefer_localized_video_title,
     resolve_content_language,
@@ -10,63 +12,70 @@ from app.utils.discovery_content_language import (
 
 def test_normalize_youtube_codes():
     assert normalize_content_language("pt-BR") == "pt"
-    assert normalize_content_language("en-US") == "en"
-    assert normalize_content_language("es-419") == "es"
-    assert normalize_content_language("ja") == "ja"
-    assert normalize_content_language("") is None
+    assert normalize_content_language("fr-FR") == "fr"
+    assert normalize_content_language("fr") == "fr"
+    assert normalize_content_language("und") is None
 
 
-def test_detect_from_script():
-    assert detect_language_from_title("Как заработать на YouTube") == "ru"
-    assert detect_language_from_title("日本語のタイトルです") == "ja"
-    assert detect_language_from_title("한국어 제목") == "ko"
-    assert detect_language_from_title("বাংলা ভিডিও") == "bn"
+def test_language_from_channel_snippet():
+    assert language_from_channel_snippet({"defaultLanguage": "fr"}) == "fr"
 
 
-def test_detect_latin_pt_es_en():
-    assert detect_language_from_title("Como ganhar dinheiro no YouTube sem aparecer") == "pt"
-    assert detect_language_from_title("Cómo ganar dinero en YouTube sin mostrar la cara") == "es"
-    assert detect_language_from_title("How to make money on YouTube without showing your face") == "en"
-
-
-def test_resolve_title_strong_over_api_en_on_br():
+def test_resolve_falls_back_to_channel_language():
     assert (
         resolve_content_language(
-            api_language="en",
-            title="Como ganhar dinheiro no YouTube",
-            country="BR",
+            api_language=None,
+            title="Some generic title",
+            channel_default_language="fr",
         )
-        == "pt"
-    )
-    assert (
-        resolve_content_language(
-            api_language="en",
-            title="Trump não aposta em quem está em risco | Trevisan",
-            country="BR",
-        )
-        == "pt"
+        == "fr"
     )
 
 
-def test_resolve_api_en_when_title_clearly_english():
+def test_language_from_youtube_snippet_french():
+    sn = {
+        "defaultAudioLanguage": "fr",
+        "defaultLanguage": "en",
+    }
+    assert language_from_youtube_snippet(sn) == "fr"
+
+
+def test_language_from_snippet_prefers_audio():
+    sn = {"defaultAudioLanguage": "hi", "defaultLanguage": "en"}
+    assert language_from_youtube_snippet(sn) == "hi"
+
+
+def test_resolve_uses_api_not_country():
     assert (
         resolve_content_language(
-            api_language="en",
+            api_language="fr",
+            title="Chansons à gestes pour bébé - Comptines",
+            country="BR",
+        )
+        == "fr"
+    )
+    assert resolve_content_language(api_language=None, title="XYZ", country="BR") is None
+
+
+def test_no_latin_guess_for_english_title():
+    assert (
+        resolve_content_language(
+            api_language=None,
             title="How to make money on YouTube without showing your face",
-            country="BR",
         )
-        == "en"
+        is None
+    )
+
+
+def test_script_fallback_hindi():
+    assert detect_script_language_from_title("क्या मुझे प्यार") == "hi"
+    assert (
+        resolve_content_language(api_language=None, title="क्या मुझे प्यार")
+        == "hi"
     )
 
 
 def test_prefer_scraper_pt_title_over_api_en():
-    pt_title = "Trump não aposta em quem está em risco | Trevisan"
-    en_title = "Trump's warm reception of Flávio Bolsonaro could hinder trade"
-    assert (
-        prefer_localized_video_title(pt_title, en_title, country="BR")
-        == pt_title
-    )
-
-
-def test_resolve_country_hint():
-    assert resolve_content_language(api_language=None, title="XYZ 123", country="BR") == "pt"
+    pt_title = "Trump não aposta em quem está em risco"
+    en_title = "Trump's warm reception"
+    assert prefer_localized_video_title(pt_title, en_title, country="BR") == pt_title

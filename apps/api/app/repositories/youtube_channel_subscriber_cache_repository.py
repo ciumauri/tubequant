@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models.youtube_channel_subscriber_cache import YoutubeChannelSubscriberCache
 from app.utils.channel_avg_views import channel_avg_views_from_statistics
+from app.utils.discovery_content_language import normalize_content_language
 
 
 class YoutubeChannelSubscriberCacheRepository:
@@ -114,6 +115,7 @@ class YoutubeChannelSubscriberCacheRepository:
             subs = row.get("subscriber_count")
             total_v = row.get("channel_total_views")
             vid_n = row.get("channel_video_count")
+            ch_lang = normalize_content_language(row.get("default_language"))
             avg = channel_avg_views_from_statistics(total_v, vid_n)
             existing = (
                 self._db.query(YoutubeChannelSubscriberCache)
@@ -128,6 +130,7 @@ class YoutubeChannelSubscriberCacheRepository:
                         channel_total_views=total_v,
                         channel_video_count=vid_n,
                         channel_avg_views=avg,
+                        channel_default_language=ch_lang,
                         updated_at=now,
                     )
                 )
@@ -140,6 +143,8 @@ class YoutubeChannelSubscriberCacheRepository:
                     existing.channel_video_count = vid_n
                 if avg is not None:
                     existing.channel_avg_views = avg
+                if ch_lang is not None:
+                    existing.channel_default_language = ch_lang
                 existing.updated_at = now
         if commit:
             self._db.commit()
