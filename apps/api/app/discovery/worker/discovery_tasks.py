@@ -152,11 +152,11 @@ def classify_discovery_faceless_task() -> dict[str, Any]:
         )
         result = DiscoveryFacelessClassificationService(db).run_batch(
             heuristic_limit=int(settings.discovery_faceless_heuristic_batch_per_run or 500),
-            picoclaw_limit=int(settings.discovery_faceless_picoclaw_batch_per_run or 15),
+            llm_limit=int(settings.discovery_faceless_llm_batch_per_run or 50),
         )
         msg = (
             f"Faceless: heurística {result.get('heuristic_videos_updated', 0)} vídeos; "
-            f"PicoClaw {result.get('picoclaw_classified', 0)} canais; "
+            f"LLM {result.get('llm_classified', 0)} canais; "
             f"pendentes {result.get('unclassified_channels_remaining', 0)} canais"
         )
         append_discovery_job_log(db, job_name=job_name, level="INFO", message=msg, payload=result)

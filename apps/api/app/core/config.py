@@ -68,11 +68,15 @@ class Settings(BaseSettings):
     discovery_cache_seed_queries_extra: str = ""
     discovery_cache_seed_regions: str = ""
 
-    # Classificação faceless no índice (heurística na ingestão + PicoClaw em job)
-    discovery_faceless_picoclaw_enabled: bool = True
-    discovery_faceless_picoclaw_batch_per_run: int = 15
+    # Classificação faceless no índice (heurística na ingestão + YouTube API + LLM interno)
+    discovery_faceless_llm_enabled: bool = True
+    discovery_faceless_llm_batch_per_run: int = 50
     discovery_faceless_heuristic_batch_per_run: int = 500
-    discovery_faceless_picoclaw_timeout_sec: int = 120
+    # UUID opcional: fila BYOK desse utilizador no job Celery (senão primeira config ativa)
+    discovery_faceless_llm_user_id: str = ""
+    # Legado — mantido False; PicoClaw não é usado no discovery
+    discovery_faceless_picoclaw_enabled: bool = False
+    discovery_faceless_picoclaw_batch_per_run: int = 0
 
     # Google OAuth 2.0 (login com Google)
     google_oauth_client_id: str = ""

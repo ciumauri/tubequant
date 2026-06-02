@@ -123,7 +123,7 @@ def get_discovery_top_outliers(
     ),
     faceless_only: bool = Query(
         False,
-        description="Só vídeos faceless estimados (título/canal; exclui vlog/podcast).",
+        description="Só vídeos com is_faceless=true no índice (classificação na ingestão/job).",
     ),
     revenue_from: Optional[float] = Query(None, ge=0),
     revenue_to: Optional[float] = Query(None, ge=0),

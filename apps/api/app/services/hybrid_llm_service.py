@@ -105,6 +105,7 @@ GROQ_PREFERRED_REQUEST_TYPES: frozenset[str] = frozenset(
         "ctr_advisor",
         "channel_model_titles",
         "channel_model_strategy",
+        "discovery_faceless_classification",
         "seo_extraction",
         "light_completion",
     }
