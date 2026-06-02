@@ -374,6 +374,8 @@ export interface DiscoveryFeedItem {
   channel_baseline?: DiscoveryFeedChannelBaseline | null;
   /** ISO 639-1 (pt, en, es, …) para badge no card */
   content_language?: string | null;
+  /** Classificação persistida na ingestão; null = pendente */
+  is_faceless?: boolean | null;
 }
 
 export interface DiscoveryFeedResponse {
@@ -386,6 +388,7 @@ export interface DiscoveryFeedResponse {
     limit: number;
     has_more: boolean;
     published_at_missing_in_index?: number | null;
+    faceless_unclassified_in_index?: number | null;
   };
 }
 

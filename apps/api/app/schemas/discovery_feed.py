@@ -50,6 +50,10 @@ class DiscoveryFeedItem(BaseModel):
         None,
         description="Idioma do conteúdo (ISO 639-1 normalizado: pt, en, es, …).",
     )
+    is_faceless: bool | None = Field(
+        None,
+        description="Classificação persistida na ingestão (NULL = pendente).",
+    )
 
 
 class DiscoveryFeedMeta(BaseModel):
@@ -62,6 +66,10 @@ class DiscoveryFeedMeta(BaseModel):
     published_at_missing_in_index: int | None = Field(
         None,
         description="Com filtro de período: vídeos no índice sem published_at (excluídos do filtro).",
+    )
+    faceless_unclassified_in_index: int | None = Field(
+        None,
+        description="Com faceless_only: vídeos no índice ainda sem classificação (is_faceless NULL).",
     )
 
 

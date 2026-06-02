@@ -119,9 +119,12 @@ def get_discovery_top_outliers(
     ),
     monetization: Optional[bool] = Query(
         None,
-        description="Se true, só vídeos com sinais heurísticos de monetização.",
+        description="Se true, só vídeos com sinais heurísticos de monetização (views, duração).",
     ),
-    faceless_only: bool = Query(False, description="Só vídeos potencialmente faceless (heurística de título/canal)."),
+    faceless_only: bool = Query(
+        False,
+        description="Só vídeos faceless estimados (título/canal; exclui vlog/podcast).",
+    ),
     revenue_from: Optional[float] = Query(None, ge=0),
     revenue_to: Optional[float] = Query(None, ge=0),
     rpm_from: Optional[float] = Query(None, ge=0),

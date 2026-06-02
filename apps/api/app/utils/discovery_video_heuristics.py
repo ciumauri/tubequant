@@ -9,33 +9,55 @@ from typing import Any
 _DEFAULT_RPM_USD = 3.5
 
 _FACELESS_TITLE_PATTERNS = re.compile(
-    r"(faceless|sem rosto|voice[\s-]?over|narrat|stock footage|"
-    r"text[\s-]?to[\s-]?speech|tts\b|ai voice|animação|animation channel|"
-    r"storytime animation|facts channel|documentary style)",
+    r"(faceless|sem rosto|voice[\s-]?over|narrat|narração|narrador|stock footage|"
+    r"text[\s-]?to[\s-]?speech|tts\b|ai voice|animação|animacao|animation channel|"
+    r"storytime animation|facts channel|documentary style|documentário|documentario|"
+    r"curiosidades|mistério|misterio|explicado|fatos\b|historia\b|história\b|"
+    r"infográfico|infografico|compilação|compilacao|b-roll|b roll)",
     re.IGNORECASE,
 )
 
 _FACELESS_CHANNEL_PATTERNS = re.compile(
     r"(facts|stories|explained|mystery|history|finance|money|wealth|"
-    r"productivity|motivation|stoic|philosophy|documentary)",
+    r"productivity|motivation|stoic|philosophy|documentary|curiosidades|"
+    r"histórias|historias|mistério|misterio|finanças|financas|educação|educacao|"
+    r"narração|narracao|documentário|documentario|fatos|explicado|"
+    r"bright side|kurzgesagt|infographics|the infographics)",
     re.IGNORECASE,
 )
 
 _NOT_FACELESS_PATTERNS = re.compile(
-    r"\b(vlog|podcast|interview|react|reaction|live stream|grwm|makeup tutorial)\b",
+    r"\b(vlog|podcast|interview|react|reaction|live stream|grwm|makeup tutorial|"
+    r"entrevista|daily vlog|rotina|makeup|unboxing pessoal|minha vida|meu dia)\b",
     re.IGNORECASE,
 )
 
 
 def title_channel_looks_faceless(title: str | None, channel_title: str | None) -> bool:
+    """True se título/canal indicam formato faceless e não há sinais de vlog/podcast."""
+    verdict = classify_faceless_heuristic(title, channel_title)
+    return verdict is True
+
+
+def classify_faceless_heuristic(title: str | None, channel_title: str | None) -> bool | None:
+    """
+    Classificação síncrona na ingestão.
+
+    - True / False: sinais fortes no título ou canal.
+    - None: ambíguo — deixar NULL no índice para o job PicoClaw.
+    """
     t = (title or "").strip()
     c = (channel_title or "").strip()
-    combined = f"{t} {c}"
+    combined = f"{t} {c}".strip()
     if not combined:
-        return False
+        return None
     if _NOT_FACELESS_PATTERNS.search(combined):
         return False
-    return bool(_FACELESS_TITLE_PATTERNS.search(combined) or _FACELESS_CHANNEL_PATTERNS.search(c))
+    if _FACELESS_TITLE_PATTERNS.search(combined):
+        return True
+    if c and _FACELESS_CHANNEL_PATTERNS.search(c):
+        return True
+    return None
 
 
 def has_monetization_traces(
@@ -45,7 +67,7 @@ def has_monetization_traces(
     category_id: str | None,
     video_format: str | None = None,
 ) -> bool:
-    """Sinais fracos de monetização (não garante YPP)."""
+    """Sinais públicos de monetização provável (não garante YPP)."""
     if view_count is None or view_count < 10_000:
         return False
     cat = (category_id or "").strip()
@@ -60,6 +82,25 @@ def has_monetization_traces(
     if view_count >= 500_000:
         return True
     return False
+
+
+def passes_faceless_filter(title: str | None, channel_title: str | None) -> bool:
+    return title_channel_looks_faceless(title, channel_title)
+
+
+def passes_monetization_filter(
+    *,
+    view_count: int | None,
+    duration_seconds: int | None,
+    category_id: str | None,
+    video_format: str | None = None,
+) -> bool:
+    return has_monetization_traces(
+        view_count=view_count,
+        duration_seconds=duration_seconds,
+        category_id=category_id,
+        video_format=video_format,
+    )
 
 
 def estimate_revenue_usd(view_count: int | None, *, rpm_usd: float = _DEFAULT_RPM_USD) -> float | None:
@@ -77,7 +118,6 @@ def estimate_rpm_usd(
     if view_count is None or view_count <= 0:
         return None
     dur_min = (float(duration_seconds) / 60.0) if duration_seconds and duration_seconds > 0 else 8.0
-    # Vídeos mais longos tendem a RPM ligeiramente maior na heurística.
     boost = min(2.0, 1.0 + dur_min / 60.0)
     return float(base_rpm) * boost
 
@@ -114,7 +154,7 @@ def passes_rpm_filter(
 
 
 def sqlalchemy_monetization_traces(model: Any) -> Any:
-    """Expressão SQLAlchemy para sinais de monetização no índice."""
+    """Expressão SQLAlchemy alinhada a ``has_monetization_traces``."""
     from sqlalchemy import and_, or_
 
     return and_(
@@ -126,29 +166,6 @@ def sqlalchemy_monetization_traces(model: Any) -> Any:
             and_(model.video_format == "long", model.view_count >= 100_000),
             model.view_count >= 500_000,
         ),
-    )
-
-
-def sqlalchemy_faceless_heuristic(model: Any) -> Any:
-    """Expressão SQLAlchemy aproximada para conteúdo faceless."""
-    from sqlalchemy import func, or_
-
-    title = func.coalesce(model.title, "")
-    channel = func.coalesce(model.channel_title, "")
-    combined = title + " " + channel
-    return or_(
-        combined.ilike("%faceless%"),
-        combined.ilike("%voice over%"),
-        combined.ilike("%voice-over%"),
-        combined.ilike("%text to speech%"),
-        combined.ilike("%text-to-speech%"),
-        combined.ilike("%ai voice%"),
-        combined.ilike("%stock footage%"),
-        channel.ilike("%facts%"),
-        channel.ilike("%explained%"),
-        channel.ilike("%documentary%"),
-        channel.ilike("%finance%"),
-        channel.ilike("%money%"),
     )
 
 

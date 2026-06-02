@@ -59,6 +59,10 @@ celery_app.conf.beat_schedule = {
         "task": "tubequant.discovery.backfill_discovery_published_at",
         "schedule": crontab(minute=27, hour="*/6"),
     },
+    "discovery-classify-faceless-6h": {
+        "task": "tubequant.discovery.classify_discovery_faceless",
+        "schedule": crontab(minute=57, hour="*/6"),
+    },
 }
 
 
@@ -120,6 +124,51 @@ def backfill_discovery_published_at_task() -> dict[str, Any]:
                 job_name=job_name,
                 level="ERROR",
                 message="Backfill published_at: exceção",
+                payload={"error": str(exc)[:500]},
+            )
+        except Exception:
+            pass
+        return {"ok": False, "error": str(exc)}
+    finally:
+        db.close()
+
+
+@celery_app.task(name="tubequant.discovery.classify_discovery_faceless")
+def classify_discovery_faceless_task() -> dict[str, Any]:
+    from app.services.discovery_faceless_classification_service import (
+        DiscoveryFacelessClassificationService,
+    )
+    from app.services.discovery_job_log_service import append_discovery_job_log
+
+    job_name = "classify_discovery_faceless"
+    db = SessionLocal()
+    try:
+        append_discovery_job_log(
+            db,
+            job_name=job_name,
+            level="INFO",
+            message="Classificação faceless: início",
+            payload=None,
+        )
+        result = DiscoveryFacelessClassificationService(db).run_batch(
+            heuristic_limit=int(settings.discovery_faceless_heuristic_batch_per_run or 500),
+            picoclaw_limit=int(settings.discovery_faceless_picoclaw_batch_per_run or 15),
+        )
+        msg = (
+            f"Faceless: heurística {result.get('heuristic_videos_updated', 0)} vídeos; "
+            f"PicoClaw {result.get('picoclaw_classified', 0)} canais; "
+            f"pendentes {result.get('unclassified_channels_remaining', 0)} canais"
+        )
+        append_discovery_job_log(db, job_name=job_name, level="INFO", message=msg, payload=result)
+        return result
+    except Exception as exc:
+        logger.exception("classify_discovery_faceless_task")
+        try:
+            append_discovery_job_log(
+                db,
+                job_name=job_name,
+                level="ERROR",
+                message="Classificação faceless: exceção",
                 payload={"error": str(exc)[:500]},
             )
         except Exception:

@@ -987,16 +987,17 @@
       "filterLangAll": "All languages",
       "filterLangAllHint": "No selection = show all. You can select multiple languages.",
       "filterSectionMonetization": "Monetization",
-      "filterMonetization": "Monetization",
-      "filterMonetizationHint": "Only videos with signs of monetization (heuristic; limits results).",
+      "filterMonetization": "Monetization (estimated)",
+      "filterMonetizationHint": "Estimated confidence ≥ 40% (views, duration, category). Does not mean YouTube Partner Program approval.",
       "filterRevenue": "Revenue (USD est.)",
       "filterMinRevenue": "Min. revenue",
       "filterMaxRevenue": "Max. revenue",
       "filterRpm": "RPM (USD est.)",
       "filterMinRpm": "Min. RPM",
       "filterMaxRpm": "Max. RPM",
-      "filterFaceless": "Faceless",
-      "filterFacelessHint": "Only potentially faceless videos (title/channel heuristic).",
+      "filterFaceless": "Faceless (estimated)",
+      "filterFacelessHint": "Estimated probability ≥ 35% (title, channel, format). Vlog/podcast signals lower the score instead of hard-excluding.",
+      "estimatesDisclaimer": "Faceless and monetization are behavioral estimates — not from private YouTube API data.",
       "filterType": "Type",
       "filterAuthenticity": "Content authenticity",
       "filterAuthAll": "All",
@@ -2726,5 +2727,12 @@
     "yoga": "Yoga",
     "youtube_growth": "YouTube Growth",
     "youtuber_drama": "YouTuber Drama"
+  },
+  "discovery": {
+    "monetization": {
+      "likely": "Likely monetized (estimated)",
+      "qualified": "Qualified for review (estimated)",
+      "low_signal": "Weak signal (estimated)"
+    }
   }
 }

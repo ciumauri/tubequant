@@ -68,6 +68,12 @@ class Settings(BaseSettings):
     discovery_cache_seed_queries_extra: str = ""
     discovery_cache_seed_regions: str = ""
 
+    # Classificação faceless no índice (heurística na ingestão + PicoClaw em job)
+    discovery_faceless_picoclaw_enabled: bool = True
+    discovery_faceless_picoclaw_batch_per_run: int = 15
+    discovery_faceless_heuristic_batch_per_run: int = 500
+    discovery_faceless_picoclaw_timeout_sec: int = 120
+
     # Google OAuth 2.0 (login com Google)
     google_oauth_client_id: str = ""
     google_oauth_client_secret: str = ""

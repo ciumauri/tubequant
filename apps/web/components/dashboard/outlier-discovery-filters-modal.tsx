@@ -467,13 +467,21 @@ export function OutlierDiscoveryFiltersModal({
 
                 <div className="flex items-start justify-between gap-3 rounded-lg border border-border p-3">
                   <div>
-                    <p className="text-sm font-medium text-foreground">
-                      {t('pages.channelDiscovery.filterMonetization', 'Monetização')}
+                    <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                      {t('pages.channelDiscovery.filterMonetization', 'Monetização (estimada)')}
+                      <Info
+                        className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                        aria-hidden
+                        title={t(
+                          'pages.channelDiscovery.filterMonetizationHint',
+                          'Confiança estimada ≥ 40%. Não indica aprovação no YouTube Partner Program.',
+                        )}
+                      />
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {t(
                         'pages.channelDiscovery.filterMonetizationHint',
-                        'Só vídeos com sinais de monetização (heurística; reduz resultados).',
+                        'Confiança estimada ≥ 40%. Não indica aprovação no YouTube Partner Program.',
                       )}
                     </p>
                   </div>
@@ -581,13 +589,21 @@ export function OutlierDiscoveryFiltersModal({
                 <div className="space-y-4">
                   <div className="flex items-start justify-between gap-3 rounded-lg border border-border p-3">
                     <div>
-                      <p className="text-sm font-medium text-foreground">
-                        {t('pages.channelDiscovery.filterFaceless', 'Faceless')}
+                      <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                        {t('pages.channelDiscovery.filterFaceless', 'Faceless (estimado)')}
+                        <Info
+                          className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                          aria-hidden
+                          title={t(
+                            'pages.channelDiscovery.filterFacelessHint',
+                            'Probabilidade estimada ≥ 35%. Sinais de vlog/podcast reduzem o score.',
+                          )}
+                        />
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {t(
                           'pages.channelDiscovery.filterFacelessHint',
-                          'Só vídeos potencialmente faceless (heurística de título/canal).',
+                          'Probabilidade estimada ≥ 35%. Sinais de vlog/podcast reduzem o score.',
                         )}
                       </p>
                     </div>

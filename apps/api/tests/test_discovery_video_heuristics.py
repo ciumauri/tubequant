@@ -2,7 +2,9 @@
 
 from app.utils.discovery_video_heuristics import (
     candidate_passes_post_filters,
+    classify_faceless_heuristic,
     has_monetization_traces,
+    passes_faceless_filter,
     title_channel_looks_faceless,
 )
 
@@ -10,6 +12,16 @@ from app.utils.discovery_video_heuristics import (
 def test_faceless_title():
     assert title_channel_looks_faceless("Top 10 facts about space", "Space Facts Channel")
     assert not title_channel_looks_faceless("My daily vlog in NYC", "Jane Doe Vlogs")
+
+
+def test_faceless_finance_explained():
+    assert title_channel_looks_faceless("How money works", "Finance Explained")
+    assert passes_faceless_filter("How money works", "Finance Explained")
+
+
+def test_classify_faceless_heuristic_ambiguous():
+    assert classify_faceless_heuristic("Random video", "BrandXYZ") is None
+    assert classify_faceless_heuristic("Daily vlog", "Jane Vlogs") is False
 
 
 def test_monetization_traces():

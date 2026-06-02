@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 from app.models.youtube_video_discovery_cache import YoutubeVideoDiscoveryCache
 from app.utils.discovery_video_heuristics import (
     _DEFAULT_RPM_USD,
-    sqlalchemy_faceless_heuristic,
     sqlalchemy_monetization_traces,
 )
 from app.models.youtube_video_discovery_excluded import YoutubeVideoDiscoveryExcluded
@@ -275,7 +274,7 @@ class YoutubeVideoDiscoveryCacheRepository:
         if monetization_only:
             q = q.filter(sqlalchemy_monetization_traces(YoutubeVideoDiscoveryCache))
         if faceless_only:
-            q = q.filter(sqlalchemy_faceless_heuristic(YoutubeVideoDiscoveryCache))
+            q = q.filter(YoutubeVideoDiscoveryCache.is_faceless.is_(True))
         tbl = YoutubeVideoDiscoveryCache
         if revenue_from is not None and revenue_from > 0:
             min_views = int(revenue_from * 1000.0 / _DEFAULT_RPM_USD)
@@ -343,6 +342,104 @@ class YoutubeVideoDiscoveryCacheRepository:
         )
         has_more = len(batch) > cap
         return batch[:cap], has_more
+
+    def set_channel_faceless(self, channel_id: str, is_faceless: bool) -> int:
+        """Propaga classificação a todos os vídeos do canal no índice."""
+        cid = (channel_id or "").strip()
+        if not cid:
+            return 0
+        n = (
+            self._db.query(YoutubeVideoDiscoveryCache)
+            .filter(YoutubeVideoDiscoveryCache.channel_id == cid)
+            .update(
+                {YoutubeVideoDiscoveryCache.is_faceless: bool(is_faceless)},
+                synchronize_session=False,
+            )
+        )
+        return int(n or 0)
+
+    def channel_has_faceless_set(self, channel_id: str) -> bool:
+        """True se algum vídeo do canal já tem is_faceless não-NULL."""
+        cid = (channel_id or "").strip()
+        if not cid:
+            return False
+        row = (
+            self._db.query(YoutubeVideoDiscoveryCache.video_id)
+            .filter(
+                YoutubeVideoDiscoveryCache.channel_id == cid,
+                YoutubeVideoDiscoveryCache.is_faceless.isnot(None),
+            )
+            .limit(1)
+            .first()
+        )
+        return row is not None
+
+    def list_channel_sample_rows(
+        self, channel_id: str, *, limit: int = 8
+    ) -> list[YoutubeVideoDiscoveryCache]:
+        cid = (channel_id or "").strip()
+        if not cid:
+            return []
+        cap = max(1, min(int(limit), 20))
+        return (
+            self._db.query(YoutubeVideoDiscoveryCache)
+            .filter(YoutubeVideoDiscoveryCache.channel_id == cid)
+            .order_by(
+                YoutubeVideoDiscoveryCache.view_count.desc().nulls_last(),
+                YoutubeVideoDiscoveryCache.updated_at.desc(),
+            )
+            .limit(cap)
+            .all()
+        )
+
+    def list_channel_ids_pending_faceless(
+        self,
+        *,
+        limit: int = 100,
+        prioritize_outliers: bool = False,
+    ) -> list[str]:
+        """Canais distintos com pelo menos um vídeo ``is_faceless IS NULL``."""
+        cap = max(0, min(int(limit), 2000))
+        if cap == 0:
+            return []
+        tbl = YoutubeVideoDiscoveryCache
+        q = self._db.query(tbl.channel_id).filter(
+            tbl.channel_id.isnot(None),
+            tbl.channel_id != "",
+            tbl.is_faceless.is_(None),
+        )
+        if prioritize_outliers:
+            q = q.group_by(tbl.channel_id).order_by(
+                func.max(tbl.outlier_z_score).desc().nulls_last(),
+                func.max(tbl.performance_vs_channel).desc().nulls_last(),
+            )
+        else:
+            q = q.group_by(tbl.channel_id).order_by(func.max(tbl.updated_at).desc())
+        rows = q.limit(cap).all()
+        return [str(r[0]).strip() for r in rows if r and r[0]]
+
+    def count_unclassified_faceless(self) -> int:
+        tbl = YoutubeVideoDiscoveryCache
+        return int(
+            self._db.query(func.count(func.distinct(tbl.channel_id)))
+            .filter(
+                tbl.channel_id.isnot(None),
+                tbl.channel_id != "",
+                tbl.is_faceless.is_(None),
+            )
+            .scalar()
+            or 0
+        )
+
+    def count_faceless_unclassified_videos(self) -> int:
+        tbl = YoutubeVideoDiscoveryCache
+        return int(
+            self._db.query(func.count())
+            .select_from(tbl)
+            .filter(tbl.is_faceless.is_(None))
+            .scalar()
+            or 0
+        )
 
     def count_missing_published_at(self) -> int:
         tbl = YoutubeVideoDiscoveryCache

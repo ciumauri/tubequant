@@ -13,11 +13,13 @@ from app.schemas.discovery_feed import (
     DiscoveryFeedResponse,
     DiscoveryFeedVideoStats,
 )
+from app.utils.discovery_video_heuristics import passes_monetization_filter
 
 FEED_DEFAULT_MIN_Z_SCORE = 1.0
 FEED_DEFAULT_MIN_PERFORMANCE_VS_CHANNEL = 1.0
 MAX_VIDEOS_PER_CHANNEL_IN_FEED = 3
 _FEED_FETCH_OVERSCAN = 4
+_HEURISTIC_FILTER_OVERSCAN = 8
 
 
 def _dedupe_feed_rows_by_channel(
@@ -40,6 +42,31 @@ def _dedupe_feed_rows_by_channel(
             break
     has_more = skipped_after_full or len(rows) > len(picked)
     return picked, has_more
+
+
+def _row_video_format(row: YoutubeVideoDiscoveryCache) -> str:
+    vf = (getattr(row, "video_format", None) or "").strip().lower()
+    if vf in ("short", "long"):
+        return vf
+    return "short" if bool(row.is_short) else "long"
+
+
+def _row_passes_heuristic_filters(
+    row: YoutubeVideoDiscoveryCache,
+    *,
+    monetization_only: bool,
+) -> bool:
+    vf = _row_video_format(row)
+    if monetization_only and not passes_monetization_filter(
+        view_count=int(row.view_count) if row.view_count is not None else None,
+        duration_seconds=int(row.duration_seconds)
+        if getattr(row, "duration_seconds", None) is not None
+        else None,
+        category_id=row.category_id,
+        video_format=vf,
+    ):
+        return False
+    return True
 
 
 class GetDiscoveryFeedUseCase:
@@ -89,8 +116,14 @@ class GetDiscoveryFeedUseCase:
         missing_pub = (
             repo.count_missing_published_at() if period_days is not None else None
         )
+        faceless_pending = (
+            repo.count_faceless_unclassified_videos() if faceless_only else None
+        )
 
-        fetch_cap = min(max(limit * _FEED_FETCH_OVERSCAN, limit + 1), 100)
+        heuristic_filters = monetization_only
+        overscan = _HEURISTIC_FILTER_OVERSCAN if heuristic_filters else _FEED_FETCH_OVERSCAN
+        fetch_cap = min(max(limit * overscan, limit + 1), 200 if heuristic_filters else 100)
+
         rows, repo_has_more = repo.list_discovery_feed(
             min_z_score=z_min,
             published_within_days=period_days,
@@ -124,6 +157,13 @@ class GetDiscoveryFeedUseCase:
             content_languages=content_languages,
         )
 
+        if heuristic_filters:
+            rows = [
+                r
+                for r in rows
+                if _row_passes_heuristic_filters(r, monetization_only=monetization_only)
+            ]
+
         rows, dedupe_has_more = _dedupe_feed_rows_by_channel(rows, limit=limit)
         has_more = repo_has_more or dedupe_has_more
 
@@ -147,9 +187,7 @@ class GetDiscoveryFeedUseCase:
                     sample_n=None,
                 )
 
-            vf = (getattr(r, "video_format", None) or "").strip().lower()
-            if vf not in ("short", "long"):
-                vf = "short" if bool(r.is_short) else "long"
+            vf = _row_video_format(r)
             items.append(
                 DiscoveryFeedItem(
                     video_id=r.video_id,
@@ -174,6 +212,7 @@ class GetDiscoveryFeedUseCase:
                     country=(r.country or "").strip().upper() or None,
                     content_language=(getattr(r, "content_language", None) or "").strip()
                     or None,
+                    is_faceless=bool(r.is_faceless) if r.is_faceless is not None else None,
                 )
             )
         return DiscoveryFeedResponse(
@@ -186,5 +225,6 @@ class GetDiscoveryFeedUseCase:
                 limit=int(limit),
                 has_more=has_more,
                 published_at_missing_in_index=missing_pub,
+                faceless_unclassified_in_index=faceless_pending,
             ),
         )

@@ -288,8 +288,12 @@ class SearchVideosLiveUseCase:
             )
             if channel_ids:
                 from app.services.discovery_cache_refresh_service import DiscoveryCacheRefreshService
+                from app.services.discovery_faceless_classification_service import (
+                    classify_faceless_after_discovery_upsert,
+                )
 
                 DiscoveryCacheRefreshService(self._db).recompute_baselines_for_channels(channel_ids)
+                classify_faceless_after_discovery_upsert(self._db, channel_ids)
             return True, None
         except Exception as exc:
             logger.warning("Discovery cache (youtube_video_discovery_cache) ignorado: %s", exc)

@@ -33,6 +33,8 @@ class YoutubeVideoDiscoveryCache(Base):
     country = Column(String(8), nullable=True)
     # Idioma do conteúdo (defaultAudioLanguage / heurística de título / país do canal)
     content_language = Column(String(8), nullable=True)
+    # Classificado na ingestão / job (heurística rica ou PicoClaw). NULL = pendente.
+    is_faceless = Column(Boolean(), nullable=True, index=True)
     last_query_label = Column(String(128), nullable=True)
     last_metrics_refresh_at = Column(DateTime(timezone=True), nullable=True)
     outlier_z_score = Column(Double(), nullable=True)

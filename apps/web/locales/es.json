@@ -994,16 +994,17 @@
       "filterLangAll": "Todos los idiomas",
       "filterLangAllHint": "Sin selección = ver todos. Puedes marcar varios idiomas.",
       "filterSectionMonetization": "Monetización",
-      "filterMonetization": "Monetización",
-      "filterMonetizationHint": "Solo vídeos con señales de monetización (heurística; reduce resultados).",
+      "filterMonetization": "Monetización (estimada)",
+      "filterMonetizationHint": "Confianza estimada ≥ 40% (views, duración, categoría). No indica aprobación en YouTube Partner Program.",
       "filterRevenue": "Ingresos (USD est.)",
       "filterMinRevenue": "Ingresos mín.",
       "filterMaxRevenue": "Ingresos máx.",
       "filterRpm": "RPM (USD est.)",
       "filterMinRpm": "RPM mín.",
       "filterMaxRpm": "RPM máx.",
-      "filterFaceless": "Faceless",
-      "filterFacelessHint": "Solo vídeos potencialmente faceless (heurística de título/canal).",
+      "filterFaceless": "Faceless (estimado)",
+      "filterFacelessHint": "Probabilidad estimada ≥ 35% (título, canal, formato). Señales de vlog/podcast reducen el score en lugar de excluir a la fuerza.",
+      "estimatesDisclaimer": "Faceless y monetización son estimaciones conductuales — no provienen de datos privados de la API de YouTube.",
       "filterType": "Tipo",
       "filterAuthenticity": "Autenticidad del contenido",
       "filterAuthAll": "Todos",
@@ -2750,5 +2751,12 @@
     "yoga": "Yoga",
     "youtube_growth": "Crecimiento en YouTube",
     "youtuber_drama": "Drama de YouTuber"
+  },
+  "discovery": {
+    "monetization": {
+      "likely": "Monetización probable (estimado)",
+      "qualified": "Calificado para análisis (estimado)",
+      "low_signal": "Señal débil (estimado)"
+    }
   }
 }

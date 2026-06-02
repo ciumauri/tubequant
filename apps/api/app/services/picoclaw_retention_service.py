@@ -610,63 +610,29 @@ FORMATO EXEMPLO (JSON puro, nada antes ou depois):
 """.strip()
 
 
-def fetch_retention_beats_via_picoclaw(
-    video_id: str,
+def run_picoclaw_agent_prompt(
+    prompt: str,
     *,
-    locale_hint: str | None = None,
     timeout_sec: int = 180,
     byok_provider: str | None = None,
     byok_api_key: str | None = None,
     byok_model: str | None = None,
 ) -> PicoClawRetentionResult:
     """
-    Integração 'bare metal': invoca o binário `picoclaw` localmente (agente real),
-    e exige JSON estruturado. Sem JSON → falha (sem fallback genérico).
-
-    Com BYOK (docker exec): injeta API key no processo via `docker exec -e` e `--model`
-    para alinhar ao model_list do PicoClaw (evita usar só a chave do volume em picoclaw_data).
+    Invoca ``picoclaw agent`` e exige um objeto JSON na resposta (sem validação de schema).
+    Usado por fluxos além de retenção (ex.: classificação faceless no discovery).
     """
-    vid = (video_id or "").strip()
-    if not vid or len(vid) < 6:
-        return PicoClawRetentionResult(False, None, "invalid_video_id", "video_id inválido.")
+    prompt = (prompt or "").strip()
+    if not prompt:
+        return PicoClawRetentionResult(False, None, "empty_prompt", "Prompt vazio.")
 
     picoclaw_bin = (getattr(settings, "picoclaw_bin", None) or os.getenv("PICOCLAW_BIN") or "picoclaw").strip()
     picoclaw_config = (getattr(settings, "picoclaw_config_path", None) or os.getenv("PICOCLAW_CONFIG") or "").strip()
-    docker_container = (getattr(settings, "picoclaw_docker_container", None) or os.getenv("PICOCLAW_DOCKER_CONTAINER") or "").strip()
+    docker_container = (
+        getattr(settings, "picoclaw_docker_container", None) or os.getenv("PICOCLAW_DOCKER_CONTAINER") or ""
+    ).strip()
     docker_bin = (getattr(settings, "picoclaw_docker_bin", None) or os.getenv("PICOCLAW_DOCKER_BIN") or "docker").strip()
 
-    # PicoClaw não consegue analisar vídeos nativamente (sem ferramenta de transcrição).
-    # Buscamos o transcript do YouTube e injetamos no prompt — o agente fica responsável
-    # apenas por agrupar transcript -> beats.
-    transcript_text = ""
-    try:
-        from app.services.youtube_transcript_service import (
-            fetch_youtube_transcript_segments,
-        )
-        segments = fetch_youtube_transcript_segments(vid)
-        transcript_text = _format_transcript_for_prompt(segments)
-        logger.warning(
-            "PicoClaw retention transcript: video_id=%s segments=%d chars=%d",
-            vid,
-            len(segments) if segments else 0,
-            len(transcript_text),
-        )
-    except Exception as exc:
-        logger.warning("PicoClaw retention: falha a obter transcript de %s: %s", vid, exc)
-
-    if not transcript_text:
-        return PicoClawRetentionResult(
-            False,
-            None,
-            "picoclaw_transcript_unavailable",
-            "Não foi possível obter legendas do YouTube para este vídeo (sem captions, "
-            "vídeo privado, geo-bloqueio ou IP bloqueado pelo YouTube). O PicoClaw não "
-            "consegue extrair beats sem transcript.",
-        )
-
-    prompt = _build_picoclaw_prompt(
-        vid, locale_hint=locale_hint, transcript_text=transcript_text
-    )
     env = dict(os.environ)
     if picoclaw_config:
         env["PICOCLAW_CONFIG"] = picoclaw_config
@@ -683,38 +649,18 @@ def fetch_retention_beats_via_picoclaw(
                 False,
                 None,
                 "picoclaw_byok_provider_unsupported",
-                f"O provedor BYOK «{prov}» não é suportado pelo PicoClaw neste fluxo. "
-                "Use OpenAI, Anthropic, Google Gemini ou Groq nas Configurações de LLM, ou use uma dessas chaves na fila.",
+                f"O provedor BYOK «{prov}» não é suportado pelo PicoClaw neste fluxo.",
             )
-        # Com docker exec, as keys vão só via `-e` para dentro do container (não poluir env da API).
         if not docker_container:
             env.update(env_vars)
 
     if docker_container:
-        # Config e workspace vêm do volume montado em ~/.picoclaw dentro do container (Compose).
-        # Não passar PICOCLAW_CONFIG do host — caminhos locais quebram dentro do container.
         cmd: list[str] = [docker_bin, "exec", "-i"]
         if inject_byok:
-            # Overlay temporário (config.json + .security.yml) numa pasta tmp dentro do container,
-            # apontado por PICOCLAW_CONFIG. Permite usar QUALQUER modelo BYOK sem editar o config
-            # partilhado. Herdamos o `config.json` real do PicoClaw para o agent ter as mesmas
-            # tools (exec, skills, web, web_fetch, etc.) que o gateway — sem isto, o agente
-            # cai em "Tool not found tool=shell" e devolve respostas degradadas sem JSON.
             base_cfg = _read_picoclaw_base_config(docker_bin, docker_container)
             config_json, security_yaml = _picoclaw_byok_overlay_files(
                 prov, model, key, base_config=base_cfg
             )
-            try:
-                _entry = json.loads(config_json)["model_list"][0]
-                logger.warning(
-                    "PicoClaw BYOK overlay: provider=%s byok_model=%r entry_model=%r api_base=%s",
-                    prov,
-                    model,
-                    _entry.get("model"),
-                    _entry.get("api_base", ""),
-                )
-            except Exception:
-                pass
             for k, v in env_vars.items():
                 cmd.extend(["-e", f"{k}={v}"])
             cmd.extend(
@@ -732,21 +678,13 @@ def fetch_retention_beats_via_picoclaw(
                 ]
             )
         else:
-            cmd.extend(
-                [
-                    docker_container,
-                    "picoclaw",
-                    "agent",
-                    "--no-color",
-                    "-m",
-                    prompt,
-                ]
-            )
+            cmd.extend([docker_container, "picoclaw", "agent", "--no-color", "-m", prompt])
     else:
         cmd = [picoclaw_bin, "agent", "--no-color"]
         if inject_byok:
             cmd.extend(["--model", _picoclaw_cli_model_name(prov, model)])
         cmd.extend(["-m", prompt])
+
     try:
         p = subprocess.run(
             cmd,
@@ -762,17 +700,16 @@ def fetch_retention_beats_via_picoclaw(
                 False,
                 None,
                 "docker_cli_not_found",
-                "CLI `docker` não encontrada no PATH. Instale o cliente Docker na imagem da API ou monte o socket "
-                "e use um binário estático; ver docker-compose.picoclaw.yml.",
+                "CLI `docker` não encontrada no PATH.",
             )
         return PicoClawRetentionResult(
             False,
             None,
             "picoclaw_not_installed",
-            "Binário `picoclaw` não encontrado no PATH. Instale/rode o PicoClaw localmente e configure PICOCLAW_BIN se necessário.",
+            "Binário `picoclaw` não encontrado no PATH.",
         )
     except subprocess.TimeoutExpired:
-        return PicoClawRetentionResult(False, None, "picoclaw_timeout", "Timeout ao aguardar PicoClaw processar o vídeo.")
+        return PicoClawRetentionResult(False, None, "picoclaw_timeout", "Timeout ao aguardar PicoClaw.")
     except Exception as e:
         return PicoClawRetentionResult(False, None, "picoclaw_exec_failed", str(e)[:500])
 
@@ -810,25 +747,77 @@ def fetch_retention_beats_via_picoclaw(
         if cfg_err:
             reason, msg = cfg_err
             return PicoClawRetentionResult(False, None, reason, msg)
-        # Caímos em picoclaw_no_json: o agent terminou com rc=0 mas sem JSON estruturado.
-        # Logar o tail do output cru (sem ANSI, newlines escapados) ajuda a ver o que o
-        # LLM realmente disse (`grep` corta por linha, daí o escape).
-        try:
-            _stripped = _strip_ansi(out)
-            _tail = _stripped[-2000:].replace("\n", "\\n").replace("\r", "")
-            logger.warning(
-                "PicoClaw agent output (no_json) bytes=%d tail=%s",
-                len(_stripped),
-                _tail,
-            )
-        except Exception:
-            pass
         return PicoClawRetentionResult(
             False,
             None,
             "picoclaw_no_json",
-            _short_cli_message(out) or "Sem output.",
+            _short_cli_message(out) or "Sem output JSON.",
         )
+    return PicoClawRetentionResult(True, obj, "success", "")
+
+
+def fetch_retention_beats_via_picoclaw(
+    video_id: str,
+    *,
+    locale_hint: str | None = None,
+    timeout_sec: int = 180,
+    byok_provider: str | None = None,
+    byok_api_key: str | None = None,
+    byok_model: str | None = None,
+) -> PicoClawRetentionResult:
+    """
+    Integração 'bare metal': invoca o binário `picoclaw` localmente (agente real),
+    e exige JSON estruturado. Sem JSON → falha (sem fallback genérico).
+
+    Com BYOK (docker exec): injeta API key no processo via `docker exec -e` e `--model`
+    para alinhar ao model_list do PicoClaw (evita usar só a chave do volume em picoclaw_data).
+    """
+    vid = (video_id or "").strip()
+    if not vid or len(vid) < 6:
+        return PicoClawRetentionResult(False, None, "invalid_video_id", "video_id inválido.")
+
+    # PicoClaw não consegue analisar vídeos nativamente (sem ferramenta de transcrição).
+    # Buscamos o transcript do YouTube e injetamos no prompt — o agente fica responsável
+    # apenas por agrupar transcript -> beats.
+    transcript_text = ""
+    try:
+        from app.services.youtube_transcript_service import (
+            fetch_youtube_transcript_segments,
+        )
+        segments = fetch_youtube_transcript_segments(vid)
+        transcript_text = _format_transcript_for_prompt(segments)
+        logger.warning(
+            "PicoClaw retention transcript: video_id=%s segments=%d chars=%d",
+            vid,
+            len(segments) if segments else 0,
+            len(transcript_text),
+        )
+    except Exception as exc:
+        logger.warning("PicoClaw retention: falha a obter transcript de %s: %s", vid, exc)
+
+    if not transcript_text:
+        return PicoClawRetentionResult(
+            False,
+            None,
+            "picoclaw_transcript_unavailable",
+            "Não foi possível obter legendas do YouTube para este vídeo (sem captions, "
+            "vídeo privado, geo-bloqueio ou IP bloqueado pelo YouTube). O PicoClaw não "
+            "consegue extrair beats sem transcript.",
+        )
+
+    prompt = _build_picoclaw_prompt(
+        vid, locale_hint=locale_hint, transcript_text=transcript_text
+    )
+    agent_result = run_picoclaw_agent_prompt(
+        prompt,
+        timeout_sec=timeout_sec,
+        byok_provider=byok_provider,
+        byok_api_key=byok_api_key,
+        byok_model=byok_model,
+    )
+    if not agent_result.ok or not agent_result.payload:
+        return agent_result
+    obj = agent_result.payload
     ok, why = _validate_retention_payload(obj)
     if not ok:
         return PicoClawRetentionResult(False, obj, why, "PicoClaw não retornou beats estruturados com tempos.")
